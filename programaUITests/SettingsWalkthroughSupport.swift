@@ -6,20 +6,21 @@ import XCTest
 struct SettingsPane {
     struct Control {
         let type: XCUIElement.ElementType
-        /// The control's own name, or the title of its row when it has none.
+        /// The control's own name, or the text beside it when it has none.
         let name: String
-        /// SwiftUI names a control in a form row by linking it to the row's title. VoiceOver follows
-        /// that link; a snapshot does not hold it, so the title is looked up by position.
-        let isNamedByRow: Bool
+        /// Text beside a control helps to find it and to report it. It is not an accessible name:
+        /// `checkNames` asks for the title the control is linked to.
+        let hasOwnName: Bool
         let value: String
         let frame: CGRect
         let isEnabled: Bool
         let hasFocus: Bool
         /// Set for radio buttons: Tab stops once per group and the arrow keys move inside it.
         let radioGroup: Int?
+        let node: XCUIElementSnapshot
 
         var summary: String {
-            let source = name.isEmpty ? "NO NAME" : (isNamedByRow ? "“\(name)” (row title)" : "“\(name)”")
+            let source = name.isEmpty ? "NO NAME" : (hasOwnName ? "“\(name)”" : "beside “\(name)”")
             return "type \(type.rawValue) \(source)\(isEnabled ? "" : " disabled")"
         }
     }
@@ -78,13 +79,13 @@ struct SettingsPane {
         for child in scroller.children { collect(child, radioGroup: nil) }
 
         func control(_ node: XCUIElementSnapshot, radioGroup: Int?) -> Control {
-            let own = [node.label, node.title, node.placeholderValue ?? ""].first { !$0.isEmpty }
+            let own = [node.label, node.title].first { !$0.isEmpty }
             let row = lines.filter {
                 $0.frame.maxX <= node.frame.minX + 1 && $0.frame.minY < node.frame.maxY + 6 && $0.frame.maxY > node.frame.minY - 6
             }.min { $0.frame.minY < $1.frame.minY }
-            return Control(type: node.elementType, name: own ?? row?.text ?? "", isNamedByRow: own == nil && row != nil,
+            return Control(type: node.elementType, name: own ?? row?.text ?? "", hasOwnName: own != nil,
                            value: node.value.map { "\($0)" } ?? "", frame: node.frame, isEnabled: node.isEnabled,
-                           hasFocus: node.subtree.contains { $0.hasKeyboardFocus }, radioGroup: radioGroup)
+                           hasFocus: node.subtree.contains { $0.hasKeyboardFocus }, radioGroup: radioGroup, node: node)
         }
         controls = found.map { control($0.node, radioGroup: $0.radioGroup) }
         self.lines = lines
@@ -124,6 +125,17 @@ extension XCUIElementSnapshot {
         guard object.responds(to: NSSelectorFromString("hasKeyboardFocus")) else { return false }
         return (object.value(forKey: "hasKeyboardFocus") as? Bool) == true
     }
+
+    /// The text of the element macOS gives as this one's title (`AXTitleUIElement`). SwiftUI names the
+    /// switches and pickers of a form only through this link, and VoiceOver reads it. XCTest asks the app
+    /// for it on each call, so call it while the element is still in the window. Nil when there is no
+    /// link, or it could not be read.
+    var linkedTitle: String? {
+        let object = self as AnyObject
+        guard object.responds(to: NSSelectorFromString("titleUIElement")),
+              let title = object.value(forKey: "titleUIElement") as? XCUIElementSnapshot else { return nil }
+        return title.subtree.map(\.spokenText).first { !$0.isEmpty }
+    }
 }
 
 extension WalkthroughUITestCase {
@@ -154,6 +166,31 @@ extension WalkthroughUITestCase {
 
     func readPane(_ window: XCUIElement) throws -> SettingsPane {
         try XCTUnwrap(SettingsPane(window: window.snapshot()), "the Settings window has no pane")
+    }
+
+    /// Checks that VoiceOver has a name for every control: its own, or the title it is linked to. A control
+    /// that only has text beside it does not pass. It is listed as unverified, in the log and in an
+    /// attachment. A control without any text is returned as a problem.
+    func checkNames(_ controls: [SettingsPane.Control], in what: String) -> [String] {
+        var linked: [String] = []
+        var unverified: [String] = []
+        var problems: [String] = []
+        for control in controls where !control.hasOwnName {
+            if let title = control.node.linkedTitle {
+                linked.append("\(control.summary): linked to “\(title)”")
+            } else if control.name.isEmpty {
+                problems.append("\(what): control without a name: type \(control.type.rawValue) at \(control.frame)")
+            } else {
+                unverified.append(control.summary)
+            }
+        }
+        let own = controls.filter(\.hasOwnName)
+        attach((own.map(\.summary) + linked).joined(separator: "\n"), named: "verified names: \(what)")
+        if !unverified.isEmpty { attach(unverified.joined(separator: "\n"), named: "unverified names: \(what)") }
+        // An activity's name is printed in the test's log.
+        XCTContext.runActivity(named: "Names in \(what): \(own.count) own, \(linked.count) linked, \(unverified.count) unverified"
+            + (unverified.isEmpty ? "" : ": " + unverified.joined(separator: "; "))) { _ in }
+        return problems
     }
 
     /// Shows a pane page by page from its top to its bottom and calls `visit` on each page, with every

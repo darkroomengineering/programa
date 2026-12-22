@@ -128,8 +128,8 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
         report(problems, "Settings at its smallest size")
     }
 
-    /// Every control has to be fully visible on some page, every group has to open, and nothing may
-    /// stick out sideways, where no scrolling reaches it.
+    /// Every control has to be fully visible on some page and have a name, every group has to open, and
+    /// nothing may stick out sideways, where no scrolling reaches it.
     private func checkFit(_ category: String, in window: XCUIElement) throws -> [String] {
         var seen = Set<String>()
         var clipped = Set<String>()
@@ -147,7 +147,7 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
             if !seen.contains(key) { problems.append("\(category): never fully visible: \(control.summary)") }
             if control.value == "Collapsed" { problems.append("\(category): never opened: \(control.summary)") }
         }
-        return problems
+        return problems + checkNames(pane.controls, in: "\(category) with every group open")
     }
 
     private func checkFocusOrder(_ categories: [String]) throws {
@@ -158,7 +158,7 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
         report(problems, "Settings by keyboard")
     }
 
-    /// Tabs through a pane from its sidebar row until focus leaves it. Every stop needs a name, each
+    /// Tabs through a pane from its sidebar row until focus leaves it. Every control needs a name, each
     /// stop lies below the one before or beside it, and no enabled control is passed over.
     private func walkFocus(_ category: String, in window: XCUIElement, maxStops: Int) throws -> [String] {
         try selectPane(category, in: window)
@@ -184,8 +184,9 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
         attach(stops.map { "\(Int($0.y)) \($0.control.summary)" }.joined(separator: "\n"), named: "focus order: \(category)")
 
         guard let last = stops.last else { return ["\(category): Tab never reached the pane"] }
-        var problems = stops.filter { $0.control.name.isEmpty }.map { "\(category): focus stop without a name: type \($0.control.type.rawValue) at \(Int($0.y))" }
-        problems += pane.controls.filter { $0.isEnabled && $0.name.isEmpty }.map { "\(category): control without a name: type \($0.type.rawValue) at \($0.frame)" }
+        // Focus can also stop on something that is none of the pane's controls. That needs a name too.
+        let keys = Set(pane.keys)
+        var problems = checkNames(pane.controls + stops.filter { !keys.contains($0.key) }.map(\.control), in: category)
         for (previous, next) in zip(stops, stops.dropFirst()) {
             let height = max(previous.control.frame.height, next.control.frame.height) / 2
             if next.y < previous.y - max(height, 10) {
