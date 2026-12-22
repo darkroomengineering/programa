@@ -25611,6 +25611,40 @@
         }
       }
     },
+    "settings.app.resumeAgentsAfterRestore": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resume Agents After Windows Load"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウィンドウの読み込み後にエージェントを再開"
+          }
+        }
+      }
+    },
+    "settings.app.resumeAgentsAfterRestore.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At launch, wait until the restored windows have loaded before resuming agents, so Programa stays responsive. Agents wait at most 10 seconds, and an agent starts at once when you select its pane."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動時、復元したウィンドウの読み込みが終わるまでエージェントの再開を待ち、Programa の応答性を保ちます。待機は最大 10 秒で、ペインを選択したエージェントはすぐに開始します。"
+          }
+        }
+      }
+    },
     "settings.app.commandPaletteSearchAllSurfaces": {
       "extractionState": "manual",
       "localizations": {
@@ -34968,6 +35002,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "タブを閉じる"
+          }
+        }
+      }
+    },
+    "tabBar.dropIndicator": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab insertion point"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タブの挿入位置"
           }
         }
       }

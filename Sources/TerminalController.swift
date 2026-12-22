@@ -2209,6 +2209,12 @@ class TerminalController {
             return v2Result(id: id, self.v2DebugReadTerminalText(params: params))
         case "debug.terminal.render_stats":
             return v2Result(id: id, self.v2DebugRenderStats(params: params))
+        case "debug.terminal_stream.attach":
+            return v2Result(id: id, self.v2DebugTerminalStreamAttach(params: params))
+        case "debug.terminal_stream.read":
+            return v2Result(id: id, self.v2DebugTerminalStreamRead(params: params))
+        case "debug.terminal_stream.detach":
+            return v2Result(id: id, self.v2DebugTerminalStreamDetach(params: params))
         case "debug.layout":
             return v2Result(id: id, self.v2DebugLayout())
         case "debug.portal.stats":
