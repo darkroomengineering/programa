@@ -11,6 +11,7 @@ CommandPaletteAllSurfacesUITests
 BonsplitTabDragUITests
 ToolbarShortcutHintsUITests
 TerminalCmdClickUITests
+MultiWindowNotificationsUITests
 ReviewFindingsWalkthroughUITests
 RunInspectorWalkthroughUITests
 FirstRunApprovalWalkthroughUITests
