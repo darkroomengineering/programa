@@ -188,6 +188,7 @@ final class NamedWorkspaceSessionStore: ObservableObject {
         for workspaceIndex in sanitized.tabManager.workspaces.indices {
             for panelIndex in sanitized.tabManager.workspaces[workspaceIndex].panels.indices {
                 sanitized.tabManager.workspaces[workspaceIndex].panels[panelIndex].reattachedShellIds = nil
+                sanitized.tabManager.workspaces[workspaceIndex].panels[panelIndex].trustOriginSurfaceId = nil
                 sanitized.tabManager.workspaces[workspaceIndex].panels[panelIndex].agentResume = nil
                 sanitized.tabManager.workspaces[workspaceIndex].panels[panelIndex].agentWasRunning = false
                 sanitized.tabManager.workspaces[workspaceIndex].panels[panelIndex].terminal?.scrollback = nil

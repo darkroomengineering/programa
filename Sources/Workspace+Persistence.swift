@@ -373,7 +373,8 @@ extension Workspace {
             race: raceSnapshot,
             agentResume: panel.panelType == .terminal ? AgentResumeStore.shared.target(panelId: panelId) : nil,
             agentWasRunning: panel.panelType == .terminal ? panelAgentPresence[panelId] != nil : nil,
-            reattachedShellIds: RestoredSessionIdAliases.shared.shellIds(forPanelId: panelId)
+            reattachedShellIds: RestoredSessionIdAliases.shared.shellIds(forPanelId: panelId),
+            trustOriginSurfaceId: BrowseeTrustOrigins.shared.origin(forPanelId: panelId)
         )
     }
 
@@ -612,6 +613,7 @@ extension Workspace {
             }
             applySessionPanelMetadata(snapshot, toPanelId: terminalPanel.id)
             if resumeInput != nil {
+                BrowseeTrustOrigins.shared.carry(from: snapshot, toPanelId: terminalPanel.id, resumed: true)
                 restoreRunningAgentPresence(snapshot, toPanelId: terminalPanel.id)
             }
             // The new panel owns a fresh WAL. Discard consumed history
@@ -728,6 +730,7 @@ extension Workspace {
             return nil
         }
         applySessionPanelMetadata(snapshot, toPanelId: panelId)
+        BrowseeTrustOrigins.shared.carry(from: snapshot, toPanelId: panelId, resumed: false)
         restoreRunningAgentPresence(snapshot, toPanelId: panelId)
         // A revived shell reported its tty to the previous app instance and never
         // reports it again, so the port scanner must learn it here. Fresh-spawn
