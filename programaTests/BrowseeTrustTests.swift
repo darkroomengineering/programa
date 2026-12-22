@@ -330,6 +330,99 @@ final class BrowseeTrustTests: XCTestCase {
         }
     }
 
+    // MARK: Agents Programa resumes
+
+    /// A new shell in which Programa typed the agent's resume command is a pane Browsee has never
+    /// seen, but the agent in it is the one the user may have revoked. Browsee is told the first
+    /// pane id through every relaunch, whether the next one resumes the agent or reattaches it.
+    @MainActor
+    func testResumedAgentKeepsItsFirstPaneIDAcrossRelaunches() throws {
+        try withAutoResume(true) { target in
+            let first = Workspace(), second = Workspace(), third = Workspace()
+            defer { [first, second, third].forEach { $0.teardownAllPanels() } }
+            let origin = try XCTUnwrap(first.focusedPanelId)
+            XCTAssertNil(BrowseeTrustOrigins.shared.reported(forPanelId: origin), "a pane the user opened has one id")
+
+            for (from, to) in [(first, second), (second, third)] {
+                to.restoreSessionSnapshot(try savedAndLoaded(from, running: target))
+                let panelID = try XCTUnwrap(to.focusedPanelId)
+                addTeardownBlock { @MainActor in AgentResumeStore.shared.forget(panelId: panelID) }
+                XCTAssertNotEqual(panelID, origin)
+                XCTAssertEqual(BrowseeTrustOrigins.shared.reported(forPanelId: panelID), origin)
+            }
+
+            // The next relaunch finds the shell alive. The shell started in the pane resumed last.
+            let panel = try XCTUnwrap(savedAndLoaded(third, running: target).panels.first)
+            let reattached = UUID()
+            RestoredSessionIdAliases.shared.registerReattach(
+                .init(surfaceId: panel.id, workspaceId: nil), panelId: reattached, workspaceId: nil
+            )
+            BrowseeTrustOrigins.shared.carry(from: panel, toPanelId: reattached, resumed: false)
+            XCTAssertEqual(BrowseeTrustOrigins.shared.reported(forPanelId: reattached), origin)
+        }
+    }
+
+    /// Reattached first, resumed after: the shell's first id is the agent's oldest one.
+    @MainActor
+    func testAgentResumedAfterItsShellWasReattachedKeepsTheShellsFirstPaneID() throws {
+        try withAutoResume(true) { target in
+            let source = Workspace(), restored = Workspace()
+            defer { [source, restored].forEach { $0.teardownAllPanels() } }
+            let shell = RestoredSessionIdAliases.ShellIds(surfaceId: UUID(), workspaceId: nil)
+            var snapshot = try savedAndLoaded(source, running: target)
+            snapshot.panels[0].reattachedShellIds = shell
+
+            restored.restoreSessionSnapshot(snapshot)
+            let panelID = try XCTUnwrap(restored.focusedPanelId)
+            addTeardownBlock { @MainActor in AgentResumeStore.shared.forget(panelId: panelID) }
+            XCTAssertEqual(BrowseeTrustOrigins.shared.reported(forPanelId: panelID), shell.surfaceId)
+            XCTAssertEqual(RestoredSessionIdAliases.shared.resolve(shell.surfaceId), shell.surfaceId, "the new shell has its own id")
+        }
+    }
+
+    /// A new shell without the agent is a new pane, whatever ran in the old one.
+    @MainActor
+    func testPaneRestoredWithoutItsAgentHasNoOrigin() throws {
+        try withAutoResume(false) { target in
+            let source = Workspace(), restored = Workspace()
+            defer { [source, restored].forEach { $0.teardownAllPanels() } }
+            var snapshot = try savedAndLoaded(source, running: target)
+            snapshot.panels[0].trustOriginSurfaceId = UUID()
+
+            restored.restoreSessionSnapshot(snapshot)
+            let panelID = try XCTUnwrap(restored.focusedPanelId)
+            addTeardownBlock { @MainActor in AgentResumeStore.shared.forget(panelId: panelID) }
+            XCTAssertNil(BrowseeTrustOrigins.shared.reported(forPanelId: panelID))
+        }
+    }
+
+    /// The workspace's session snapshot with an agent running in its terminal, as the next launch
+    /// reads it from disk.
+    @MainActor
+    private func savedAndLoaded(_ workspace: Workspace, running target: AgentResumeTarget) throws -> SessionWorkspaceSnapshot {
+        var snapshot = workspace.sessionSnapshot(includeScrollback: false)
+        XCTAssertEqual(snapshot.panels.count, 1)
+        snapshot.panels[0].agentWasRunning = true
+        snapshot.panels[0].agentResume = target
+        return try JSONDecoder().decode(SessionWorkspaceSnapshot.self, from: JSONEncoder().encode(snapshot))
+    }
+
+    /// Runs `body` with auto-resume on or off and an agent session that can be resumed.
+    @MainActor
+    private func withAutoResume(_ enabled: Bool, _ body: (AgentResumeTarget) throws -> Void) throws {
+        let transcript = FileManager.default.temporaryDirectory.appendingPathComponent("trust-\(UUID().uuidString).jsonl")
+        try Data("{}\n".utf8).write(to: transcript)
+        let wasEnabled = AgentAutoResumeSettings.isEnabled()
+        AgentAutoResumeSettings.setEnabled(enabled)
+        defer {
+            AgentAutoResumeSettings.setEnabled(wasEnabled)
+            try? FileManager.default.removeItem(at: transcript)
+        }
+        try body(AgentResumeTarget(
+            provider: "claude-code", sessionId: UUID().uuidString.lowercased(), cwd: nil, transcriptPath: transcript.path
+        ))
+    }
+
     func testIssueTellsAnImpostorNothing() throws {
         let impostor = try FakeBrowseeSocket(reply: #"{"ok":true,"key":"\#(key)","pane_id":"programa-p"}"# + "\n")
         let client = BrowseeTrustKeyClient(endpoint: { impostor.path }, peerIsBrowsee: { _ in false })
