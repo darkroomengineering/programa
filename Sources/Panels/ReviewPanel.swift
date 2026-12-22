@@ -137,6 +137,13 @@ final class ReviewPanel: Panel, ObservableObject {
         workspaceId = newWorkspaceId
     }
 
+    /// Keys the Run Inspector's saved attempt. A restart gives the workspace a new `id` but keeps
+    /// its `referenceID`.
+    var inspectorScope: String {
+        let workspace = AppDelegate.shared?.workspaceFor(tabId: workspaceId)?.referenceID ?? workspaceId
+        return workspace.uuidString + ":" + directory
+    }
+
     private static func title(mode: ReviewDiffMode, baseBranch: String) -> String {
         switch mode {
         case .uncommitted:

@@ -71,14 +71,7 @@ final class RunInspectorWalkthroughUITests: WalkthroughUITestCase {
     /// allowlisted fields.
     func testAttemptComparisonSelectionAndPrivateDiagnostics() throws {
         let workspace = try openInspector()
-        let comparison = snapshot([
-            attempt(order: 1, harness: "claude", model: "claude-opus-5-5", reason: "timeout", evidence: "missing",
-                    usage: ["inputTokens": 10002, "outputTokens": 100, "cacheReadTokens": 9000, "cacheWriteTokens": 1000,
-                            "reasoningTokens": nil, "totalTokens": 10102], duration: 2100),
-            attempt(order: 2, retry: 1, harness: "codex", model: "gpt-6.3-astra", reason: "completed", evidence: "pass",
-                    usage: ["inputTokens": 20000, "outputTokens": 5, "cacheReadTokens": 20, "cacheWriteTokens": nil,
-                            "reasoningTokens": 2, "totalTokens": 20005], duration: 412),
-        ])
+        let comparison = twoAttempts()
         pasteAndConfirm(comparison)
         requireText("Previous → selected · #1 → #2")
         XCTAssertTrue(labeled("Model", "claude-opus-5-5 → gpt-6.3-astra"), "model switch")
@@ -88,14 +81,7 @@ final class RunInspectorWalkthroughUITests: WalkthroughUITestCase {
         requireText("context size and routing reasons are unavailable")
         capture("comparison")
 
-        // Keyboard: open the attempt picker and choose the first attempt with the arrow keys.
-        let picker = require(element("review.inspector.attempt"), "attempt picker")
-        XCTAssertEqual(picker.label, "Attempt")
-        XCTAssertTrue(String(describing: picker.value ?? "").contains("#2"), "default is the latest: \(spoken(picker))")
-        click("review.inspector.attempt")
-        app.typeKey(.upArrow, modifierFlags: [])
-        app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(waitUntil(3) { String(describing: picker.value ?? "").contains("#1") }, "picker: \(spoken(picker))")
+        let picker = chooseFirstAttempt()
         requireText("Timed out. Check what finished before retrying.")
         app.typeKey(.tab, modifierFlags: [])
         XCTAssertTrue(String(describing: picker.value ?? "").contains("#1"), "moving focus keeps the attempt")
@@ -127,21 +113,114 @@ final class RunInspectorWalkthroughUITests: WalkthroughUITestCase {
         try assertNoApprovalRecorded()
     }
 
+    /// The panel says it cannot verify a snapshot or show live activity, "Copy diagnostics" has a
+    /// spoken name, and an invalid paste leaves nothing of the record that was on screen.
+    func testOfflineNoticeAndInvalidPasteClearsRecord() throws {
+        try openInspector()
+        let notice = "This offline view cannot verify the source or show live activity."
+        requireText(notice)
+
+        let valid = snapshot([
+            attempt(order: 1, harness: "codex", model: "gpt-6.3-astra", reason: "completed"),
+            attempt(order: 2, harness: "claude", reason: "running"),
+        ])
+        let record = ["Latest report", "Previous → selected", "Snapshot age (min)", "Last attempt with passing evidence",
+                      "Reported values only.", "gpt-6.3-astra", "claude-opus-5-5"]
+        let invalidPastes = [("text that is not a snapshot", "not a snapshot"),
+                             ("an unknown schema version", valid.replacingOccurrences(of: "\"schemaVersion\":1", with: "\"schemaVersion\":2"))]
+        for (what, invalid) in invalidPastes {
+            XCTAssertNotEqual(invalid, valid)
+            pasteAndConfirm(valid)
+            // A running attempt still reads as a record from capture time, under the same notice.
+            requireText("Latest report · Running at capture. Check the workspace.")
+            requireText(notice)
+            for text in record { requireText(text) }
+            XCTAssertEqual(require(element("review.inspector.copy"), "copy button").label, "Copy diagnostics")
+
+            paste(invalid)
+            requireInvalidPaste(clears: record, what)
+            requireText(notice)
+        }
+        capture("invalid-paste-cleared-the-record")
+
+        // A snapshot still waiting for its project confirmation is dropped as well.
+        paste(valid)
+        _ = require(element("review.inspector.confirm"), "project confirmation")
+        paste("not a snapshot")
+        requireInvalidPaste(clears: record, "an unconfirmed snapshot")
+    }
+
+    /// Quitting and restoring the saved session brings the review panel back in a workspace with a
+    /// new ID, and confirming the same snapshot there still shows the attempt chosen before the quit.
+    func testChosenAttemptSurvivesRelaunch() throws {
+        let quitAtOnce = ["-warnBeforeQuitShortcut", "NO"]
+        let before = try openInspector(arguments: quitAtOnce)
+        let comparison = twoAttempts()
+        pasteAndConfirm(comparison)
+        chooseFirstAttempt()
+        capture("chosen-before-quit")
+
+        socket.close()
+        app.typeKey("q", modifierFlags: .command)
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 20), "Command-Q did not quit the app")
+        // A test launch skips the automatic restore but still archives the session it found.
+        try launchApp(arguments: quitAtOnce)
+        let result = try socket.call("snapshot.restore", ["id": "latest"])
+        XCTAssertNotNil(result["restored"], "snapshot.restore: \(result)")
+
+        expandInspector()
+        XCTAssertThrowsError(try socket.call("workspace.select", ["workspace_id": before.workspace]),
+                             "the restored workspace kept its ID, so this proves nothing about a restart") { error in
+            guard case WalkthroughSocketError.rpc = error else { return XCTFail("\(error)") }
+        }
+        pasteAndConfirm(comparison)
+        let picker = element("review.inspector.attempt")
+        XCTAssertTrue(waitUntil(3) { String(describing: picker.value ?? "").contains("#1") },
+                      "the chosen attempt was forgotten: \(spoken(picker))")
+        requireText("Timed out. Check what finished before retrying.")
+        capture("chosen-after-relaunch")
+    }
+
     // MARK: Steps
 
+    /// Opens the attempt picker and chooses the first attempt with the arrow keys.
     @discardableResult
-    private func openInspector() throws -> Terminal {
+    private func chooseFirstAttempt() -> XCUIElement {
+        let picker = require(element("review.inspector.attempt"), "attempt picker")
+        XCTAssertEqual(picker.label, "Attempt")
+        XCTAssertTrue(String(describing: picker.value ?? "").contains("#2"), "default is the latest: \(spoken(picker))")
+        click("review.inspector.attempt")
+        app.typeKey(.upArrow, modifierFlags: [])
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(waitUntil(3) { String(describing: picker.value ?? "").contains("#1") }, "picker: \(spoken(picker))")
+        return picker
+    }
+
+    private func requireInvalidPaste(clears record: [String], _ what: String) {
+        requireText("Snapshot unavailable. Paste a valid Engine export with at least one attempt.")
+        for text in record { requireAbsent(text) }
+        for control in ["review.inspector.attempt", "review.inspector.copy", "review.inspector.confirm"] {
+            XCTAssertFalse(element(control).exists, "\(control) is still on screen after \(what)")
+        }
+    }
+
+    @discardableResult
+    private func openInspector(arguments: [String] = []) throws -> Terminal {
         let repo = try fixture.makeRepository("alpha", marker: "alpha")
-        try launchApp()
+        try launchApp(arguments: arguments)
         let source = try openWorkspace(repo, title: "Run inspector")
         setMainWindowWidth(900) // the app's first-launch width, whatever size an earlier test left
         let opened = try socket.call("review.open", ["surface_id": source.surface, "mode": "branch", "base_branch": "main", "focus": true])
         XCTAssertEqual(opened["opened"] as? Bool, true, "review.open: \(opened)")
-        require(app.buttons["Toggle turn checkpoint timeline"], "timeline toggle").click()
-        expandDisclosure("Run Inspector", revealing: element("review.inspector.paste"))
+        expandInspector()
         XCTAssertEqual(element("review.inspector.paste").label, "Paste snapshot")
         capture("inspector-open")
         return source
+    }
+
+    private func expandInspector() {
+        require(app.buttons["Toggle turn checkpoint timeline"], "timeline toggle").click()
+        expandDisclosure("Run Inspector", revealing: element("review.inspector.paste"))
     }
 
     /// A row that reads `label` with `value`: one combined element, or two on the same line.
@@ -186,6 +265,18 @@ final class RunInspectorWalkthroughUITests: WalkthroughUITestCase {
     }
 
     // MARK: Engine v1 attempt exports
+
+    /// A timed-out attempt and its passing retry on another model.
+    private func twoAttempts() -> String {
+        snapshot([
+            attempt(order: 1, harness: "claude", model: "claude-opus-5-5", reason: "timeout", evidence: "missing",
+                    usage: ["inputTokens": 10002, "outputTokens": 100, "cacheReadTokens": 9000, "cacheWriteTokens": 1000,
+                            "reasoningTokens": nil, "totalTokens": 10102], duration: 2100),
+            attempt(order: 2, retry: 1, harness: "codex", model: "gpt-6.3-astra", reason: "completed", evidence: "pass",
+                    usage: ["inputTokens": 20000, "outputTokens": 5, "cacheReadTokens": 20, "cacheWriteTokens": nil,
+                            "reasoningTokens": 2, "totalTokens": 20005], duration: 412),
+        ])
+    }
 
     private func snapshot(_ attempts: [[String: Any]], updated: Date = Date()) -> String {
         let formatter = ISO8601DateFormatter()
