@@ -144,12 +144,25 @@ nonisolated enum ApprovalBannerText {
     /// `text` with every word that holds a path hidden. In a command, a quoted or escaped word is hidden whole, so a
     /// path with spaces leaves no part behind, and an open quote (a cut-off command) runs to the end.
     static func hidingPaths(_ text: String) -> String {
-        guard let run = text.range(of: GlobalChatPrompt.runPrefix) else { return hidingPaths(in: text, word: #"\S+"#) }
-        return hidingPaths(in: String(text[..<run.upperBound]), word: #"\S+"#) + hidingPaths(
-            in: String(text[run.upperBound...]),
-            word: #"(?:"(?:[^"\\]|\\[\s\S])*(?:"|\z)|'[^']*(?:'|\z)|\\[\s\S]|[^\s"'\\])+"#
-        )
+        if let run = text.range(of: GlobalChatPrompt.runPrefix) {
+            return hidingPaths(in: String(text[..<run.upperBound]), word: #"\S+"#)
+                + hidingPaths(in: String(text[run.upperBound...]), word: shellWord)
+        }
+        // A file approval's operand is one path, spaces included.
+        if let use = text.range(of: #"Permission to use \S+ on "#, options: .regularExpression) {
+            return hidingPaths(in: String(text[..<use.upperBound]), word: #"\S+"#)
+                + hidingPaths(in: String(text[use.upperBound...]), word: #"[\s\S]+"#)
+        }
+        return hidingPaths(in: text, word: #"\S+"#)
     }
+
+    /// A command's output, line by line, with quoted paths hidden whole.
+    static func hidingPaths(inOutput output: String) -> String {
+        output.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { hidingPaths(in: String($0), word: shellWord) }.joined(separator: "\n")
+    }
+
+    private static let shellWord = #"(?:"(?:[^"\\]|\\[\s\S])*(?:"|\z)|'[^']*(?:'|\z)|\\[\s\S]|[^\s"'\\])+"#
 
     private static func hidingPaths(in text: String, word: String) -> String {
         var result = ""

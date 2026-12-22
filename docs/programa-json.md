@@ -435,6 +435,7 @@ templated, and a placeholder for an absent field renders empty. When the workspa
 closed, the notification is an app-level one instead. A `notify` route for a `needs_input` event
 honours `notification.claim_banners`, as the built-in notification does. For a permission prompt,
 paths in `title`, `subtitle` and `body` render as `<path>`, since a banner can show on the lock screen.
+The output a failed `run` route shows for a permission prompt hides them too.
 
 A notify route also decides the built-in banner of the `agent.needs_input` call it matches:
 

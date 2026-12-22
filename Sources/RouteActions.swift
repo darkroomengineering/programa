@@ -208,9 +208,11 @@ final class RouteActions: RouteActionExecutor {
         }
     }
 
+    private static func isApproval(_ event: RouteEvent) -> Bool { event.topic.hasSuffix("/needs_input/permission") }
+
     /// The event's fields for a template a banner shows: an approval's text names no path there.
     private static func bannerValues(_ event: RouteEvent) -> [String: String] {
-        guard event.topic.hasSuffix("/needs_input/permission") else { return event.values }
+        guard isApproval(event) else { return event.values }
         return event.values.merging(["title", "subtitle", "body"].compactMap { key in
             event.values[key].map { (key, ApprovalBannerText.hidingPaths($0)) }
         }) { $1 }
@@ -492,7 +494,8 @@ final class RouteActions: RouteActionExecutor {
                 fire.route.name
             ),
             subtitle: subtitle,
-            body: body
+            // The command can print the approval's text back.
+            body: Self.isApproval(fire.event) ? ApprovalBannerText.hidingPaths(inOutput: body) : body
         ))
     }
 
