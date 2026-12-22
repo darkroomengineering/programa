@@ -83,8 +83,9 @@ gh workflow run nightly-extended-tests.yml --ref <branch> \
 ```
 
 The checks take about half an hour after the builds. Their results are in the run's summary and in `result.txt` in
-the `phone-harness` artifact, beside the screenshots and logs. A failed check does not stop the ones after it. A
-relay that cannot be reached fails the first check, and the others then do not run.
+the `phone-harness` artifact, beside the screenshots and logs. A failed check does not stop the ones after it, but
+the three comment checks build on each other, so one failure there can bring the next with it. A relay that cannot
+be reached fails the first check, and the others then do not run.
 
 | Check, as named in `result.txt` | What it covers |
 |---|---|
