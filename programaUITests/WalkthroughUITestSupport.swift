@@ -233,14 +233,16 @@ class WalkthroughUITestCase: XCTestCase {
         element.click()
     }
 
-    /// Scroll direction is not assumed: a step that moves the element further out flips it.
+    /// Scroll direction is not assumed: a step that moves the element further out flips it. A step
+    /// is at most half the visible height, so a control up to that tall cannot be stepped over.
     func reveal(_ element: XCUIElement, within container: XCUIElement) {
         var sign: CGFloat = -1
         for _ in 0..<15 where element.exists && container.exists && !container.frame.contains(element.frame) {
             let distance = { abs(element.frame.midY - container.frame.midY) }
             let before = distance()
             let below = element.frame.midY > container.frame.midY
-            container.scroll(byDeltaX: 0, deltaY: (below ? 1 : -1) * sign * 60)
+            let step = min(60, container.frame.height / 2)
+            container.scroll(byDeltaX: 0, deltaY: (below ? 1 : -1) * sign * step)
             RunLoop.current.run(until: Date().addingTimeInterval(0.15))
             if distance() > before { sign = -sign }
         }
