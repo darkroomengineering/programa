@@ -34,20 +34,21 @@ enum GlobalChatDiffActions {
             return .failure(.unavailable)
         }
         // Git runs off the main actor; a slow repository must not freeze the app.
-        var diff = await Task.detached(priority: .userInitiated) {
-            GlobalChatDiffBuilder.build(
-                workspaceID: workspaceID, surfaceID: surfaceID,
-                snapshot: ReviewDiffProber.diffSnapshot(
-                    directory: directory, mode: mode, baseBranch: baseBranch, inspectUntracked: true
-                )
+        let (snapshot, built) = await Task.detached(priority: .userInitiated) {
+            let snapshot = ReviewDiffProber.diffSnapshot(
+                directory: directory, mode: mode, baseBranch: baseBranch, inspectUntracked: true
             )
+            return (snapshot, GlobalChatDiffBuilder.build(workspaceID: workspaceID, surfaceID: surfaceID, snapshot: snapshot))
         }.value
+        var diff = built
         // Sharing or the terminal's privacy may have changed while git ran.
         guard await isAuthorized(), workspaces.diffDirectory(workspaceID: workspaceID, surfaceID: surfaceID) != nil else {
             return .failure(.unavailable)
         }
         if let workspace = workspaces.reviewWorkspace(workspaceID: workspaceID, surfaceID: surfaceID),
            let panel = reviewPanel(in: workspace, surfaceID: surfaceID, mode: mode) {
+            // An open panel follows the agent's turns; the phone is the only one looking at this one.
+            if panel === workspace.terminalPanel(for: surfaceID)?.unopenedReview { panel.apply(snapshot: snapshot) }
             diff.comments = panel.comments.filter { $0.filePath.utf8.count <= maximumCommentPathBytes }
                 .prefix(maximumComments).map {
                     .init(
@@ -96,7 +97,9 @@ enum GlobalChatDiffActions {
             guard isValidPath(path), path.utf8.count <= maximumCommentPathBytes, startLine > 0, endLine >= startLine, endLine <= maximumLine,
                   isValidText(text) else { return .failure(.invalid) }
             guard let panel = reviewPanel(in: workspace, surfaceID: surfaceID)
-                ?? makeReviewPanel(in: workspace, surfaceID: surfaceID) else { return .failure(.unavailable) }
+                ?? makeReviewPanel(in: workspace, surfaceID: surfaceID, directory: directory) else {
+                return .failure(.unavailable)
+            }
             guard panel.comments.count < maximumComments,
                   (try? panel.addComment(filePath: path, startLine: startLine, endLine: endLine, text: text)) != nil
             else { return .failure(.invalid) }
@@ -137,10 +140,12 @@ enum GlobalChatDiffActions {
         return await diff(workspaceID: workspaceID, surfaceID: surfaceID, workspaces: workspaces, isAuthorized: isAuthorized)
     }
 
-    /// The matching-mode Review panel of the terminal, the one whose diff the phone shows.
+    /// The matching-mode review of the terminal, the one whose diff the phone shows: the open panel, else the one
+    /// no pane shows yet.
     private static func reviewPanel(in workspace: Workspace, surfaceID: UUID, mode: ReviewDiffMode = .uncommitted) -> ReviewPanel? {
         workspace.panels.values.lazy.compactMap { $0 as? ReviewPanel }
             .first { $0.sourceSurfaceId == surfaceID && $0.mode == mode }
+            ?? (mode == .uncommitted ? workspace.terminalPanel(for: surfaceID)?.unopenedReview : nil)
     }
 
     /// Whether the person has typed something in the terminal that was not sent. Sending would paste into it.
@@ -148,13 +153,13 @@ enum GlobalChatDiffActions {
         workspace.terminalPanel(for: surfaceID)?.surface.draftGate.draft != nil
     }
 
-    /// The Review panel the comments live on. Opened beside the terminal without taking focus, the way
-    /// `review.open` does without `focus`.
-    private static func makeReviewPanel(in workspace: Workspace, surfaceID: UUID) -> ReviewPanel? {
-        guard ReviewPanelSettings.current().allowsAgentOpen,
-              let panel = workspace.newReviewSplit(from: surfaceID, orientation: .horizontal, focus: false) else { return nil }
-        panel.refresh()
-        return panel
+    /// The review the comments live on. When agents may open the panel it opens beside the terminal without taking
+    /// focus, the way `review.open` does without `focus`. Otherwise nothing opens: the terminal keeps the review
+    /// until the person opens it.
+    private static func makeReviewPanel(in workspace: Workspace, surfaceID: UUID, directory: String) -> ReviewPanel? {
+        if ReviewPanelSettings.current().allowsAgentOpen,
+           let panel = workspace.newReviewSplit(from: surfaceID, orientation: .horizontal, focus: false) { return panel }
+        return workspace.terminalPanel(for: surfaceID).map { workspace.unopenedReview(for: $0, directory: directory) }
     }
 
     nonisolated static func isValidPath(_ path: String) -> Bool {

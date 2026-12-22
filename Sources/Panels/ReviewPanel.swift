@@ -55,9 +55,9 @@ final class ReviewPanel: Panel, ObservableObject {
     var sourceSurfaceId: UUID
 
     /// Working directory anchor for git invocations (from `Workspace.panelDirectories` at
-    /// creation time). `ReviewDiffProber` resolves the actual repo root from this via
-    /// `git rev-parse --show-toplevel`.
-    let directory: String
+    /// creation time, or when a pane first shows a review that existed without one).
+    /// `ReviewDiffProber` resolves the actual repo root from this via `git rev-parse --show-toplevel`.
+    private(set) var directory: String
 
     @Published private(set) var mode: ReviewDiffMode
     @Published private(set) var baseBranch: String
@@ -135,6 +135,13 @@ final class ReviewPanel: Panel, ObservableObject {
     /// Mirrors `TerminalPanel.updateWorkspaceId`.
     func updateWorkspaceId(_ newWorkspaceId: UUID) {
         workspaceId = newWorkspaceId
+    }
+
+    /// Called when a pane is about to show a review that existed without one (`TerminalPanel.unopenedReview`):
+    /// the terminal may have moved to another folder since.
+    func prepareToOpen(directory: String, baseBranch: String) {
+        self.directory = directory
+        self.baseBranch = baseBranch
     }
 
     private static func title(mode: ReviewDiffMode, baseBranch: String) -> String {
