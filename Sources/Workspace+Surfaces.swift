@@ -36,13 +36,14 @@ extension Workspace {
         return reviewPanel
     }
 
-    /// The uncommitted review of a terminal that no pane shows, created on first use. It opens nothing.
-    func unopenedReview(for terminalPanel: TerminalPanel, directory: String) -> ReviewPanel {
-        if let existing = terminalPanel.unopenedReview { return existing }
+    /// The uncommitted review of a terminal in the worktree `root` that no pane shows, created on first use. It
+    /// opens nothing.
+    func unopenedReview(for terminalPanel: TerminalPanel, root: String, directory: String) -> ReviewPanel {
+        if let existing = terminalPanel.unopenedReviews[root] { return existing }
         let reviewPanel = makeReviewPanel(
             sourceSurfaceId: terminalPanel.id, directory: directory, mode: .uncommitted, baseBranch: "origin/main"
         )
-        terminalPanel.unopenedReview = reviewPanel
+        terminalPanel.unopenedReviews[root] = reviewPanel
         return reviewPanel
     }
 
@@ -484,8 +485,9 @@ extension Workspace {
         }
         // The phone may have commented on this diff already; opening the review shows those comments.
         let sourceTerminal = mode == .uncommitted ? terminalPanel(for: panelId) : nil
+        let root = ReviewDiffProber.worktreeRoot(containing: directory)
         let reviewPanel: ReviewPanel
-        if let unopened = sourceTerminal?.unopenedReview {
+        if let root, let unopened = sourceTerminal?.unopenedReviews[root] {
             unopened.prepareToOpen(directory: directory, baseBranch: baseBranch)
             reviewPanel = unopened
         } else {
@@ -518,7 +520,7 @@ extension Workspace {
             reviewPanel.close()
             return nil
         }
-        sourceTerminal?.unopenedReview = nil
+        if let root { sourceTerminal?.unopenedReviews[root] = nil }
         // Otherwise the panel stays empty until the agent next goes idle. `review.open` applies
         // its own snapshot right after, which bumps the generation and drops this one.
         reviewPanel.refresh()

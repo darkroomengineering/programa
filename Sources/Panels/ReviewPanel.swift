@@ -137,8 +137,8 @@ final class ReviewPanel: Panel, ObservableObject {
         workspaceId = newWorkspaceId
     }
 
-    /// Called when a pane is about to show a review that existed without one (`TerminalPanel.unopenedReview`):
-    /// the terminal may have moved to another folder since.
+    /// Called when a pane is about to show a review that existed without one (`TerminalPanel.unopenedReviews`):
+    /// the terminal may have moved to another folder of the worktree since.
     func prepareToOpen(directory: String, baseBranch: String) {
         self.directory = directory
         self.baseBranch = baseBranch
