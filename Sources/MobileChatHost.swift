@@ -56,7 +56,7 @@ actor MobileChatHost: MobileChatHosting {
     }
 
     private let endpoint: Endpoint
-    private let storage: MobileChatIdentityStore
+    private let storage: any MobileChatIdentityStoring
     private let onDeviceChange: @MainActor @Sendable (MobileChatPairing) -> Void
     private let openWorkspaces: @MainActor @Sendable (String) -> MobileChatOpenWorkspaces?
     private let workspaceRequest: @MainActor @Sendable (String, WorkspaceRequest, @escaping GlobalChatAuthorization) async -> WorkspaceResponse
@@ -102,9 +102,9 @@ actor MobileChatHost: MobileChatHosting {
         return host
     }
 
-    private init(
+    init(
         endpoint: Endpoint,
-        storage: MobileChatIdentityStore,
+        storage: any MobileChatIdentityStoring,
         identity: MobileChatIdentity,
         openWorkspaces: @escaping @MainActor @Sendable (String) -> MobileChatOpenWorkspaces?,
         workspaceRequest: @escaping @MainActor @Sendable (String, WorkspaceRequest, @escaping GlobalChatAuthorization) async -> WorkspaceResponse,
@@ -185,9 +185,14 @@ actor MobileChatHost: MobileChatHosting {
         // The QR stays usable across networks and carries no LAN addresses.
         let relayAddress = EndpointAddr(id: address.id(), relayUrl: relay, addresses: [])
         let ticket = try EndpointTicket.fromAddr(addr: relayAddress).description
+        return MobileChatPairingCode(ticket: ticket, token: try openInvitation(), macName: macName)
+    }
+
+    /// Lets one phone pair with the returned token during the next five minutes.
+    func openInvitation() throws -> String {
         let token = try MobileChatIdentityStore.randomSecret().map { String(format: "%02x", $0) }.joined()
         invitation = Invitation(token: token, expires: ContinuousClock.now + .seconds(300))
-        return MobileChatPairingCode(ticket: ticket, token: token, macName: macName)
+        return token
     }
 
     func cancelInvitation() {
@@ -202,9 +207,17 @@ actor MobileChatHost: MobileChatHosting {
         admissions.removeAll()
         subscriber = nil
         liveTerminal = nil
-        for connection in connections.values {
-            try? connection.close(errorCode: 0, reason: Data())
-        }
+        connections.values.forEach(end)
+    }
+
+    /// Closes a connection. A phone that isn't the paired one hears that it has no access; for the paired phone, and
+    /// for every phone when the host stops, this is an ordinary lost connection.
+    private func end(_ connection: Connection) {
+        let isRemoved = accepting && !isAuthorized(connection.remoteId().description)
+        try? connection.close(
+            errorCode: isRemoved ? MobileChatWire.accessRemovedCode : 0,
+            reason: isRemoved ? Data(MobileChatWire.accessRemovedReason.utf8) : Data()
+        )
     }
 
     static func revokePersistedDevice() throws {
@@ -225,11 +238,11 @@ actor MobileChatHost: MobileChatHosting {
         try? await endpoint.close()
     }
 
-    private func startAccepting() {
+    func startAccepting() {
         accepts = Task {
             while !Task.isCancelled, let incoming = await endpoint.acceptNext() {
-                guard accepting, admissions.count < 10, attempts < 16,
-                      identity.peer != nil || (invitation?.expires ?? .now) > .now else {
+                // Which phone is calling is known only after the handshake, and one that was removed must hear so.
+                guard accepting, admissions.count < 10, attempts < 16 else {
                     try? await incoming.refuse()
                     continue
                 }
@@ -245,15 +258,14 @@ actor MobileChatHost: MobileChatHosting {
         defer {
             admissions.remove(id)
             attempts -= 1
-            if let connection = connections.removeValue(forKey: id) {
-                try? connection.close(errorCode: 0, reason: Data())
-            }
+            if let connection = connections.removeValue(forKey: id) { end(connection) }
         }
+        // An unpaired phone gets this long in all, however many requests it sends.
         let deadline = Task {
             do { try await Task.sleep(for: .seconds(20)) } catch { return }
             admissions.remove(id)
             if let connection = connections[id] {
-                try? connection.close(errorCode: 0, reason: Data())
+                end(connection)
             } else {
                 try? await incoming.refuse()
             }
@@ -264,13 +276,13 @@ actor MobileChatHost: MobileChatHosting {
             guard try await handshake.alpn() == MobileChatWire.alpn else { return }
             let connection = try await handshake.connect()
             guard accepting, admissions.contains(id) else {
-                try? connection.close(errorCode: 0, reason: Data())
+                end(connection)
                 return
             }
             connections[id] = connection
             let peerID = connection.remoteId().description
-            guard accepting,
-                  identity.peer?.id == peerID || (identity.peer == nil && invitation != nil) else { return }
+            let mayPair = identity.peer == nil && (invitation?.expires ?? .now) > .now
+            guard isAuthorized(peerID) || mayPair else { return }
             try connection.setMaxConcurrentBiStreams(count: 8)
             var isFirstStream = true
             while accepting, admissions.contains(id) {
@@ -286,10 +298,8 @@ actor MobileChatHost: MobileChatHosting {
                     idleTask?.cancel()
                     return
                 }
-                if isFirstStream {
-                    isFirstStream = false
-                    deadline.cancel()
-                }
+                isFirstStream = false
+                if isAuthorized(peerID) { deadline.cancel() }
                 let payload = try await stream.recv().readToEnd(sizeLimit: UInt32(MobileChatWire.maximumRequestBytes))
                 guard accepting, admissions.contains(id) else { return }
                 let request = try JSONDecoder().decode(MobileChatRequest.self, from: payload)
@@ -307,6 +317,7 @@ actor MobileChatHost: MobileChatHosting {
                 }
                 let response = await response(for: request, peerID: peerID)
                 guard accepting, admissions.contains(id) else { return }
+                if isAuthorized(peerID) { deadline.cancel() }
                 let encoded = try JSONEncoder().encode(response)
                 let output = encoded.count <= MobileChatWire.maximumResponseBytes
                     ? encoded : try JSONEncoder().encode(MobileChatResponse.failure(.unavailable))
@@ -314,6 +325,7 @@ actor MobileChatHost: MobileChatHosting {
                 try await writer.writeAll(buf: output)
                 try await writer.finish()
                 _ = try? await writer.stopped()
+                if case .failure(.unauthorized) = response { return }
             }
         } catch {
             // Connection failures can contain dial strings and peer identifiers.
@@ -400,9 +412,9 @@ private enum MobileChatHostError: Error {
     case unavailable, identity
 }
 
-private struct MobileChatIdentity: Codable {
-    struct Peer: Codable {
-        struct Push: Codable {
+struct MobileChatIdentity: Codable, Sendable {
+    struct Peer: Codable, Sendable {
+        struct Push: Codable, Sendable {
             let token: String
             let sandbox: Bool
         }
@@ -419,7 +431,13 @@ private struct MobileChatIdentity: Codable {
     let peer: Peer?
 }
 
-private struct MobileChatIdentityStore {
+/// Where the Mac keeps its own key and the one paired phone.
+protocol MobileChatIdentityStoring: Sendable {
+    func loadOrCreate() throws -> MobileChatIdentity
+    func save(_ identity: MobileChatIdentity) throws
+}
+
+private struct MobileChatIdentityStore: MobileChatIdentityStoring {
     private var query: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,

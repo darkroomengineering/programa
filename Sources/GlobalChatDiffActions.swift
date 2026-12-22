@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// What the phone can do from its diff: comment on a line, send the comments, ask the agent to fix a file, and
@@ -21,7 +22,13 @@ enum GlobalChatDiffActions {
     static let maximumPathBytes = 1_024
     static let maximumLine = 10_000_000
 
-    /// The terminal's diff with the pending review comments, or `.unavailable` once sharing or privacy changed.
+    /// What the phone calls a worktree: a digest, so its path stays on the Mac.
+    nonisolated static func worktreeID(_ root: String) -> String {
+        SHA256.hash(data: Data(root.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The terminal's diff with the pending review comments, `.unavailable` once sharing or privacy changed, or
+    /// `.stale` when the terminal went to another worktree meanwhile.
     static func diff(
         workspaceID: UUID,
         surfaceID: UUID,
@@ -33,22 +40,37 @@ enum GlobalChatDiffActions {
         guard let directory = workspaces.diffDirectory(workspaceID: workspaceID, surfaceID: surfaceID) else {
             return .failure(.unavailable)
         }
+        let root = ReviewDiffProber.worktreeRoot(containing: directory)
+        // An open panel follows the agent's turns; the phone is the only one looking at a review no pane shows.
+        let unopened = mode == .uncommitted
+            ? root.flatMap {
+                workspaces.reviewWorkspace(workspaceID: workspaceID, surfaceID: surfaceID)?
+                    .terminalPanel(for: surfaceID)?.unopenedReviews[$0]
+            }
+            : nil
+        let request = unopened?.beginDiffRequest()
         // Git runs off the main actor; a slow repository must not freeze the app.
-        var diff = await Task.detached(priority: .userInitiated) {
-            GlobalChatDiffBuilder.build(
-                workspaceID: workspaceID, surfaceID: surfaceID,
-                snapshot: ReviewDiffProber.diffSnapshot(
-                    directory: directory, mode: mode, baseBranch: baseBranch, inspectUntracked: true
-                )
+        let (snapshot, built) = await Task.detached(priority: .userInitiated) {
+            let snapshot = ReviewDiffProber.diffSnapshot(
+                directory: directory, mode: mode, baseBranch: baseBranch, inspectUntracked: true
             )
+            return (snapshot, GlobalChatDiffBuilder.build(workspaceID: workspaceID, surfaceID: surfaceID, snapshot: snapshot))
         }.value
+        var diff = built
         // Sharing or the terminal's privacy may have changed while git ran.
-        guard await isAuthorized(), workspaces.diffDirectory(workspaceID: workspaceID, surfaceID: surfaceID) != nil else {
+        guard await isAuthorized(),
+              let currentDirectory = workspaces.diffDirectory(workspaceID: workspaceID, surfaceID: surfaceID) else {
             return .failure(.unavailable)
         }
-        if let workspace = workspaces.reviewWorkspace(workspaceID: workspaceID, surfaceID: surfaceID),
-           let panel = reviewPanel(in: workspace, surfaceID: surfaceID, mode: mode) {
-            diff.comments = panel.comments.filter { $0.filePath.utf8.count <= maximumCommentPathBytes }
+        guard ReviewDiffProber.worktreeRoot(containing: currentDirectory) == root else { return .failure(.stale) }
+        // The folder may have changed inside the worktree, and a later request may have been answered first.
+        if let unopened, let request, currentDirectory == directory {
+            unopened.apply(snapshot: snapshot, generation: request)
+        }
+        if let root, let workspace = workspaces.reviewWorkspace(workspaceID: workspaceID, surfaceID: surfaceID) {
+            diff.worktree = worktreeID(root)
+            let panel = reviewPanel(in: workspace, surfaceID: surfaceID, root: root, mode: mode)
+            diff.comments = (panel?.comments ?? []).filter { $0.filePath.utf8.count <= maximumCommentPathBytes }
                 .prefix(maximumComments).map {
                     .init(
                         id: $0.id, filePath: $0.filePath, startLine: $0.startLine, endLine: $0.endLine,
@@ -83,29 +105,36 @@ enum GlobalChatDiffActions {
         return diff.toGlobalChatDiff(workspaceID: workspaceID, surfaceID: surfaceID)
     }
 
+    /// `worktree` names the diff the phone acted on. Another one than the terminal's changes nothing; an older phone
+    /// names none and acts on the terminal's worktree.
     static func perform(
-        _ action: Action, workspaceID: UUID, surfaceID: UUID, workspaces: GlobalWorkspaceAccess,
+        _ action: Action, worktree: String? = nil, workspaceID: UUID, surfaceID: UUID, workspaces: GlobalWorkspaceAccess,
         isAuthorized: GlobalChatAuthorization, allowsTyping: @MainActor () -> Bool
     ) async -> GlobalChatResponse {
         guard await isAuthorized(),
               let directory = workspaces.diffDirectory(workspaceID: workspaceID, surfaceID: surfaceID),
               let workspace = workspaces.reviewWorkspace(workspaceID: workspaceID, surfaceID: surfaceID)
         else { return .failure(.unavailable) }
+        let root = ReviewDiffProber.worktreeRoot(containing: directory)
+        if let worktree, root.map(worktreeID) != worktree { return .failure(.stale) }
+        let panel = root.flatMap { reviewPanel(in: workspace, surfaceID: surfaceID, root: $0) }
         switch action {
         case let .comment(path, startLine, endLine, text):
             guard isValidPath(path), path.utf8.count <= maximumCommentPathBytes, startLine > 0, endLine >= startLine, endLine <= maximumLine,
                   isValidText(text) else { return .failure(.invalid) }
-            guard let panel = reviewPanel(in: workspace, surfaceID: surfaceID)
-                ?? makeReviewPanel(in: workspace, surfaceID: surfaceID) else { return .failure(.unavailable) }
+            guard let root,
+                  let panel = panel ?? makeReviewPanel(in: workspace, surfaceID: surfaceID, root: root, directory: directory) else {
+                return .failure(.unavailable)
+            }
             guard panel.comments.count < maximumComments,
                   (try? panel.addComment(filePath: path, startLine: startLine, endLine: endLine, text: text)) != nil
             else { return .failure(.invalid) }
         case let .removeComment(id):
-            guard let panel = reviewPanel(in: workspace, surfaceID: surfaceID), panel.removeComment(id: id) else {
+            guard let panel, panel.removeComment(id: id) else {
                 return .failure(.stale)
             }
         case .send:
-            guard let panel = reviewPanel(in: workspace, surfaceID: surfaceID) else { return .failure(.stale) }
+            guard let panel else { return .failure(.stale) }
             guard allowsTyping(), !hasUnsentInput(workspace, surfaceID) else { return .failure(.busy) }
             switch panel.sendPendingComments() {
             case .success: break
@@ -114,7 +143,6 @@ enum GlobalChatDiffActions {
             }
         case let .askToFix(path):
             guard isValidPath(path) else { return .failure(.invalid) }
-            let panel = reviewPanel(in: workspace, surfaceID: surfaceID)
             let own = panel?.comments.filter { $0.filePath == path } ?? []
             let text = ReviewCommentSerializer.serialize(
                 comments: own, preamble: "Please fix your changes in \(path). Review comments"
@@ -132,15 +160,25 @@ enum GlobalChatDiffActions {
                 revert(path: path, revision: revision, directory: directory)
             }.value
             guard result == .reverted else { return .failure(result == .changed ? .stale : .unavailable) }
-            reviewPanel(in: workspace, surfaceID: surfaceID)?.refresh()
+            panel?.refresh()
         }
+        if let root, let terminal = workspace.terminalPanel(for: surfaceID),
+           terminal.unopenedReviews[root]?.comments.isEmpty == true { terminal.unopenedReviews[root] = nil }
         return await diff(workspaceID: workspaceID, surfaceID: surfaceID, workspaces: workspaces, isAuthorized: isAuthorized)
     }
 
-    /// The matching-mode Review panel of the terminal, the one whose diff the phone shows.
-    private static func reviewPanel(in workspace: Workspace, surfaceID: UUID, mode: ReviewDiffMode = .uncommitted) -> ReviewPanel? {
+    /// The matching-mode review of the terminal in the worktree `root`, the one whose diff the phone shows: the open
+    /// panel, else the one no pane shows yet. A panel the person opened before the terminal went to another
+    /// worktree keeps showing the first one, so its comments are not this diff's.
+    private static func reviewPanel(
+        in workspace: Workspace, surfaceID: UUID, root: String, mode: ReviewDiffMode = .uncommitted
+    ) -> ReviewPanel? {
         workspace.panels.values.lazy.compactMap { $0 as? ReviewPanel }
-            .first { $0.sourceSurfaceId == surfaceID && $0.mode == mode }
+            .first {
+                $0.sourceSurfaceId == surfaceID && $0.mode == mode
+                    && ReviewDiffProber.worktreeRoot(containing: $0.directory) == root
+            }
+            ?? (mode == .uncommitted ? workspace.terminalPanel(for: surfaceID)?.unopenedReviews[root] : nil)
     }
 
     /// Whether the person has typed something in the terminal that was not sent. Sending would paste into it.
@@ -148,13 +186,15 @@ enum GlobalChatDiffActions {
         workspace.terminalPanel(for: surfaceID)?.surface.draftGate.draft != nil
     }
 
-    /// The Review panel the comments live on. Opened beside the terminal without taking focus, the way
-    /// `review.open` does without `focus`.
-    private static func makeReviewPanel(in workspace: Workspace, surfaceID: UUID) -> ReviewPanel? {
-        guard ReviewPanelSettings.current().allowsAgentOpen,
-              let panel = workspace.newReviewSplit(from: surfaceID, orientation: .horizontal, focus: false) else { return nil }
-        panel.refresh()
-        return panel
+    /// The review the comments live on. When agents may open the panel it opens beside the terminal without taking
+    /// focus, the way `review.open` does without `focus`. Otherwise nothing opens: the terminal keeps the review
+    /// until the person opens it.
+    private static func makeReviewPanel(
+        in workspace: Workspace, surfaceID: UUID, root: String, directory: String
+    ) -> ReviewPanel? {
+        if ReviewPanelSettings.current().allowsAgentOpen,
+           let panel = workspace.newReviewSplit(from: surfaceID, orientation: .horizontal, focus: false) { return panel }
+        return workspace.terminalPanel(for: surfaceID).map { workspace.unopenedReview(for: $0, root: root, directory: directory) }
     }
 
     nonisolated static func isValidPath(_ path: String) -> Bool {

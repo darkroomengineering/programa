@@ -26,6 +26,27 @@ extension Workspace {
         isRestoringSessionLayout || bonsplitController.allPaneIds.count < SplitPolicy.maxPanesPerWorkspace
     }
 
+    private func makeReviewPanel(
+        sourceSurfaceId: UUID, directory: String, mode: ReviewDiffMode, baseBranch: String
+    ) -> ReviewPanel {
+        let reviewPanel = ReviewPanel(
+            workspaceId: id, sourceSurfaceId: sourceSurfaceId, directory: directory, mode: mode, baseBranch: baseBranch
+        )
+        reviewPanel.sendToSourceSurface = makeReviewSendClosure(for: reviewPanel)
+        return reviewPanel
+    }
+
+    /// The uncommitted review of a terminal in the worktree `root` that no pane shows, created on first use. It
+    /// opens nothing.
+    func unopenedReview(for terminalPanel: TerminalPanel, root: String, directory: String) -> ReviewPanel {
+        if let existing = terminalPanel.unopenedReviews[root] { return existing }
+        let reviewPanel = makeReviewPanel(
+            sourceSurfaceId: terminalPanel.id, directory: directory, mode: .uncommitted, baseBranch: "origin/main"
+        )
+        terminalPanel.unopenedReviews[root] = reviewPanel
+        return reviewPanel
+    }
+
     /// Send route for a review panel's comments. Resolves the workspace currently holding the
     /// source terminal at send time (same lookup as `installReviewPanelSubscription`) rather
     /// than capturing the creating or restoring workspace, so comments keep delivering after
@@ -462,14 +483,13 @@ extension Workspace {
         guard let directory = sidebarResolvedDirectory(for: panelId) else {
             return nil
         }
-        let reviewPanel = ReviewPanel(
-            workspaceId: id,
-            sourceSurfaceId: panelId,
-            directory: directory,
-            mode: mode,
-            baseBranch: baseBranch
+        // The phone may have commented on this diff already; opening the review shows those comments.
+        let sourceTerminal = mode == .uncommitted ? terminalPanel(for: panelId) : nil
+        let root = ReviewDiffProber.worktreeRoot(containing: directory)
+        let unopened = root.flatMap { sourceTerminal?.unopenedReviews[$0] }
+        let reviewPanel = unopened ?? makeReviewPanel(
+            sourceSurfaceId: panelId, directory: directory, mode: mode, baseBranch: baseBranch
         )
-        reviewPanel.sendToSourceSurface = makeReviewSendClosure(for: reviewPanel)
         panels[reviewPanel.id] = reviewPanel
         panelTitles[reviewPanel.id] = reviewPanel.displayTitle
         updatePanelDirectory(panelId: reviewPanel.id, directory: directory)
@@ -492,8 +512,13 @@ extension Workspace {
             panels.removeValue(forKey: reviewPanel.id)
             panelTitles.removeValue(forKey: reviewPanel.id)
             panelDirectories.removeValue(forKey: reviewPanel.id)
-            reviewPanel.close()
+            // The terminal still holds a review it had before.
+            if unopened == nil { reviewPanel.close() }
             return nil
+        }
+        if let root, let unopened {
+            unopened.prepareToOpen(directory: directory, baseBranch: baseBranch)
+            sourceTerminal?.unopenedReviews[root] = nil
         }
         // Otherwise the panel stays empty until the agent next goes idle. `review.open` applies
         // its own snapshot right after, which bumps the generation and drops this one.

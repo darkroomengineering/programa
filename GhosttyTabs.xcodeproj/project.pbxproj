@@ -121,6 +121,8 @@
 			FLTT000001 /* FleetStatusMonitorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FLTT000002 /* FleetStatusMonitorTests.swift */; };
 			ULNT000001 /* UsageLimitNoticeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ULNT000002 /* UsageLimitNoticeTests.swift */; };
 			GCPG000001 /* GlobalChatPromptGuardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = GCPG000002 /* GlobalChatPromptGuardTests.swift */; };
+			TFGP000001 /* TerminalForegroundProcessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TFGP000002 /* TerminalForegroundProcessTests.swift */; };
+			PRCT000001 /* PhoneReviewCommentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PRCT000002 /* PhoneReviewCommentTests.swift */; };
 			UCVP000001 /* UnifiedCmdVPasteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UCVP000002 /* UnifiedCmdVPasteTests.swift */; };
 			SBLM000007 /* ScrollbackLandmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = SBLM000008 /* ScrollbackLandmarkTests.swift */; };
 		GCDT000001 /* GlobalChatDispatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = GCDT000002 /* GlobalChatDispatchTests.swift */; };
@@ -128,6 +130,8 @@
 		A2961F0000000000000000F1 /* GlobalChatAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */; };
 		MCPT000001 /* MobileChatPushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = MCPT000002 /* MobileChatPushTests.swift */; };
 		1C2299000000000000000023 /* TerminalPromptParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000024 /* TerminalPromptParserTests.swift */; };
+		1C2934000000000000000023 /* SendKeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2934000000000000000024 /* SendKeyTests.swift */; };
+		1C2934000000000000000033 /* PhoneRemovalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2934000000000000000034 /* PhoneRemovalTests.swift */; };
 		2652CA000000000000000005 /* CompanionWorkspaceServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */; };
 		2659CF000000000000000003 /* WorkspaceCIFailureTriggerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2659CF000000000000000004 /* WorkspaceCIFailureTriggerTests.swift */; };
 		2723BA000000000000000005 /* BrowseeChatAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2723BA000000000000000006 /* BrowseeChatAttentionTests.swift */; };
@@ -524,6 +528,7 @@
 			B8F266266A1A3D9A45BD840F /* DisplayResolutionRegressionUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8F266276A1A3D9A45BD840F /* DisplayResolutionRegressionUITests.swift */; };
 			C2577000A1B2C3D4E5F60718 /* TerminalCmdClickUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2577001A1B2C3D4E5F60718 /* TerminalCmdClickUITests.swift */; };
 			C0B4D9B0A1B2C3D4E5F60718 /* UpdatePillUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0B4D9B1A1B2C3D4E5F60718 /* UpdatePillUITests.swift */; };
+		PHNE00000000000000000001 /* MobileAccessPairingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PHNE00000000000000000002 /* MobileAccessPairingUITests.swift */; };
 			E6FA9084A1B2C3D4E5F60718 /* WorkspaceDescriptionUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6FA9085A1B2C3D4E5F60718 /* WorkspaceDescriptionUITests.swift */; };
 					B9000014A1B2C3D4E5F60719 /* JumpToUnreadUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9000013A1B2C3D4E5F60719 /* JumpToUnreadUITests.swift */; };
 					D8C70000000000000000000E /* WaitingGateWalkthroughUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C70000000000000000000D /* WaitingGateWalkthroughUITests.swift */; };
@@ -656,6 +661,7 @@
 			1C2299000000000000000001 /* LiveTerminalWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000002 /* LiveTerminalWire.swift */; };
 			1C2299000000000000000011 /* WorkspaceWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000012 /* WorkspaceWire.swift */; };
 			1C2299000000000000000021 /* TerminalPromptParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000022 /* TerminalPromptParser.swift */; };
+			1C2934000000000000000021 /* SendKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2934000000000000000022 /* SendKey.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -860,6 +866,8 @@
 			FLTT000002 /* FleetStatusMonitorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FleetStatusMonitorTests.swift; sourceTree = "<group>"; };
 			ULNT000002 /* UsageLimitNoticeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageLimitNoticeTests.swift; sourceTree = "<group>"; };
 			GCPG000002 /* GlobalChatPromptGuardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatPromptGuardTests.swift; sourceTree = "<group>"; };
+			TFGP000002 /* TerminalForegroundProcessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalForegroundProcessTests.swift; sourceTree = "<group>"; };
+			PRCT000002 /* PhoneReviewCommentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneReviewCommentTests.swift; sourceTree = "<group>"; };
 			UCVP000002 /* UnifiedCmdVPasteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnifiedCmdVPasteTests.swift; sourceTree = "<group>"; };
 			SBLM000008 /* ScrollbackLandmarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollbackLandmarkTests.swift; sourceTree = "<group>"; };
 		GCDT000002 /* GlobalChatDispatchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatDispatchTests.swift; sourceTree = "<group>"; };
@@ -867,6 +875,8 @@
 		A2961F0000000000000000F2 /* GlobalChatAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalChatAttentionTests.swift; sourceTree = "<group>"; };
 		MCPT000002 /* MobileChatPushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatPushTests.swift; sourceTree = "<group>"; };
 		1C2299000000000000000024 /* TerminalPromptParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalPromptParserTests.swift; sourceTree = "<group>"; };
+		1C2934000000000000000024 /* SendKeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendKeyTests.swift; sourceTree = "<group>"; };
+		1C2934000000000000000034 /* PhoneRemovalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneRemovalTests.swift; sourceTree = "<group>"; };
 		2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionWorkspaceServiceTests.swift; sourceTree = "<group>"; };
 		2659CF000000000000000004 /* WorkspaceCIFailureTriggerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceCIFailureTriggerTests.swift; sourceTree = "<group>"; };
 		2723BA000000000000000006 /* BrowseeChatAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseeChatAttentionTests.swift; sourceTree = "<group>"; };
@@ -1165,6 +1175,7 @@
 		B8F266256A1A3D9A45BD840F /* SidebarHelpMenuUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarHelpMenuUITests.swift; sourceTree = "<group>"; };
 		B8F266276A1A3D9A45BD840F /* DisplayResolutionRegressionUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayResolutionRegressionUITests.swift; sourceTree = "<group>"; };
 		C0B4D9B1A1B2C3D4E5F60718 /* UpdatePillUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdatePillUITests.swift; sourceTree = "<group>"; };
+		PHNE00000000000000000002 /* MobileAccessPairingUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileAccessPairingUITests.swift; sourceTree = "<group>"; };
 		E6FA9085A1B2C3D4E5F60718 /* WorkspaceDescriptionUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceDescriptionUITests.swift; sourceTree = "<group>"; };
 		A5001101 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B2E7294509CC42FE9191870E /* xterm-ghostty */ = {isa = PBXFileReference; lastKnownFileType = file; path = "ghostty/terminfo/78/xterm-ghostty"; sourceTree = "<group>"; };
@@ -1380,6 +1391,7 @@
 			1C2299000000000000000002 /* LiveTerminalWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/LiveTerminalWire.swift; sourceTree = SOURCE_ROOT; };
 			1C2299000000000000000012 /* WorkspaceWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/WorkspaceWire.swift; sourceTree = SOURCE_ROOT; };
 			1C2299000000000000000022 /* TerminalPromptParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/TerminalPromptParser.swift; sourceTree = SOURCE_ROOT; };
+			1C2934000000000000000022 /* SendKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/SendKey.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1547,6 +1559,7 @@
 					1C2299000000000000000002 /* LiveTerminalWire.swift */,
 					1C2299000000000000000012 /* WorkspaceWire.swift */,
 					1C2299000000000000000022 /* TerminalPromptParser.swift */,
+					1C2934000000000000000022 /* SendKey.swift */,
 					1C2246000000000000000004 /* GlobalChatDiffBuilder.swift */,
 					1C2300000000000000000002 /* GlobalChatDiffActions.swift */,
 					NRPA00004 /* DebugWindows.swift */,
@@ -2044,6 +2057,7 @@
 							C2577001A1B2C3D4E5F60718 /* TerminalCmdClickUITests.swift */,
 							E6FA9085A1B2C3D4E5F60718 /* WorkspaceDescriptionUITests.swift */,
 							C0B4D9B1A1B2C3D4E5F60718 /* UpdatePillUITests.swift */,
+							PHNE00000000000000000002 /* MobileAccessPairingUITests.swift */,
 						E1000001A1B2C3D4E5F60718 /* MenuKeyEquivalentRoutingUITests.swift */,
 						AA1B2C3D4E5F60719 /* BonsplitTabDragUITests.swift */,
 						UIMD00000000000000000002 /* UITestMouseDriver.swift */,
@@ -2139,6 +2153,8 @@
 					FLTT000002 /* FleetStatusMonitorTests.swift */,
 					ULNT000002 /* UsageLimitNoticeTests.swift */,
 					GCPG000002 /* GlobalChatPromptGuardTests.swift */,
+					TFGP000002 /* TerminalForegroundProcessTests.swift */,
+					PRCT000002 /* PhoneReviewCommentTests.swift */,
 					UCVP000002 /* UnifiedCmdVPasteTests.swift */,
 					SBLM000008 /* ScrollbackLandmarkTests.swift */,
 					GCDT000002 /* GlobalChatDispatchTests.swift */,
@@ -2148,6 +2164,8 @@
 				2660AA000000000000000006 /* WorkspaceApprovalGateTests.swift */,
 					MCPT000002 /* MobileChatPushTests.swift */,
 					1C2299000000000000000024 /* TerminalPromptParserTests.swift */,
+					1C2934000000000000000024 /* SendKeyTests.swift */,
+					1C2934000000000000000034 /* PhoneRemovalTests.swift */,
 					2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */,
 					2659CF000000000000000004 /* WorkspaceCIFailureTriggerTests.swift */,
 					2723BA000000000000000006 /* BrowseeChatAttentionTests.swift */,
@@ -2394,6 +2412,7 @@
 					1C2299000000000000000001 /* LiveTerminalWire.swift in Sources */,
 					1C2299000000000000000011 /* WorkspaceWire.swift in Sources */,
 					1C2299000000000000000021 /* TerminalPromptParser.swift in Sources */,
+					1C2934000000000000000021 /* SendKey.swift in Sources */,
 					1C2246000000000000000003 /* GlobalChatDiffBuilder.swift in Sources */,
 					1C2300000000000000000001 /* GlobalChatDiffActions.swift in Sources */,
 					NRPA00003 /* DebugWindows.swift in Sources */,
@@ -2748,6 +2767,7 @@
 							C2577000A1B2C3D4E5F60718 /* TerminalCmdClickUITests.swift in Sources */,
 							E6FA9084A1B2C3D4E5F60718 /* WorkspaceDescriptionUITests.swift in Sources */,
 							C0B4D9B0A1B2C3D4E5F60718 /* UpdatePillUITests.swift in Sources */,
+							PHNE00000000000000000001 /* MobileAccessPairingUITests.swift in Sources */,
 						E1000000A1B2C3D4E5F60718 /* MenuKeyEquivalentRoutingUITests.swift in Sources */,
 						AA1B2C3D4E5F60718 /* BonsplitTabDragUITests.swift in Sources */,
 						UIMD00000000000000000001 /* UITestMouseDriver.swift in Sources */,
@@ -2844,6 +2864,8 @@
 					FLTT000001 /* FleetStatusMonitorTests.swift in Sources */,
 					ULNT000001 /* UsageLimitNoticeTests.swift in Sources */,
 					GCPG000001 /* GlobalChatPromptGuardTests.swift in Sources */,
+					TFGP000001 /* TerminalForegroundProcessTests.swift in Sources */,
+					PRCT000001 /* PhoneReviewCommentTests.swift in Sources */,
 					UCVP000001 /* UnifiedCmdVPasteTests.swift in Sources */,
 					SBLM000007 /* ScrollbackLandmarkTests.swift in Sources */,
 					GCDT000001 /* GlobalChatDispatchTests.swift in Sources */,
@@ -2853,6 +2875,8 @@
 				2660AA000000000000000005 /* WorkspaceApprovalGateTests.swift in Sources */,
 					MCPT000001 /* MobileChatPushTests.swift in Sources */,
 					1C2299000000000000000023 /* TerminalPromptParserTests.swift in Sources */,
+					1C2934000000000000000023 /* SendKeyTests.swift in Sources */,
+					1C2934000000000000000033 /* PhoneRemovalTests.swift in Sources */,
 					2652CA000000000000000005 /* CompanionWorkspaceServiceTests.swift in Sources */,
 					2659CF000000000000000003 /* WorkspaceCIFailureTriggerTests.swift in Sources */,
 					2723BA000000000000000005 /* BrowseeChatAttentionTests.swift in Sources */,

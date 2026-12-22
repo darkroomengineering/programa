@@ -271,6 +271,15 @@ struct SessionTerminalPanelSnapshot: Codable, Sendable {
     /// Digest of the shell's `PROGRAMA_STATUS_TOKEN` (never the token), so a shell revived from
     /// escrow keeps signing its OSC 7501 reports. Absent in older snapshots.
     var programStatusTokenDigest: ProgramStatusToken.Digest?
+    /// Pending comments of `TerminalPanel.unopenedReviews`. An open Review panel saves its own
+    /// (`SessionReviewPanelSnapshot`). Absent when there are none and in older snapshots.
+    var unopenedReviews: [SessionUnopenedReviewSnapshot]? = nil
+}
+
+struct SessionUnopenedReviewSnapshot: Codable, Sendable {
+    /// The Git worktree the comments were made in. Comments without one belong to no folder and are not restored.
+    var root: String?
+    var comments: [ReviewComment]
 }
 
 struct SessionMarkdownPanelSnapshot: Codable, Sendable {
@@ -1219,14 +1228,21 @@ enum SessionPersistenceStore {
         where !isValidString(asset.filePath, maxBytes: SessionPersistencePolicy.maxPathStringBytes) {
             return false
         }
+        for review in panel.terminal?.unopenedReviews ?? [] {
+            guard isValidString(review.root, maxBytes: SessionPersistencePolicy.maxPathStringBytes),
+                  areValidReviewComments(review.comments) else { return false }
+        }
         if let review = panel.review {
-            let comments = review.comments ?? []
             guard isValidString(review.mode), isValidString(review.baseBranch),
-                  comments.count <= SessionPersistencePolicy.maxReviewCommentsPerPanel,
-                  Set(comments.map(\.id)).count == comments.count,
-                  comments.allSatisfy(\.isValidForPersistence) else { return false }
+                  areValidReviewComments(review.comments ?? []) else { return false }
         }
         return true
+    }
+
+    private static func areValidReviewComments(_ comments: [ReviewComment]) -> Bool {
+        comments.count <= SessionPersistencePolicy.maxReviewCommentsPerPanel
+            && Set(comments.map(\.id)).count == comments.count
+            && comments.allSatisfy(\.isValidForPersistence)
     }
 
     private static func isValidStatusEntry(_ entry: SessionStatusEntrySnapshot) -> Bool {

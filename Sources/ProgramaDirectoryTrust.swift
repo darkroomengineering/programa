@@ -316,7 +316,7 @@ final class ProgramaDirectoryTrust: @unchecked Sendable {
     }
 
     /// Walk up from `directory` looking for a `.git` directory or file.
-    private static func findGitRoot(from directory: String) -> String? {
+    static func findGitRoot(from directory: String) -> String? {
         let fm = FileManager.default
         var current = directory
         while true {
