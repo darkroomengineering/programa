@@ -10,7 +10,7 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 - **Answer a stopped agent's notice from the keyboard (macOS):** When an agent stops unexpectedly, "Dismiss Stopped Agent Notice" in the command palette closes the notice over its terminal without typing anything. "Resume Agent Session" now works from the notice too, and opens a new terminal if the whole pane was killed.
 
 ### Changed
-- **Approve Claude Code commands that name a file from your phone (macOS):** A Claude Code approval now shows the whole command, paths and long names included, so you can tap Allow. Commands with an email or something that looks like a key still hide it and have no Allow, and approval notifications never show paths.
+- **Approve commands that name a file from your phone (iPhone, Android and Mac):** A Claude Code approval now shows the whole command, paths and long names included, so you can tap Allow, and the card no longer cuts off a command you can allow. Emails and most keys stay hidden, now for Codex too, and a command with something hidden has no Allow. Approval notifications show `<path>` in place of paths. Update both apps to get this.
 - **Comment on a diff from the phone without opening Review (macOS):** A comment you add on the phone is now kept when the Review panel isn't open on your Mac, and nothing opens. Send Review and Ask to Fix use it, and the panel shows it when you open Review for that terminal. Comments survive a restart and go away when you close the terminal. They stay with the repository or worktree they were made in: if the terminal moves to another one they wait there until it comes back. This works with every value of `app.reviewPanel`; with `agentsToo` a phone comment still opens the panel.
 
 ### Fixed
