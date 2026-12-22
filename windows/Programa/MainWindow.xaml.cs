@@ -188,9 +188,21 @@ public sealed partial class MainWindow : Window
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             _settlingFocus = false;
-            if (_dialogOpen || _footerFlyoutOpen) return;
-            ActiveTerminal()?.FocusTerminal();
+            RefocusTerminal();
         });
+    }
+
+    /// <summary>Focuses the selected terminal after a rebuild. When typing would not reach it, the log says why.</summary>
+    private void RefocusTerminal()
+    {
+        if (SelectedWorkspace()?.SelectedPane?.SelectedSurfaceId is not { } surfaceId || IsPanel(surfaceId)) return;
+        string reason;
+        if (_dialogOpen) reason = "a dialog is open";
+        else if (_footerFlyoutOpen) reason = "a footer menu or panel is open";
+        else if (ActiveTerminal() is not { } terminal) reason = "it has no view";
+        else if (terminal.FocusTerminal()) return;
+        else reason = $"WinUI refused it (loaded: {terminal.IsLoaded}, visible: {terminal.Visibility == Visibility.Visible}, enabled: {terminal.IsEnabled})";
+        LaunchLog.Write($"focus: terminal {surfaceId} not focused after a rebuild: {reason}");
     }
 
     private static void DetachTerminals(DependencyObject node)

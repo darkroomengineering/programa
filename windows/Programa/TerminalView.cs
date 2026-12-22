@@ -258,7 +258,8 @@ public sealed partial class TerminalView : UserControl, IDisposable
     /// <summary>Raised exactly once, the first time a terminal snapshot is painted.</summary>
     internal event Action? FirstSnapshotReady;
 
-    public void FocusTerminal() => _input.Focus(FocusState.Programmatic);
+    /// <summary>Puts keyboard focus in the terminal. False when WinUI refused it.</summary>
+    public bool FocusTerminal() => _input.Focus(FocusState.Programmatic);
 
     /// <summary>The shell's process id, or 0 before it starts.</summary>
     internal uint ShellPid => _session is null ? 0 : NativeTerminal.ShellPid(_session);
