@@ -121,6 +121,7 @@ struct PendingReviewRow: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .singleKeyboardStop { onReopen(source) }
                         .disabled(isReopening)
                         .accessibilityIdentifier("PendingReviewSource.\(source.id)")
                         .accessibilityLabel(PendingReviewAccessibilityFormatter.rowLabel(for: item, source: source))
@@ -198,8 +199,8 @@ struct PendingReviewRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .singleKeyboardStop { onReopen(item.primarySource) }
         .disabled(isReopening)
-        .focusable()
         .onHover { hovering in isHovering = hovering }
         .accessibilityIdentifier("PendingReviewRow.\(item.id)")
         .accessibilityLabel(PendingReviewAccessibilityFormatter.rowLabel(for: item))
@@ -293,6 +294,20 @@ struct PendingReviewRow: View {
         case .atLeast: return .orange
         case .unknown: return .secondary
         }
+    }
+}
+
+extension View {
+    /// Makes a plain Button exactly one Tab stop, with or without Full Keyboard Access, that
+    /// activates on Space. `.focusable()` alone puts a stop around the Button that takes focus but
+    /// ignores Space, and Full Keyboard Access adds the Button inside it as a second stop.
+    func singleKeyboardStop(onActivate: @escaping () -> Void) -> some View {
+        focusable(false)
+            .focusable()
+            .onKeyPress(.space, phases: .down) { _ in
+                onActivate()
+                return .handled
+            }
     }
 }
 

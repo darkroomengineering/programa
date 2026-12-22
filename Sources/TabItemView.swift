@@ -708,12 +708,7 @@ struct TabItemView: View, Equatable {
                     }
                 }
 
-                // The agent status line is the single source for agent state, so drop status
-                // entries that repeat it (older CLI builds still send them). Other status
-                // entries (verbose tool descriptions, progress, ports, PR) render as is.
-                let metadataEntries = tab.sidebarStatusEntriesInDisplayOrder().filter { entry in
-                    !(Self.agentStateStatusKeys.contains(entry.key) && Self.agentStateStatusValues.contains(entry.value))
-                }
+                let metadataEntries = visibleStatusEntries
                 let metadataBlocks = tab.sidebarMetadataBlocksInDisplayOrder()
                 if !metadataEntries.isEmpty {
                     SidebarMetadataRows(
@@ -1440,13 +1435,42 @@ struct TabItemView: View, Equatable {
         return tabManager.tabs[currentIndex - 1].id == indicator.tabId
     }
 
+    /// The agent status line is the single source for agent state, so drop status entries that
+    /// repeat it (older CLI builds still send them). Other status entries (verbose tool
+    /// descriptions, progress, ports, PR, mission progress) render as is.
+    private var visibleStatusEntries: [SidebarStatusEntry] {
+        tab.sidebarStatusEntriesInDisplayOrder().filter { entry in
+            !(Self.agentStateStatusKeys.contains(entry.key) && Self.agentStateStatusValues.contains(entry.value))
+        }
+    }
+
+    /// The combined row speaks `accessibilityTitle` in place of its children's text, so the title
+    /// carries the status lines the row shows.
+    private var accessibilityStatusText: String {
+        visibleStatusEntries.map { entry in
+            let trimmed = entry.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return entry.key }
+            guard entry.format == .markdown,
+                  let attributed = try? AttributedString(
+                      markdown: trimmed, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+                  ) else { return trimmed }
+            return String(attributed.characters)
+        }
+        .joined(separator: ", ")
+    }
+
     /// `.combine` hides the description's own accessibility element, so the row label carries
-    /// the description (markdown rendered to plain text, line breaks kept) after the position.
+    /// the description (markdown rendered to plain text, line breaks kept) after the position,
+    /// then the status lines.
     private var accessibilityTitle: String {
         let position = String(localized: "accessibility.workspacePosition", defaultValue: "\(tab.title), workspace \(index + 1) of \(accessibilityWorkspaceCount)")
-        guard let description = tab.customDescription else { return position }
-        let plain = SidebarMarkdownRenderer.renderWorkspaceDescription(description).map { String($0.characters) } ?? description
-        return "\(position), \(plain)"
+        var parts = [position]
+        if let description = tab.customDescription {
+            parts.append(SidebarMarkdownRenderer.renderWorkspaceDescription(description).map { String($0.characters) } ?? description)
+        }
+        let status = accessibilityStatusText
+        if !status.isEmpty { parts.append(status) }
+        return parts.joined(separator: ", ")
     }
 
     private func moveBy(_ delta: Int) {
