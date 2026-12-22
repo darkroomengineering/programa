@@ -47,6 +47,8 @@ public sealed partial class MainWindow
             + "The queue keeps failed charges for seven days, retries them with a growing delay, and stops after five tries. "
             + "The webhook handler answers at once and leaves the work to the queue, so a slow provider no longer times out. "
             + "Staging has run it since Monday without a lost charge, and the dashboard shows the queue's length.";
+        // The first line wraps, so the last one does not fit in three.
+        const string WrappingSummary = "Renames charge to payment everywhere: the API, the webhook handler, the dashboard and the public docs.\nKeeps no alias.\nOld clients stop working.";
         Guid OpenGate(string title, string summary, string? surfaceId, object[] receipts)
         {
             var gate = (Dictionary<string, object?>)GateFromControl("gate.open", JsonSerializer.SerializeToElement(new
@@ -57,7 +59,7 @@ public sealed partial class MainWindow
         }
         object Receipt(int exitCode) => new { kind = "test", summary = "unit tests", command = "bun test", exit_code = exitCode };
         var drop = OpenGate("Drop the old table", "Removes the unused charges table.", worker.SurfaceId, [Receipt(1)]);
-        var rename = OpenGate("Rename the charge API", "Renames charge to payment everywhere.", null, []);
+        var rename = OpenGate("Rename the charge API", WrappingSummary, null, []);
         var ship = OpenGate("Ship the retry queue", LongSummary, worker.SurfaceId, [Receipt(0)]);
         var workerTerminal = _terminals[worker.SurfaceId];
         await WalkthroughRun.Until(() => ActiveTerminal() is { } active && run.Focused is not null && WalkthroughInside(run.Focused, active), 3000);
@@ -84,6 +86,8 @@ public sealed partial class MainWindow
         run.Equal("its row reads whole", $"Drop the old table, payments-api, {Localizer.Get("GateProofFailed")}, PR #42", WalkthroughRun.Name(run.Focused));
         foreach (var verdict in new[] { "GateProofPassed", "GateProofFailed", "GateProofCannotTell" })
             run.Contains($"the panel says \"{Localizer.Get(verdict)}\"", Localizer.Get(verdict), run.Text(panel));
+        run.Assert("a short summary whose last line does not fit has Show more",
+            run.Named<HyperlinkButton>($"{Localizer.Get("SidebarShowMore")}, Rename the charge API", panel) is not null);
         await run.Capture("waiting", panel);
 
         run.Begin("another gate comes and goes");
