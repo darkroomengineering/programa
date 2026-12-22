@@ -750,7 +750,17 @@ struct ThemePicker: View {
                                     cornerRadius: ThemePickerRow.thumbnailCornerRadius + ringWidth,
                                     style: .continuous
                                 )
-                                .strokeBorder(ringColor(isSelected: isSelected, mode: mode), lineWidth: ringWidth)
+                                .strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: ringWidth)
+                            )
+                            // Outside the selection ring, so the selected theme shows focus too.
+                            .overlay(
+                                RoundedRectangle(
+                                    cornerRadius: ThemePickerRow.thumbnailCornerRadius + ringWidth * 2,
+                                    style: .continuous
+                                )
+                                .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: ringWidth)
+                                .padding(-ringWidth)
+                                .opacity(focusedMode == mode ? 1 : 0)
                             )
 
                         Text(mode.displayName)
@@ -772,12 +782,6 @@ struct ThemePicker: View {
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
-    }
-
-    private func ringColor(isSelected: Bool, mode: AppearanceMode) -> Color {
-        if isSelected { return .accentColor }
-        if focusedMode == mode { return Color(nsColor: .keyboardFocusIndicatorColor) }
-        return .clear
     }
 
     @ViewBuilder
