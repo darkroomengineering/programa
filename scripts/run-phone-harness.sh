@@ -176,7 +176,9 @@ pair() {
   done
 
   echo "Phone lists the Mac as connected: $([[ $phone_status -eq 0 ]] && echo yes || echo no)" | tee "$UPLOAD_DIR/result.txt"
-  echo "Mac lists the phone as paired: $([[ $mac_status -eq 0 ]] && echo yes || echo no)" | tee -a "$UPLOAD_DIR/result.txt"
+  # The Mac test takes this screenshot right after it checks the pairing.
+  echo "Mac lists the phone as paired: $([[ -f "$UPLOAD_DIR/mac-paired.png" ]] && echo yes || echo no)" | tee -a "$UPLOAD_DIR/result.txt"
+  echo "Mac test passed: $([[ $mac_status -eq 0 ]] && echo yes || echo no)" | tee -a "$UPLOAD_DIR/result.txt"
   echo "Agent asked for: $command" | tee -a "$UPLOAD_DIR/result.txt"
   echo "Agent received: ${answer:-nothing}" | tee -a "$UPLOAD_DIR/result.txt"
   [[ $phone_status -eq 0 && $allow_status -eq 0 && $mac_status -eq 0 && "$answer" == "allowed" ]] || {

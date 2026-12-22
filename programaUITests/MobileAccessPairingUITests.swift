@@ -56,7 +56,7 @@ final class MobileAccessPairingUITests: XCTestCase {
         turnOn("Control Workspaces", in: settings)
         XCTAssertTrue(paired.exists, "The Mac no longer lists the phone as paired")
         attachScreenshot(named: "mac-permissions")
-        app.typeKey("w", modifierFlags: .command)
+        settings.buttons[XCUIIdentifierCloseWindow].click()
         XCTAssertTrue(settings.waitForNonExistence(timeout: 10), "Expected the Settings window to close")
         let terminal = app.windows.firstMatch
         terminal.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).click()
@@ -76,15 +76,22 @@ final class MobileAccessPairingUITests: XCTestCase {
         button.click()
     }
 
+    /// Finds the switch by the row its title is in: the switch itself may carry no label.
     private func turnOn(_ title: String, in window: XCUIElement) {
-        let toggle = window.descendants(matching: .any)
-            .matching(NSPredicate(format: "elementType IN %@ AND label BEGINSWITH %@", [
-                XCUIElement.ElementType.switch.rawValue, XCUIElement.ElementType.checkBox.rawValue,
-            ], title)).firstMatch
-        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "Expected the switch \"\(title)\"")
+        let text = window.staticTexts
+            .matching(NSPredicate(format: "label BEGINSWITH %@ OR value BEGINSWITH %@", title, title)).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "Expected the title \"\(title)\"")
+        let row = text.frame
+        let switches = [window.switches, window.checkBoxes, window.toggles].flatMap(\.allElementsBoundByIndex)
+        guard let toggle = switches.first(where: { $0.frame.minY < row.maxY && $0.frame.maxY > row.minY }) else {
+            let found = switches.map { "\($0.elementType.rawValue) \"\($0.label)\" \($0.frame)" }
+            return XCTFail("No switch beside \"\(title)\" at \(row). Switches: \(found)")
+        }
+        let isOn = { ["1", "true"].contains("\(toggle.value ?? "")") }
+        waitUntil(timeout: 10) { toggle.isEnabled }
         toggle.click()
-        waitUntil(timeout: 5) { "\(toggle.value ?? "")" == "1" }
-        XCTAssertEqual("\(toggle.value ?? "")", "1", "Expected \"\(title)\" to be on")
+        waitUntil(timeout: 5, isOn)
+        XCTAssertTrue(isOn(), "Expected \"\(title)\" to be on, but its value is \(toggle.value ?? "missing")")
     }
 
     private func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) {
