@@ -71,6 +71,8 @@ PY
 run_phone_test() {
   local test="$1" name="${LOG_NAME:-${1#*/}}" status=0 setting
   shift
+  # xcodebuild refuses a result bundle that is already there, and two checks run the same test.
+  while [[ -e "$WORK_DIR/$name.xcresult" ]]; do name+="-again"; done
   local settings=()
   for setting in "$@"; do settings+=("TEST_RUNNER_PROGRAMA_PHONE_HARNESS_$setting"); done
   env ${settings[@]+"${settings[@]}"} xcodebuild test-without-building \
@@ -118,14 +120,72 @@ build() {
 # --- At the Mac -------------------------------------------------------------------------------------
 
 STEP=0
+MAC_RUN=0
+MAC_FAILED=0
+
+# Runs one test of the Mac's side. The app is open as long as the test is.
+start_mac_test() {
+  MAC_RUN=$((MAC_RUN + 1))
+  # xcodebuild strips TEST_RUNNER_ and passes the rest to the test runner.
+  TEST_RUNNER_PROGRAMA_PHONE_HARNESS_FINISHED_FILE="$HARNESS_DIR/phone-finished-$MAC_RUN" \
+    TEST_RUNNER_PROGRAMA_PHONE_HARNESS_STEPS_DIR="$STEPS_DIR" \
+    TEST_RUNNER_PROGRAMA_PHONE_HARNESS_FIRST_STEP="$((STEP + 1))" \
+    xcodebuild test-without-building \
+    -xctestrun "$(test_run_file "${PROGRAMA_DERIVED_DATA_DIR:?set PROGRAMA_DERIVED_DATA_DIR to the built Mac app}")" \
+    -destination "platform=macOS" \
+    -only-testing:"programaUITests/MobileAccessPairingUITests/$1" \
+    -resultBundlePath "$WORK_DIR/mac-$MAC_RUN.xcresult" \
+    > "$WORK_DIR/mac-$MAC_RUN.log" 2>&1 &
+  MAC_PID=$!
+}
+
+# Lets the Mac test finish, ends it if it doesn't, and keeps its screenshots.
+end_mac_test() {
+  local status=0
+  touch "$HARNESS_DIR/phone-finished-$MAC_RUN"
+  for _ in {1..180}; do
+    kill -0 "$MAC_PID" 2>/dev/null || break
+    sleep 1
+  done
+  kill "$MAC_PID" 2>/dev/null || true
+  wait "$MAC_PID" || status=$?
+  collect_screenshots "$WORK_DIR/mac-$MAC_RUN.xcresult"
+  return "$status"
+}
+
+# A step that failed can leave the app with a window or panel in the way, or closed. The phone stays paired.
+restart_mac() {
+  local log
+  if [[ $MAC_RUN -ge 5 ]]; then
+    echo "The Mac app was restarted $((MAC_RUN - 1)) times already." >&2
+    return 1
+  fi
+  echo "Restarting the Mac app after a failed step."
+  end_mac_test || true
+  # The next launch may start the app's log over.
+  for log in /tmp/programa-debug*.log; do
+    [[ ! -f "$log" ]] || cp "$log" "$WORK_DIR/mac-app-$MAC_RUN-$(basename "$log")"
+  done
+  start_mac_test testGoesOnWithThePairedPhone
+  MAC_STEP_WAIT=300 mac_step run "cd '$REPO'" || return 1
+  MAC_FAILED=0
+}
+
+# What the app does while a step takes long: searched and uploaded like the logs.
+sample_mac_app() {
+  local app_pid
+  app_pid="$(pgrep -n -x "Programa DEV")" || return 0
+  sample "$app_pid" 3 -file "$WORK_DIR/mac-app-sample-$STEP.log" > /dev/null 2>&1 || true
+}
 
 # Asks the running Mac test for one step and waits for its verdict.
 mac_step() {
-  local action="$1" argument="${2:-}" verdict file
+  local action="$1" argument="${2:-}" verdict file second
   STEP=$((STEP + 1))
   printf '%s\n%s\n' "$action" "$argument" > "$STEPS_DIR/.next"
   mv "$STEPS_DIR/.next" "$STEPS_DIR/$STEP"
-  for _ in {1..90}; do
+  for ((second = 1; second <= ${MAC_STEP_WAIT:-120}; second++)); do
+    [[ $second -ne 45 ]] || sample_mac_app
     # The test runner is sandboxed, so its verdict is in its own container.
     for file in "$HOME"/Library/Containers/*/Data/tmp/"programa-phone-harness-step-$STEP" \
       "${TMPDIR:-/tmp}/programa-phone-harness-step-$STEP"; do
@@ -133,12 +193,14 @@ mac_step() {
       verdict="$(cat "$file")"
       [[ "$verdict" == "passed" ]] && return 0
       echo "The Mac step $STEP ($action) failed." >&2
+      MAC_FAILED=1
       return 1
     done
     kill -0 "$MAC_PID" 2>/dev/null || break
     sleep 1
   done
   echo "The Mac step $STEP ($action) got no answer." >&2
+  MAC_FAILED=1
   return 1
 }
 
@@ -382,6 +444,13 @@ FAILED=0
 check() {
   local name="$1" verdict=pass
   shift
+  if [[ $MAC_FAILED -eq 1 ]] || ! kill -0 "$MAC_PID" 2>/dev/null; then
+    if ! restart_mac; then
+      FAILED=1
+      echo "FAIL: $name (not run: the Mac app did not come back)" | tee -a "$UPLOAD_DIR/result.txt"
+      return 0
+    fi
+  fi
   "$@" || { verdict=FAIL; FAILED=1; }
   stop_agent || { verdict=FAIL; FAILED=1; }
   echo "$verdict: $name" | tee -a "$UPLOAD_DIR/result.txt"
@@ -408,15 +477,14 @@ forget_codes() {
 
 pair() {
   umask 077
-  local derived_data="${PROGRAMA_DERIVED_DATA_DIR:?set PROGRAMA_DERIVED_DATA_DIR to the built Mac app}"
-  local phone_finished="$HARNESS_DIR/phone-finished" mac_status=0 log
+  local mac_status=0 log
   AGENT="$HARNESS_DIR/agent/claude"
   RECORD="$HARNESS_DIR/agent-record"
   REPO="$HARNESS_DIR/phone-check"
   STEPS_DIR="$HARNESS_DIR/steps"
   READY_FILE="$HARNESS_DIR/phone-ready"
   CHANGED_FILE="$HARNESS_DIR/mac-changed"
-  rm -f "$phone_finished"
+  rm -f "$HARNESS_DIR"/phone-finished-*
   mkdir -p "$(dirname "$AGENT")" "$STEPS_DIR"
   clang -Wall -Wextra -o "$AGENT" scripts/phone-harness-agent.c
 
@@ -433,16 +501,7 @@ pair() {
   # Empty until the code is read: a pairing that starts below may leave a code nobody read.
   : > "$SECRET_DIR/code"
 
-  # xcodebuild strips TEST_RUNNER_ and passes the rest to the test runner.
-  TEST_RUNNER_PROGRAMA_PHONE_HARNESS_FINISHED_FILE="$phone_finished" \
-    TEST_RUNNER_PROGRAMA_PHONE_HARNESS_STEPS_DIR="$STEPS_DIR" \
-    xcodebuild test-without-building \
-    -xctestrun "$(test_run_file "$derived_data")" \
-    -destination "platform=macOS" \
-    -only-testing:programaUITests/MobileAccessPairingUITests \
-    -resultBundlePath "$WORK_DIR/mac.xcresult" \
-    > "$WORK_DIR/mac.log" 2>&1 &
-  MAC_PID=$!
+  start_mac_test testPairsWithThePhone
 
   : > "$UPLOAD_DIR/result.txt"
   echo "Waiting for the Mac test to copy a pairing code."
@@ -450,6 +509,8 @@ pair() {
     run_phone_test PairingUITests/testPairsWithThePastedCode "CODE_FILE=$SECRET_DIR/code" &&
     mac_step run "cd '$REPO'"; then
     echo "pass: the phone and the Mac pair" | tee -a "$UPLOAD_DIR/result.txt"
+    # The simulator is slow while the phone fetches everything for the first time, so the first check comes after.
+    phone testShowsTheSharedWorkspace || echo "The phone was slow to show the workspace; its log has the details."
     check "Allow on the phone answers the exact command" allows_a_command
     check "a file edit is answered from its terminal" answers_an_edit
     check "a question shows its options and takes a pick" picks_an_option
@@ -471,9 +532,7 @@ pair() {
     FAILED=1
     echo "FAIL: the phone and the Mac pair" | tee -a "$UPLOAD_DIR/result.txt"
   fi
-  touch "$phone_finished"
-  wait "$MAC_PID" || mac_status=$?
-  collect_screenshots "$WORK_DIR/mac.xcresult"
+  end_mac_test || mac_status=$?
 
   publish_logs
   [[ $FAILED -eq 0 && $mac_status -eq 0 ]] || {

@@ -446,7 +446,7 @@ jobs:
     needs: build-app
     if: github.event_name == 'workflow_dispatch' && inputs.run_phone_harness
     runs-on: macos-26
-    timeout-minutes: 80
+    timeout-minutes: 110
     env:
       PROGRAMA_DERIVED_DATA_DIR: ${{ github.workspace }}/.ci-derived-data-phone-harness
       PROGRAMA_PHONE_HARNESS_DIR: ${{ github.workspace }}/.ci-phone-harness
@@ -499,7 +499,7 @@ jobs:
           kill -0 "$VDISPLAY_PID"
 
       - name: Pair the phone with the Mac and run the checks
-        timeout-minutes: 50
+        timeout-minutes: 80
         run: ./scripts/run-phone-harness.sh pair
 
       - name: Summarize results
