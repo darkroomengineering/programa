@@ -343,6 +343,9 @@ clears_when_removed() {
 pairs_again_with_everything_off() {
   phone testForgetsTheComputer || return 1
   pbcopy < /dev/null
+  # What the logs hold so far can't include the next code, so a failure to read that one doesn't cost them.
+  publish_logs
+  : > "$SECRET_DIR/code-2"
   mac_step pair || return 1
   read_code "$SECRET_DIR/code-2" || return 1
   LOG_NAME=pairs-again run_phone_test PairingUITests/testPairsWithThePastedCode "CODE_FILE=$SECRET_DIR/code-2" || return 1
@@ -402,6 +405,8 @@ pair() {
   SECRET_DIR="$(mktemp -d "${RUNNER_TEMP:?}/programa-phone-harness.XXXXXX")"
   trap forget_codes EXIT
   pbcopy < /dev/null
+  # Empty until the code is read: a pairing that starts below may leave a code nobody read.
+  : > "$SECRET_DIR/code"
 
   # xcodebuild strips TEST_RUNNER_ and passes the rest to the test runner.
   TEST_RUNNER_PROGRAMA_PHONE_HARNESS_FINISHED_FILE="$phone_finished" \
@@ -443,27 +448,36 @@ pair() {
   wait "$MAC_PID" || mac_status=$?
   collect_screenshots "$WORK_DIR/mac.xcresult"
 
-  for log in "$WORK_DIR"/*.log; do publish_log "$log" "test-$(basename "$log")"; done
-  for log in /tmp/programa-debug*.log; do publish_log "$log" "mac-app-$(basename "$log")"; done
+  publish_logs
   [[ $FAILED -eq 0 && $mac_status -eq 0 ]] || {
     grep -hE "error:" "$UPLOAD_DIR"/test-*.log >&2 || true
     fail "the phone harness failed"
   }
 }
 
-# Copies a log to upload/ unless it holds a pairing code's ticket or token, encoded or not.
+publish_logs() {
+  local log
+  for log in "$WORK_DIR"/*.log; do publish_log "$log" "test-$(basename "$log")"; done
+  for log in /tmp/programa-debug*.log; do publish_log "$log" "mac-app-$(basename "$log")"; done
+}
+
+# Copies a log to upload/ unless it holds a pairing code's ticket or token, encoded or not. While any pairing
+# that was started has no readable code to search for, no log is copied.
 publish_log() {
-  local log="$1" name="$2"
+  local log="$1" name="$2" copy="$WORK_DIR/log-to-check"
   [[ -f "$log" ]] || return 0
-  if python3 - "$SECRET_DIR" "$log" <<'PY'
+  # A log can grow while it is searched, so what is searched is what is uploaded.
+  cp "$log" "$copy"
+  if python3 - "$SECRET_DIR" "$copy" <<'PY'
 import pathlib, sys, urllib.parse
 
 log = pathlib.Path(sys.argv[2]).read_bytes().decode("utf-8", "replace")
-for path in pathlib.Path(sys.argv[1]).iterdir():
-    code = path.read_text("utf-8", "replace").strip()
-    # The pasteboard is empty until the code is copied.
-    if not code:
-        continue
+codes = [path.read_text("utf-8", "replace").strip() for path in pathlib.Path(sys.argv[1]).iterdir()]
+if not codes:
+    sys.exit("no pairing code to search for")
+for code in codes:
+    if not code.startswith("programa-pair://"):
+        sys.exit("a pairing was started but its code was not read")
     query = urllib.parse.parse_qs(urllib.parse.urlsplit(code).query)
     secrets = [value for key in ("t", "k") for value in query.get(key, [])]
     if len(secrets) != 2:
@@ -472,8 +486,9 @@ for path in pathlib.Path(sys.argv[1]).iterdir():
         sys.exit("found the pairing code")
 PY
   then
-    cp "$log" "$UPLOAD_DIR/$name"
+    mv "$copy" "$UPLOAD_DIR/$name"
   else
+    rm -f "$copy"
     echo "::warning::$name withheld: it holds the pairing code or could not be checked"
   fi
 }
