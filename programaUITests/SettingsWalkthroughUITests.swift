@@ -98,7 +98,8 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
     /// launch goes straight to the terminal.
     func testFirstLaunchOffersSetupOnce() throws {
         try requireDisposableRunner()
-        try launchApp(arguments: Self.quitsWithoutAsking + ["-programaWelcomeShown", "NO"], asPerson: true)
+        try forgetSetup()
+        try launchApp(arguments: Self.quitsWithoutAsking, asPerson: true)
         let panel = require(element("programa.setupAssistant"), "setup assistant on first launch", timeout: 20)
         requireText("Step 1 of 4")
         capture("first-launch-setup", panel)
@@ -107,6 +108,7 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
         let terminal = try openWorkspace(fixture.root, title: "After setup")
         XCTAssertGreaterThan(try terminalColumns(terminal, "after-setup"), 20)
         capture("after-setup")
+        XCTAssertEqual(try askApp("welcome"), "true", "skipping setup was not saved")
         quit()
 
         try launchApp(arguments: Self.quitsWithoutAsking, asPerson: true)
@@ -115,6 +117,24 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
         // The assistant appears once the first terminal is ready, so by now it would be up.
         XCTAssertFalse(waitUntil(5) { element("programa.setupAssistant").exists }, "the assistant came back after it was skipped")
         capture("second-launch")
+    }
+
+    /// Makes the next launch a first one. The app may already have saved that setup was seen, and then the
+    /// second launch would look right even if skipping saved nothing. Puts the saved value back however the
+    /// test ends, and fails if it did not take.
+    private func forgetSetup() throws {
+        try launchApp(arguments: Self.quitsWithoutAsking)
+        let saved = try askApp("welcome")
+        addTeardownBlock { [self] in
+            do {
+                try launchApp(arguments: Self.quitsWithoutAsking)
+                XCTAssertEqual(try askApp("restore-welcome", saved), saved, "whether setup was seen was not put back")
+            } catch {
+                XCTFail("whether setup was seen was not put back: \(error)")
+            }
+        }
+        XCTAssertEqual(try askApp("restore-welcome", "unset"), "unset", "the app still remembers setup")
+        quit()
     }
 
     // MARK: Steps
