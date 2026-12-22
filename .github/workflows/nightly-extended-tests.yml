@@ -5,6 +5,8 @@ name: Extended tests
 #   - the tests_v2 files listed in tests_v2/nightly_subset.txt
 #   - the XCUITest classes listed in scripts/nightly-ui-classes.txt
 #   - tests_v2/test_idle_cpu.py, the idle CPU budget of one focused quiet terminal
+# and, on demand only (run_launch_cpu), tests_v2/test_launch_cpu_resumed_agents.py, the launch
+# CPU and main-thread latency of a session that resumes ten agents.
 # Failures here do not block merges. A failed scheduled run opens (or comments on) the
 # "Nightly failing" issue, and the next green scheduled run closes it.
 #
@@ -45,6 +47,10 @@ on:
         description: Run the idle CPU measurement job
         type: boolean
         default: true
+      run_launch_cpu:
+        description: Run the launch CPU measurement with resumed agents (on demand only, about 20 minutes)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -350,6 +356,76 @@ jobs:
             cat "$RUNNER_TEMP/idle-cpu-result.txt" 2>/dev/null || echo "no measurement recorded"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cleanup virtual display
+        if: always()
+        run: |
+          if [ -n "${VDISPLAY_PID:-}" ]; then
+            kill "$VDISPLAY_PID" >/dev/null 2>&1 || true
+          fi
+          rm -f /tmp/create-virtual-display
+
+  # On demand only: twenty measured relaunches cost about 20 runner minutes, so no nightly cost.
+  # Informational (continue-on-error): it answers INC-705 rather than gating anything.
+  launch-cpu:
+    needs: build-app
+    if: github.event_name == 'workflow_dispatch' && inputs.run_launch_cpu
+    runs-on: macos-26
+    timeout-minutes: 40
+    continue-on-error: true
+    env:
+      PROGRAMA_DERIVED_DATA_DIR: ${{ github.workspace }}/.ci-derived-data-launch-cpu
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Download build artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: programa-app-build
+          path: .
+
+      - name: Extract build artifact
+        run: |
+          set -euo pipefail
+          mkdir -p "$PROGRAMA_DERIVED_DATA_DIR"
+          tar -xzf app-build.tar.gz -C "$PROGRAMA_DERIVED_DATA_DIR"
+
+      - name: Create virtual display
+        run: |
+          set -euo pipefail
+          clang -framework Foundation -framework CoreGraphics \
+            -o /tmp/create-virtual-display scripts/create-virtual-display.m
+          /tmp/create-virtual-display &
+          VDISPLAY_PID=$!
+          echo "VDISPLAY_PID=$VDISPLAY_PID" >> "$GITHUB_ENV"
+          sleep 3
+          kill -0 "$VDISPLAY_PID"
+
+      # The test launches, quits and kills the app itself (isolated HOME, unique tag), so it does
+      # not go through run-tests-v2-ci.sh, whose UI-test-mode launch would skip session restore.
+      - name: Measure launch CPU with resumed agents
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          APP="$(./scripts/locate-built-app.sh --configuration Debug --primary 'Programa DEV' --derived-data-root "$PROGRAMA_DERIVED_DATA_DIR")"
+          python3 tests_v2/test_launch_cpu_resumed_agents.py --app "$APP" \
+            --result-file "$RUNNER_TEMP/launch-cpu/result.md" --json-file "$RUNNER_TEMP/launch-cpu/trials.json"
+
+      - name: Summarize measurement
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP/launch-cpu/result.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null \
+            || echo "### Launch CPU with resumed agents: no measurement recorded" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload measurement
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: launch-cpu-results
+          path: ${{ runner.temp }}/launch-cpu/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Cleanup virtual display
         if: always()

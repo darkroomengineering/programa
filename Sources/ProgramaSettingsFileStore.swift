@@ -552,6 +552,9 @@ final class ProgramaSettingsFileStore {
         if let value = jsonBool(section["autoResumeAgents"]) {
             snapshot.managedUserDefaults[AgentAutoResumeSettings.autoResumeAgentsKey] = .bool(value)
         }
+        if let value = jsonBool(section["resumeAgentsAfterRestore"]) {
+            snapshot.managedUserDefaults[AgentAutoResumeSettings.resumeAfterRestoreKey] = .bool(value)
+        }
         if let value = jsonBool(section["reapLeftoverAgentProcesses"]) {
             snapshot.managedUserDefaults[LeftoverProcessReaperSettings.reapLeftoverAgentProcessesKey] = .bool(value)
         }
@@ -1343,6 +1346,7 @@ final class ProgramaSettingsFileStore {
                     "saveScrollbackOnQuit": ScrollbackPersistenceSettings.defaultPersistScrollback,
                     "focusFollowsMouse": FocusFollowsMouseSettings.defaultFocusFollowsMouse,
                     "autoResumeAgents": AgentAutoResumeSettings.defaultAutoResumeAgents,
+                    "resumeAgentsAfterRestore": AgentAutoResumeSettings.defaultResumeAfterRestore,
                     "reapLeftoverAgentProcesses": LeftoverProcessReaperSettings.defaultReapLeftoverAgentProcesses,
                     "keepMacAwake": KeepAwakeSettings.defaultKeepAwake,
                     "commandPaletteSearchesAllSurfaces": CommandPaletteSwitcherSearchSettings.defaultSearchAllSurfaces,

@@ -82,6 +82,8 @@
 			A2E500000000000000000005 /* AgentResumeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2E500000000000000000004 /* AgentResumeStore.swift */; };
 		A42200000000000000000004 /* AgentInterruptedBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A42200000000000000000003 /* AgentInterruptedBanner.swift */; };
 		A42200000000000000000002 /* LeftoverProcessReaper.swift in Sources */ = {isa = PBXBuildFile; fileRef = A42200000000000000000001 /* LeftoverProcessReaper.swift */; };
+		ARGP0001A1B2C3D4E5F60719 /* AgentResumeGatePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = ARGP0002A1B2C3D4E5F60719 /* AgentResumeGatePolicy.swift */; };
+		ARLG0001A1B2C3D4E5F60719 /* AgentResumeLaunchGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = ARLG0002A1B2C3D4E5F60719 /* AgentResumeLaunchGate.swift */; };
 			TTAI0001A1B2C3D4E5F60719 /* TerminalTabAgentIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = TTAI0002A1B2C3D4E5F60719 /* TerminalTabAgentIcon.swift */; };
 			7501A0000000000000000003 /* GhosttyApp+ProgramStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7501A0000000000000000004 /* GhosttyApp+ProgramStatus.swift */; };
 			7501A0000000000000000001 /* ProgramStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7501A0000000000000000002 /* ProgramStatus.swift */; };
@@ -97,6 +99,8 @@
 			DKBD0005A1B2C3D4E5F60719 /* TerminalController+DarkyBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = DKBD0006A1B2C3D4E5F60719 /* TerminalController+DarkyBoard.swift */; };
 			DKBD0007A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DKBD0008A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift */; };
 			LPRT0001A1B2C3D4E5F60719 /* LeftoverProcessReaperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = LPRT0002A1B2C3D4E5F60719 /* LeftoverProcessReaperTests.swift */; };
+			ARGT0001A1B2C3D4E5F60719 /* AgentResumeGatePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ARGT0002A1B2C3D4E5F60719 /* AgentResumeGatePolicyTests.swift */; };
+			ARGT0003A1B2C3D4E5F60719 /* AgentResumeLaunchGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ARGT0004A1B2C3D4E5F60719 /* AgentResumeLaunchGateTests.swift */; };
 			AGOV0001A1B2C3D4E5F60719 /* AgentHelpersPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGOV0002A1B2C3D4E5F60719 /* AgentHelpersPopover.swift */; };
 			AGOV0003A1B2C3D4E5F60719 /* AgentHelpersPopoverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AGOV0004A1B2C3D4E5F60719 /* AgentHelpersPopoverTests.swift */; };
 			AMDT000001 /* AgentManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = AMDT000002 /* AgentManifest.swift */; };
@@ -803,6 +807,8 @@
 			A2E500000000000000000004 /* AgentResumeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentResumeStore.swift; sourceTree = "<group>"; };
 		A42200000000000000000003 /* AgentInterruptedBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentInterruptedBanner.swift; sourceTree = "<group>"; };
 		A42200000000000000000001 /* LeftoverProcessReaper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeftoverProcessReaper.swift; sourceTree = "<group>"; };
+		ARGP0002A1B2C3D4E5F60719 /* AgentResumeGatePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentResumeGatePolicy.swift; sourceTree = "<group>"; };
+		ARLG0002A1B2C3D4E5F60719 /* AgentResumeLaunchGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentResumeLaunchGate.swift; sourceTree = "<group>"; };
 			TTAI0002A1B2C3D4E5F60719 /* TerminalTabAgentIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalTabAgentIcon.swift"; sourceTree = "<group>"; };
 			7501A0000000000000000002 /* ProgramStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramStatus.swift; sourceTree = "<group>"; };
 			7501A0000000000000000008 /* TerminalController+SurfaceWaitProgram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+SurfaceWaitProgram.swift"; sourceTree = "<group>"; };
@@ -818,6 +824,8 @@
 			DKBD0006A1B2C3D4E5F60719 /* TerminalController+DarkyBoard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+DarkyBoard.swift"; sourceTree = "<group>"; };
 			DKBD0008A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DarkyBoardBridgeTests.swift; sourceTree = "<group>"; };
 			LPRT0002A1B2C3D4E5F60719 /* LeftoverProcessReaperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeftoverProcessReaperTests.swift; sourceTree = "<group>"; };
+			ARGT0002A1B2C3D4E5F60719 /* AgentResumeGatePolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentResumeGatePolicyTests.swift; sourceTree = "<group>"; };
+			ARGT0004A1B2C3D4E5F60719 /* AgentResumeLaunchGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentResumeLaunchGateTests.swift; sourceTree = "<group>"; };
 			AGOV0002A1B2C3D4E5F60719 /* AgentHelpersPopover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentHelpersPopover.swift; sourceTree = "<group>"; };
 			AGOV0004A1B2C3D4E5F60719 /* AgentHelpersPopoverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentHelpersPopoverTests.swift; sourceTree = "<group>"; };
 			AMDT000002 /* AgentManifest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentManifest.swift; sourceTree = "<group>"; };
@@ -1548,6 +1556,8 @@
 					A2E500000000000000000004 /* AgentResumeStore.swift */,
 				A42200000000000000000003 /* AgentInterruptedBanner.swift */,
 				A42200000000000000000001 /* LeftoverProcessReaper.swift */,
+				ARGP0002A1B2C3D4E5F60719 /* AgentResumeGatePolicy.swift */,
+				ARLG0002A1B2C3D4E5F60719 /* AgentResumeLaunchGate.swift */,
 					TTAI0002A1B2C3D4E5F60719 /* TerminalTabAgentIcon.swift */,
 					7501A0000000000000000002 /* ProgramStatus.swift */,
 					7501A0000000000000000008 /* TerminalController+SurfaceWaitProgram.swift */,
@@ -2057,6 +2067,8 @@
 					AGSV0006A1B2C3D4E5F60719 /* AgentSupervisionTests.swift */,
 					DKBD0008A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift */,
 					LPRT0002A1B2C3D4E5F60719 /* LeftoverProcessReaperTests.swift */,
+					ARGT0002A1B2C3D4E5F60719 /* AgentResumeGatePolicyTests.swift */,
+					ARGT0004A1B2C3D4E5F60719 /* AgentResumeLaunchGateTests.swift */,
 					AGOV0004A1B2C3D4E5F60719 /* AgentHelpersPopoverTests.swift */,
 					B09C007F42697761B5F1A2AB /* OmnibarAndToolsTests.swift */,
 					D2C075029771815DD5DA1332 /* NotificationAndMenuBarTests.swift */,
@@ -2375,6 +2387,8 @@
 					A2E500000000000000000005 /* AgentResumeStore.swift in Sources */,
 				A42200000000000000000004 /* AgentInterruptedBanner.swift in Sources */,
 				A42200000000000000000002 /* LeftoverProcessReaper.swift in Sources */,
+				ARGP0001A1B2C3D4E5F60719 /* AgentResumeGatePolicy.swift in Sources */,
+				ARLG0001A1B2C3D4E5F60719 /* AgentResumeLaunchGate.swift in Sources */,
 					TTAI0001A1B2C3D4E5F60719 /* TerminalTabAgentIcon.swift in Sources */,
 					7501A0000000000000000001 /* ProgramStatus.swift in Sources */,
 					7501A0000000000000000007 /* TerminalController+SurfaceWaitProgram.swift in Sources */,
@@ -2744,6 +2758,8 @@
 					DKBD0007A1B2C3D4E5F60719 /* DarkyBoardBridgeTests.swift in Sources */,
 					AC2281000000000000000003 /* AgentTaskFormatter.swift in Sources */,
 					LPRT0001A1B2C3D4E5F60719 /* LeftoverProcessReaperTests.swift in Sources */,
+					ARGT0001A1B2C3D4E5F60719 /* AgentResumeGatePolicyTests.swift in Sources */,
+					ARGT0003A1B2C3D4E5F60719 /* AgentResumeLaunchGateTests.swift in Sources */,
 					AGOV0003A1B2C3D4E5F60719 /* AgentHelpersPopoverTests.swift in Sources */,
 					4378399A7C0245EF8186F306 /* OmnibarAndToolsTests.swift in Sources */,
 					734F49D37E543DD01C2F4FEF /* NotificationAndMenuBarTests.swift in Sources */,

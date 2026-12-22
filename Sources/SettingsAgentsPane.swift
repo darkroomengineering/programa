@@ -10,6 +10,8 @@ struct SettingsAgentsPane: View {
     private var claudeTeamsByDefault = ClaudeCodeIntegrationSettings.defaultTeamsByDefault
     @AppStorage(AgentAutoResumeSettings.autoResumeAgentsKey)
     private var autoResumeAgents = AgentAutoResumeSettings.defaultAutoResumeAgents
+    @AppStorage(AgentAutoResumeSettings.resumeAfterRestoreKey)
+    private var resumeAgentsAfterRestore = AgentAutoResumeSettings.defaultResumeAfterRestore
     @AppStorage(LeftoverProcessReaperSettings.reapLeftoverAgentProcessesKey)
     private var reapLeftoverAgentProcesses = LeftoverProcessReaperSettings.defaultReapLeftoverAgentProcesses
     @AppStorage(KeepAwakeSettings.keepAwakeKey)
@@ -35,6 +37,9 @@ struct SettingsAgentsPane: View {
                     .settingsRow(.claudeTeamsByDefault)
                 Toggle(isOn: $autoResumeAgents) { SettingsItem.autoResumeAgents.label }
                     .settingsRow(.autoResumeAgents)
+                Toggle(isOn: $resumeAgentsAfterRestore) { SettingsItem.resumeAgentsAfterRestore.label }
+                    .disabled(!autoResumeAgents)
+                    .settingsRow(.resumeAgentsAfterRestore)
                 Toggle(isOn: $reapLeftoverAgentProcesses) { SettingsItem.reapLeftoverAgentProcesses.label }
                     .settingsRow(.reapLeftoverAgentProcesses)
                 Toggle(isOn: $keepMacAwake) { SettingsItem.keepMacAwake.label }
