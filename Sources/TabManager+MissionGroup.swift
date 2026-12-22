@@ -14,7 +14,8 @@ enum MissionGroupError: Error, Equatable {
 extension TabManager {
     /// Nests `workspaceId` under `parentId` in the sidebar, or returns it to the top level for nil.
     /// The link is only a place in the sidebar: it never carries worktree cleanup or helper
-    /// supervision, and never changes selection.
+    /// supervision, and never changes selection. A collapsed folder opens rather than swallow the
+    /// workspace on screen, or its first row.
     func setMissionParent(of workspaceId: UUID, to parentId: UUID?) throws(MissionGroupError) {
         guard let workspace = tabs.first(where: { $0.id == workspaceId }) else { throw .workspaceNotFound }
         if let parentId {
@@ -24,6 +25,10 @@ extension TabManager {
             guard !tabs.contains(where: { $0.sidebarParentWorkspaceId == workspaceId }) else { throw .hasChildren }
             if openParent(of: workspace) != nil, workspace.missionParentWorkspaceId == nil {
                 throw workspace.worktreeParentWorkspaceId == nil ? .nestedAsHelper : .nestedAsWorktree
+            }
+            if parent.worktreeRole.isCollapsedFolder,
+               workspaceId == selectedTabId || !tabs.contains(where: { $0.sidebarParentWorkspaceId == parentId }) {
+                parent.worktreeRole = parent.worktreeRole.settingCollapsed(false)
             }
         }
         guard workspace.missionParentWorkspaceId != parentId else { return }
