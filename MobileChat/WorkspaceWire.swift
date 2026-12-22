@@ -19,6 +19,8 @@ nonisolated struct WorkspaceCapabilities: Codable, Sendable, Equatable {
     let canManagePorts: Bool
     let supportsPush: Bool
     let supportsLiveTerminal: Bool
+    /// Whether this phone may ask for `MobileChatRequest.terminalStream` now. Nil when it may not, and from older hosts.
+    var supportsTerminalStream: Bool? = nil
 
     static let none = WorkspaceCapabilities(
         canView: false,

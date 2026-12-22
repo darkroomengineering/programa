@@ -13,6 +13,8 @@
 		2895A1070000000000000001 /* TerminalController+TerminalStreamDebug.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2895A1080000000000000002 /* TerminalController+TerminalStreamDebug.swift */; };
 		2895A1110000000000000001 /* TerminalStreamRingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2895A1120000000000000002 /* TerminalStreamRingTests.swift */; };
 		2895A1130000000000000001 /* TerminalStreamStartTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2895A1140000000000000002 /* TerminalStreamStartTests.swift */; };
+		2898A1110000000000000001 /* TerminalStreamReceiverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2898A1120000000000000002 /* TerminalStreamReceiverTests.swift */; };
+		2898A10D0000000000000001 /* TerminalStreamWireTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2898A10E0000000000000002 /* TerminalStreamWireTests.swift */; };
 		2895A1150000000000000001 /* TerminalStreamRingPerformanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2895A1160000000000000002 /* TerminalStreamRingPerformanceTests.swift */; };
 			B7A5EE000000000000000007 /* CLI+BrowseeTrust.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A5EE000000000000000008 /* CLI+BrowseeTrust.swift */; };
 			B7A5EE000000000000000005 /* BrowseeTrustTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A5EE000000000000000006 /* BrowseeTrustTests.swift */; };
@@ -651,6 +653,8 @@
 		RTCL000001 /* UltronReceiptTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = RTCL000002 /* UltronReceiptTools.swift */; };
 					AB1C00000000000000002291 /* MobileChatLiveTerminal.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000002292 /* MobileChatLiveTerminal.swift */; };
 			1C2299000000000000000001 /* LiveTerminalWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000002 /* LiveTerminalWire.swift */; };
+			2898A10B0000000000000001 /* TerminalStreamReceiver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2898A10C0000000000000002 /* TerminalStreamReceiver.swift */; };
+			2898A1090000000000000001 /* TerminalStreamWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2898A10A0000000000000002 /* TerminalStreamWire.swift */; };
 			1C2299000000000000000011 /* WorkspaceWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000012 /* WorkspaceWire.swift */; };
 			1C2299000000000000000021 /* TerminalPromptParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000022 /* TerminalPromptParser.swift */; };
 			1C2934000000000000000021 /* SendKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2934000000000000000022 /* SendKey.swift */; };
@@ -751,6 +755,8 @@
 		2895A1100000000000000002 /* terminal_stream_ring.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = terminal_stream_ring.h; sourceTree = "<group>"; };
 		2895A1120000000000000002 /* TerminalStreamRingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalStreamRingTests.swift; sourceTree = "<group>"; };
 		2895A1140000000000000002 /* TerminalStreamStartTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalStreamStartTests.swift; sourceTree = "<group>"; };
+		2898A1120000000000000002 /* TerminalStreamReceiverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalStreamReceiverTests.swift; sourceTree = "<group>"; };
+		2898A10E0000000000000002 /* TerminalStreamWireTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalStreamWireTests.swift; sourceTree = "<group>"; };
 		2895A1160000000000000002 /* TerminalStreamRingPerformanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalStreamRingPerformanceTests.swift; sourceTree = "<group>"; };
 			B7A5EE000000000000000008 /* CLI+BrowseeTrust.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+BrowseeTrust.swift"; sourceTree = "<group>"; };
 			B7A5EE000000000000000006 /* BrowseeTrustTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseeTrustTests.swift; sourceTree = "<group>"; };
@@ -1373,6 +1379,8 @@
 		RTCL000002 /* UltronReceiptTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltronReceiptTools.swift; sourceTree = "<group>"; };
 			AB1C00000000000000002292 /* MobileChatLiveTerminal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatLiveTerminal.swift; sourceTree = "<group>"; };
 			1C2299000000000000000002 /* LiveTerminalWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/LiveTerminalWire.swift; sourceTree = SOURCE_ROOT; };
+			2898A10C0000000000000002 /* TerminalStreamReceiver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/TerminalStreamReceiver.swift; sourceTree = SOURCE_ROOT; };
+			2898A10A0000000000000002 /* TerminalStreamWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/TerminalStreamWire.swift; sourceTree = SOURCE_ROOT; };
 			1C2299000000000000000012 /* WorkspaceWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/WorkspaceWire.swift; sourceTree = SOURCE_ROOT; };
 			1C2299000000000000000022 /* TerminalPromptParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/TerminalPromptParser.swift; sourceTree = SOURCE_ROOT; };
 			1C2934000000000000000022 /* SendKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/SendKey.swift; sourceTree = SOURCE_ROOT; };
@@ -1541,6 +1549,8 @@
 					AGU0000002 /* AntigravityUsageFetcher.swift */,
 					1C2246000000000000000002 /* GlobalChatDiff.swift */,
 					1C2299000000000000000002 /* LiveTerminalWire.swift */,
+					2898A10C0000000000000002 /* TerminalStreamReceiver.swift */,
+					2898A10A0000000000000002 /* TerminalStreamWire.swift */,
 					1C2299000000000000000012 /* WorkspaceWire.swift */,
 					1C2299000000000000000022 /* TerminalPromptParser.swift */,
 					1C2934000000000000000022 /* SendKey.swift */,
@@ -2049,6 +2059,8 @@
 					F2000001A1B2C3D4E5F60718 /* UpdatePillReleaseVisibilityTests.swift */,
 					2895A1120000000000000002 /* TerminalStreamRingTests.swift */,
 					2895A1140000000000000002 /* TerminalStreamStartTests.swift */,
+					2898A1120000000000000002 /* TerminalStreamReceiverTests.swift */,
+					2898A10E0000000000000002 /* TerminalStreamWireTests.swift */,
 					2895A1160000000000000002 /* TerminalStreamRingPerformanceTests.swift */,
 					F3000001A1B2C3D4E5F60718 /* CJKIMEInputTests.swift */,
 					F4000001A1B2C3D4E5F60718 /* GhosttyConfigTests.swift */,
@@ -2386,6 +2398,8 @@
 					AGU0000001 /* AntigravityUsageFetcher.swift in Sources */,
 					1C2246000000000000000001 /* GlobalChatDiff.swift in Sources */,
 					1C2299000000000000000001 /* LiveTerminalWire.swift in Sources */,
+					2898A10B0000000000000001 /* TerminalStreamReceiver.swift in Sources */,
+					2898A1090000000000000001 /* TerminalStreamWire.swift in Sources */,
 					1C2299000000000000000011 /* WorkspaceWire.swift in Sources */,
 					1C2299000000000000000021 /* TerminalPromptParser.swift in Sources */,
 					1C2934000000000000000021 /* SendKey.swift in Sources */,
@@ -2751,6 +2765,8 @@
 					F2000000A1B2C3D4E5F60718 /* UpdatePillReleaseVisibilityTests.swift in Sources */,
 					2895A1110000000000000001 /* TerminalStreamRingTests.swift in Sources */,
 					2895A1130000000000000001 /* TerminalStreamStartTests.swift in Sources */,
+					2898A1110000000000000001 /* TerminalStreamReceiverTests.swift in Sources */,
+					2898A10D0000000000000001 /* TerminalStreamWireTests.swift in Sources */,
 					2895A1150000000000000001 /* TerminalStreamRingPerformanceTests.swift in Sources */,
 					F3000000A1B2C3D4E5F60718 /* CJKIMEInputTests.swift in Sources */,
 					F4000000A1B2C3D4E5F60718 /* GhosttyConfigTests.swift in Sources */,

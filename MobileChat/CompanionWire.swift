@@ -49,6 +49,10 @@ nonisolated enum MobileChatRequest: Codable, Sendable {
     /// Opens a long-lived stream of `LiveTerminalFrame`s for one terminal instead of one answer. A nil `surfaceID`
     /// names the workspace's focused terminal. Sent only when the snapshot's `supportsLiveTerminal` is set.
     case liveTerminal(workspaceID: UUID, surfaceID: UUID?)
+    /// Opens a long-lived stream of one terminal's raw output, as binary `TerminalStreamFrame`s, instead of one
+    /// answer. `resume` names what the phone already has; nil asks for a snapshot. Sent only when the Mac's latest
+    /// `supportsTerminalStream` is true.
+    case terminalStream(workspaceID: UUID, surfaceID: UUID, resume: TerminalStreamResume?)
     /// First-class workspace management requests, decoupled from Global Chat.
     case workspace(WorkspaceRequest)
 }
@@ -84,6 +88,8 @@ nonisolated struct MobileChatSnapshot: Codable, Sendable {
     let supportsPush: Bool?
     /// Whether this Mac answers `.liveTerminal` and `.global(.terminalInput)`. Nil from older Macs.
     var supportsLiveTerminal: Bool? = nil
+    /// Whether this phone may ask for `.terminalStream` now. Nil when it may not, and from older Macs.
+    var supportsTerminalStream: Bool? = nil
     /// Whether this host answers `.workspace(...)` requests and `.workspaces` push frames. Nil from older hosts.
     var supportsWorkspaces: Bool? = nil
     /// Nil for older Macs and hosts without a Mac sleep assertion.
@@ -93,7 +99,7 @@ nonisolated struct MobileChatSnapshot: Codable, Sendable {
         repositories: [MobileChatRepository], jobs: [MobileChatJob], openWorkspaces: MobileChatOpenWorkspaces? = nil,
         supportsWorkspaceTasks: Bool? = nil, supportsClosingWorkspaces: Bool? = nil,
         supportsGlobalChat: Bool? = nil, supportsPush: Bool? = nil, supportsLiveTerminal: Bool? = nil,
-        supportsWorkspaces: Bool? = nil, macAwakeStatus: MacAwakeStatus? = nil
+        supportsTerminalStream: Bool? = nil, supportsWorkspaces: Bool? = nil, macAwakeStatus: MacAwakeStatus? = nil
     ) {
         self.repositories = repositories
         self.jobs = jobs
@@ -103,6 +109,7 @@ nonisolated struct MobileChatSnapshot: Codable, Sendable {
         self.supportsGlobalChat = supportsGlobalChat
         self.supportsPush = supportsPush
         self.supportsLiveTerminal = supportsLiveTerminal
+        self.supportsTerminalStream = supportsTerminalStream
         self.supportsWorkspaces = supportsWorkspaces
         self.macAwakeStatus = macAwakeStatus
     }
