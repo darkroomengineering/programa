@@ -43,7 +43,7 @@ Hidden directories (such as `~/.ssh`, `~/.claude`, and `~/.config`), paths outsi
 
 The **Workspaces** screen is the primary home on iOS and Android:
 
-- **Needs Attention strip:** surfaces waiting tool permissions, agent questions (`programa ask`), usage-limit resumes, and green PRs ready to ship. One-tap **Allow** is offered only when the agent's hook reported the whole command; otherwise the phone opens the terminal for full inspection, with **Allow (Enter)** under the prompt.
+- **Needs Attention strip:** surfaces waiting tool permissions, agent questions (`programa ask`), usage-limit resumes, and green PRs ready to ship. One-tap **Allow** is offered only when the agent's hook reported the whole command. Paths, branches and long names show as typed. Emails and most keys are hidden, though a short password can be missed. Only the Mac app hides them: on Windows, the text of a Codex alert is sent as is. A command has no one-tap **Allow** when something in it is hidden, when it has right-to-left letters or a word that mixes alphabets, or when its tool has inputs the card does not show. Without **Allow**, the phone opens the terminal for full inspection, with **Allow (Enter)** under the prompt.
 - **Workspace list:** filter (`All`, `Needs You`, `Working`, `Ready`) or search across open workspaces. Each card shows title, folder/branch (and worktree badge), PR status/checks, listening ports, and active panes/agents. Swipe or open the menu to rename, add a pane, or close a workspace (pinned workspaces and the last workspace in a window are protected).
 - **Unified Workspace screen:** tapping a workspace opens one view with a horizontal **Surface Strip** (switch panes/tabs, tap `+` to add a tab or split right/down, or close a pane) and three segments:
   - **Terminal:** live streaming output with automatic reconnect and a contextual dock showing waiting prompt actions, a natural reply field, and an expandable inline **Keyboard Bar** (`Esc`, `Tab`, sticky `Ctrl`, arrows, `Ctrl-C`, `⌫`, `⏎`, `Paste`, and send-without-Enter). Sign-in/password prompts are automatically redacted and locked to desktop.
@@ -89,7 +89,7 @@ When **Global Chat (Ultron)** is enabled on your computer, a second **Ultron** t
 { "phonePush": { "keyPath": "~/.config/programa/AuthKey_ABC123DEFG.p8", "keyID": "ABC123DEFG", "teamID": "TEAM123456" } }
 ```
 
-Alerts are gated on **View Workspaces**, skipped while the phone's live stream is open, rate-limited per terminal and globally, and batched when multiple prompts arrive within five seconds.
+An alert for an approval names the tool, never the command or a path. Alerts are gated on **View Workspaces**, skipped while the phone's live stream is open, rate-limited per terminal and globally, and batched when multiple prompts arrive within five seconds.
 
 ## Verify cellular on device
 

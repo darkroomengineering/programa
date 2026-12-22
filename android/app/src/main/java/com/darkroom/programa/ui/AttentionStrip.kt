@@ -105,7 +105,8 @@ private fun AttentionCard(
             }
             when (item.kind) {
                 WorkspaceAttentionItem.Kind.PROMPT -> item.prompt?.let { prompt ->
-                    AttentionBody(prompt.command ?: prompt.text)
+                    // Allow never sits beside a cut-off command; the page scrolls to the buttons.
+                    AttentionBody(prompt.command ?: prompt.text, whole = prompt.reportsWholeCommand)
                     PromptActions(
                         prompt = prompt,
                         enabled = enabled,
@@ -179,11 +180,11 @@ private fun AttentionCard(
 }
 
 @Composable
-private fun AttentionBody(text: String) {
+private fun AttentionBody(text: String, whole: Boolean = false) {
     Text(
         text = text.trim(),
         style = MaterialTheme.typography.bodyMedium,
-        maxLines = 3,
+        maxLines = if (whole) Int.MAX_VALUE else 3,
         overflow = TextOverflow.Ellipsis
     )
 }

@@ -27,6 +27,53 @@ final class NotificationPageSelectionTests: XCTestCase {
     }
 }
 
+/// The banner of an approval can be read on the lock screen, so it names no path; the in-app text keeps it.
+final class ApprovalBannerTextTests: XCTestCase {
+    private func banner(_ body: String, kind: ProgramStatusKind? = .permission) -> String {
+        TerminalNotification(
+            id: UUID(), tabId: UUID(), surfaceId: UUID(), title: "Claude Code", subtitle: "Permission", body: body,
+            createdAt: Date(), isRead: false, promptKind: kind
+        ).bannerText(body)
+    }
+
+    func testAnApprovalBannerNamesNoPath() {
+        let cases = [
+            "cat Sources/App.swift": "cat <path>",
+            "./scripts/build.sh": "<path>",
+            "git diff origin/main": "git diff <path>",
+            "curl https://example.com": "curl <path>",
+            "cat ~/Developer/app/README.md > ~": "cat <path> > <path>",
+            "FOO=/etc/hosts make": "<path> make",
+            "open \"/Users/me/My Files/plan.pdf\" -g": "open <path> -g",
+            "open '/Users/me/My Files/plan.pdf' -g": "open <path> -g",
+            #"open /Users/me/My\ Files/plan.pdf -g"#: "open <path> -g",
+            "open \"/Users/me/My Files/cut…": "open <path>",
+            "git show HEAD~1": "git show HEAD~1",
+            "swift build": "swift build",
+        ]
+        for (command, shown) in cases {
+            XCTAssertEqual(banner("Permission to run: \(command)"), "Permission to run: \(shown)")
+        }
+    }
+
+    func testAHelpersNameAndAFileApprovalNameNoPath() {
+        XCTAssertEqual(
+            banner("Review Bob's Sources/App.swift: Permission to run: cat a/b"),
+            "Review Bob's <path> Permission to run: cat <path>"
+        )
+        XCTAssertEqual(banner("Permission to use Edit on App.swift"), "Permission to use Edit on App.swift")
+        XCTAssertEqual(banner("Permission to use Edit on Sources/App.swift"), "Permission to use Edit on <path>")
+        XCTAssertEqual(
+            banner("Permission to use Edit on Sources/Confidential Acquisition.pdf"), "Permission to use Edit on <path>"
+        )
+    }
+
+    func testOtherBannersAreShownAsSent() {
+        XCTAssertEqual(banner("Which file, a/b or c/d?", kind: .question), "Which file, a/b or c/d?")
+        XCTAssertEqual(banner("Built build/app", kind: nil), "Built build/app")
+    }
+}
+
 @MainActor
 final class NotificationDockBadgeTests: XCTestCase {
     private final class NotificationSettingsAlertSpy: NSAlert {

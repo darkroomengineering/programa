@@ -1394,6 +1394,7 @@ extension ProgramaCLI {
             if !compactToolInput.isEmpty {
                 compact["tool_input"] = compactToolInput
             }
+            if !Self.commandCardInputs.isSuperset(of: toolInput.keys) { compact[Self.omittedInputsKey] = true }
         }
 
         for key in ["notification", "data"] {
@@ -1616,7 +1617,7 @@ extension ProgramaCLI {
             firstString(in: nested, keys: ["message", "body", "text", "prompt", "error", "description"])
         ]
         let message = messageCandidates.compactMap { $0 }.first
-            ?? describePermissionRequest(object, redacting: agentName == "Claude")
+            ?? describePermissionRequest(object)
             ?? "\(agentName) needs your input"
         let normalizedMessage = normalizedSingleLine(message)
         let signal = signalParts.compactMap { $0 }.joined(separator: " ")
@@ -1692,6 +1693,7 @@ extension ProgramaCLI {
             .replacingOccurrences(of: "|", with: "¦")
     }
 
+    /// For hook input that is not JSON, whose text may reach a notification: paths are hidden too.
     func redactClaudeSensitiveSpans(_ value: String) -> String {
         let patterns: [(pattern: String, replacement: String)] = [
             (#"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}"#, "<email>"),

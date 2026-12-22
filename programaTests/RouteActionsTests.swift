@@ -203,6 +203,22 @@ final class RouteActionsTests: XCTestCase {
         XCTAssertEqual(log.notifications.first?.claimKind, .needsInput)
     }
 
+    func testAnApprovalNotifyNamesNoPath() throws {
+        try install(#"{ "name": "n", "on": "agent/#", "notify": { "title": "{{kind}}", "body": "{{body}}" } }"#)
+        let surface = surfaceId.uuidString
+        engine.ingest(RouteEvent(
+            topic: "agent/\(surface)/needs_input/permission",
+            fields: [
+                "workspace_id": workspaceId.uuidString, "surface_id": surface, "kind": "permission",
+                "body": "Permission to run: cat Sources/App.swift",
+            ],
+            writer: agent
+        ))
+
+        XCTAssertEqual(log.notifications.map(\.title), ["permission"])
+        XCTAssertEqual(log.notifications.map(\.body), ["Permission to run: cat <path>"])
+    }
+
     // MARK: - review
 
     func testReviewOpensWithTheEventIds() throws {
@@ -307,6 +323,26 @@ final class RouteActionsTests: XCTestCase {
         XCTAssertTrue(notification.title.contains("tests"), notification.title)
         XCTAssertTrue(notification.subtitle.contains("2"), notification.subtitle)
         XCTAssertEqual(notification.body, "1 passing\n1 failing")
+    }
+
+    func testAFailedRunForAnApprovalNamesNoPath() throws {
+        log.runResult = CanonicalSubprocessResult(
+            stdout: "Permission to run: cat a/b\n", stderr: "can't open: \"/Users/me/My Files/plan.pdf\"\nexit 2\n",
+            exitStatus: 2, outcome: .exited
+        )
+        try install(#"{ "name": "tests", "on": "agent/#", "run": { "command": "x" } }"#)
+        let surface = surfaceId.uuidString
+        engine.ingest(RouteEvent(
+            topic: "agent/\(surface)/needs_input/permission",
+            fields: [
+                "workspace_id": workspaceId.uuidString, "surface_id": surface, "kind": "permission", "cwd": directory.path,
+            ],
+            writer: agent
+        ))
+
+        let body = try XCTUnwrap(log.notifications.first).body
+        XCTAssertFalse(body.contains("a/b") || body.contains("Files") || body.contains("plan"), body)
+        XCTAssertTrue(body.hasSuffix("exit 2"), body)
     }
 
     func testTimedOutRunIsAFailure() throws {

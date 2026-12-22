@@ -1712,7 +1712,8 @@ while a route's prompt turn holds the event's surface.
 
 Lets a connected client show the macOS banner for agent questions itself, so the user gets one
 banner per question instead of one from Programa and one from the client. Mesinyer uses it to
-replace Programa's banner with its own.
+replace Programa's banner with its own. The `needs_input` event names an approval's paths in full, so
+a client that claims banners must hide paths itself before it shows one.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|

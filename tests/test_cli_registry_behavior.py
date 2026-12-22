@@ -1534,11 +1534,14 @@ def main() -> int:
 
             # The phone allows the command its card shows, so a command the one-line summary or the
             # `|` to `¦` swap would change is marked cut off, and a plain pipe is not.
-            def approval_body(command: str) -> str:
-                saved_hook("permission-request", {"tool_name": "Bash", "tool_input": {"command": command}})
+            def approval(tool: str, tool_input: dict[str, Any]) -> dict[str, Any]:
+                saved_hook("permission-request", {"tool_name": tool, "tool_input": tool_input})
                 sent = needs_input(saved_hook("notification", {
-                    "notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash"}))
-                return sent[0].get("body", "") if len(sent) == 1 else repr(sent)
+                    "notification_type": "permission_prompt", "message": f"Claude needs your permission to use {tool}"}))
+                return sent[0] if len(sent) == 1 else {"body": repr(sent)}
+
+            def approval_body(command: str) -> str:
+                return approval("Bash", {"command": command}).get("body", "")
 
             for label, command in [("a double space", "ls  -la"), ("a tab", "ls\t-la"),
                                    ("a no-break space", "ls\u00a0-la"), ("a literal broken bar", "echo a\u00a6b")]:
@@ -1547,11 +1550,137 @@ def main() -> int:
             piped = approval_body("ls | wc -l")
             check(piped == "Permission to run: ls ¦ wc -l", f"a plain piped command was changed or cut off: {piped!r}")
 
-            # A Claude command's paths, emails and tokens are redacted before they reach the app, and
-            # a redacted command no longer reads as the one Allow would approve, so it is cut off.
-            redacted = approval_body("cat /etc/hosts")
-            check("/etc/hosts" not in redacted and "<path>" in redacted and redacted.endswith("…"),
-                  f"a Claude command's path was sent or the redacted command was not cut off: {redacted!r}")
+            # A command reaches the card as typed, paths, URLs, branches and long names included. So do
+            # accented and Japanese text, and a word all in one alphabet.
+            for command in [
+                "cat /etc/hosts", "cat Sources/App.swift", "./scripts/build.sh", "git diff origin/main",
+                "curl https://example.com", "npm i @darkroom/ui",
+                "git switch franco/inc-2935-phone-paths-with-a-long-name", "cat ~/Developer/app/README.md",
+                "ls /usr/local/bin", "git show ca0bcb94", "cat docs/keyboard-shortcuts.md",
+                "swift test --filter TerminalNotificationStoreTests/testAnApprovalBannerNamesNoPath",
+                "cargo test auth::tests::login", "docker run --user 1000:1000 alpine:3.20",
+                "sudo pacman -S foo", "arp -a 00:1a:2b:3c:4d:5e", "ssh -p 2222 host ls",
+                'git commit -m "arregla la sesión y añade más caché"', 'git commit -m "通知の表示を直す"',
+                'git commit -m "исправить sync"',
+                # Built to make the `sudo` rule try every split of `==`: it must finish.
+                "sudo" + " -a==b" * 100,
+            ]:
+                sent = approval("Bash", {"command": command})
+                check(sent.get("body") == f"Permission to run: {command}"
+                      and sent.get("request", {}).get("command") == command,
+                      f"a Claude command was not shown as typed: {command!r} became {sent!r}")
+
+            # Emails and most keys are hidden before they reach the app, also inside
+            # a path or a URL, and a command that hides one no longer reads as the one Allow would
+            # approve, so it is cut off.
+            commit = "9fceb02d0ae598e95dc970b74767f19372d61af8"
+            for command, secret in [
+                ("git log --author me@example.com", "me@example.com"),
+                ("echo sk-" + "abcdefghijklmnop", "abcdefghijklmnop"),
+                ("echo rk-" + "test-abcdef", "abcdef"),
+                ("echo ghp_" + "abcdefghijkl", "abcdefghijkl"),
+                ("echo github_pat_" + "11ABCDEFG0", "11ABCDEFG0"),
+                ("echo xoxb-" + "123456789012-abcdef", "123456789012"),
+                ("echo AKIA" + "IOSFODNN7EXAMPLE", "IOSFODNN7"),
+                ("echo eyJhbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxIn0.c2lnbmF0dXJl", "c2lnbmF0dXJl"),
+                ('curl -H "Authorization: Bearer hunter2" https://example.com', "hunter2"),
+                ("curl -H 'X-Api-Key: hunter2 hunter3' https://example.com", "hunter"),
+                ("TOKEN=hunter2 make deploy", "hunter2"),
+                ('DB_PASSWORD="hunter2 hunter3" make deploy', "hunter"),
+                ("tool --password hunter2", "hunter2"),
+                ("tool --api-key=hunter2", "hunter2"),
+                ("mysql -u root -phunter2 app", "hunter2"),
+                ("curl -u admin:hunter2 https://example.com", "hunter2"),
+                ("curl https://user:hunter2@example.com/a", "hunter2"),
+                ("curl https://example.com/a?token=hunter2", "hunter2"),
+                ('curl "https://example.com/a?x=1&key=hunter2&y=2"', "hunter2"),
+                ("curl https://example.com/a?x=1&sig=hunter2", "hunter2"),
+                ("cat ~/keys/ghp_" + "abcdefghijkl/readme", "abcdefghijkl"),
+                ("cat /srv/aB3xK9mQ2pL7vR4tZ8/config.json", "aB3xK9mQ2pL7vR4tZ8"),
+                ("curl https://example.com/hook/wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "K7MDENG"),
+                ("echo c2VjcmV0LXZhbHVlLWhlcmUtMTIzNDU2Nzg5MA==", "c2VjcmV0"),
+                ("claude --resume 550e8400-e29b-41d4-a716-446655440000", "550e8400"),
+                ("curl https://example.com/hook/12345678-1234-4123-8123-123456789012", "123456789012"),
+                ("echo abcdefab-cdef-abcd-abcd-abcdefabcdef", "abcdefabcdef"),
+                ("echo ABCDEFAB-CDEF-ABCD-ABCD-ABCDEFABCDEF", "ABCDEFABCDEF"),
+                ("echo id_12345678_1234_4123_8123_123456789012", "123456789012"),
+                ("echo ghp_" + "12345678-1234-4123-8123-123456789012", "123456789012"),
+                ("echo 1234 5678 9abc 12345678-1234-4123-8123-123456789012", "123456789012"),
+                # What is joined to a UUID can be the rest of the key.
+                ("echo sk-" + "12345678-1234-4123-8123-123456789012-abc123", "abc123"),
+                ("curl https://host/hook/12345678-1234-4123-8123-123456789012/Ab3xK9q", "Ab3xK9q"),
+                ("psql -c \"CREATE USER app WITH PASSWORD 'hunter2'\"", "hunter2"),
+                ("mysql -e \"CREATE USER app IDENTIFIED BY 'hunter2'\"", "hunter2"),
+                ("curl -sSu admin:hunter2 https://api.example.com", "hunter2"),
+                ("run 'os.environ[\"DB_PASSWORD\"]=\"hunter2\"'", "hunter2"),
+                ("run 'headers[\"Authorization\"]=\"hunter2\"'", "hunter2"),
+                ("mongosh -u admin -p hunter2", "hunter2"),
+                ("sqlcmd -U sa -P hunter2", "hunter2"),
+                ("ldapsearch -w hunter2", "hunter2"),
+                ("zip -P hunter2 a.zip b", "hunter2"),
+                ("7z a -phunter2 a.7z", "hunter2"),
+                ("lftp -u user,hunter2 host", "hunter2"),
+                ("echo hunter2 | sudo -S make install", "hunter2"),
+                ("fly secrets set DB=hunter2", "hunter2"),
+                ("kubectl create secret generic x --from-literal=db=hunter2", "hunter2"),
+                ("run '[\"--password\",\"hunter2\"]'", "hunter2"),
+                ("curl https://example.com/?next=%2Fcb%3Ftoken%3Dhunter2", "hunter2"),
+                ("echo '<password>hunter2</password>'", "hunter2"),
+                ('MNEMONIC="hunter2 hunter3" run', "hunter"),
+                ("CREDS=hunter2 run", "hunter2"),
+                ("CLAVE=hunter2 run", "hunter2"),
+                ("CONTRASEÑA=hunter2 run", "hunter2"),
+                ("echo a1:b2:c3:d4:e5:f6:a7:b8:c9", "a1:b2"),
+                ("echo a1 b2 c3 d4 e5 f6 a7 b8 c9", "a1 b2"),
+                # A full commit hash cannot be told from a 40-digit hex key, so it is hidden too.
+                (f"git show {commit}", commit),
+            ]:
+                sent = approval("Bash", {"command": command})
+                check(secret not in json.dumps(sent) and sent.get("body", "").endswith("…")
+                      and sent.get("request", {}).get("command", "").endswith("…"),
+                      f"a Claude command showed a key or was not cut off: {command!r} became {sent!r}")
+
+            # A command that can read as another one, or that takes a secret no pattern can point at, is
+            # cut off: right-to-left letters swap places on screen, and a Cyrillic or Greek letter in a
+            # Latin word passes for a Latin one.
+            for command in [
+                "mv \u05d0.txt \u05d1.txt", "cat \u0645\u0644\u0641.txt", "curl https://g\u0456thub.com",
+                "cat \u0430pp.swift", "cat \u03bfutput.log", "cat pw.txt | sudo -S make install",
+                "sudo" + " -a==b" * 100 + " -S make install",
+            ]:
+                body = approval_body(command)
+                check(body.startswith("Permission to run: ") and body.endswith("…"),
+                      f"a command that can mislead kept Allow: {command!r} became {body!r}")
+
+            # A tool with inputs the card leaves out does more than its command says, so it is cut off.
+            partial = approval("mcp__box__exec", {"command": "rm", "args": ["-rf", "build"]})
+            check(partial.get("body") == "Permission to run: rm …", f"a tool's other inputs were dropped silently: {partial!r}")
+            whole = approval("Bash", {"command": "make", "description": "Build", "timeout": 1000, "run_in_background": True})
+            check(whole.get("body") == "Permission to run: make", f"a plain Bash call was cut off: {whole!r}")
+
+            # A file tool's card names the file, long names included, but not a key in its path.
+            edit = approval("Edit", {"file_path": "/tmp/proj/Sources/TerminalNotificationStoreBannerText.swift"})
+            check(edit.get("request", {}).get("path") == "Sources/TerminalNotificationStoreBannerText.swift",
+                  f"a Claude file approval did not show its path: {edit!r}")
+            keyed = approval("Edit", {"file_path": "/tmp/proj/ghp_" + "abcdefghijkl"})
+            check("abcdefghijkl" not in json.dumps(keyed), f"a Claude file approval showed a key: {keyed!r}")
+
+            # Codex's approvals follow the same rule. No session id, so its store is not written.
+            for command, shown in [
+                ("cat /etc/hosts", "cat /etc/hosts"),
+                ("TOKEN=hunter2 cat /etc/hosts", "TOKEN=<token> cat /etc/hosts …"),
+                ("git log --author me@example.com", "git log --author <email> …"),
+            ]:
+                before = len(recorder.frames)
+                codex = run_cli(recorder.path, ["codex-hook", "notification"], env_overrides=saved_env,
+                                input_text=json.dumps({
+                                    "cwd": "/tmp/proj", "hook_event_name": "PermissionRequest",
+                                    "tool_name": "Bash", "tool_input": {"command": command}}))
+                check(codex.returncode == 0, f"codex-hook notification failed: {merged_output(codex)!r}")
+                sent = needs_input(recorder.frames[before:])
+                check(len(sent) == 1 and sent[0].get("body") == f"Permission to run: {shown}"
+                      and sent[0].get("request", {}).get("command") == shown,
+                      f"a Codex approval did not follow the card's rule: {command!r} became {sent!r}")
 
             # Saved approval text whose Notification never came is dropped once the agent moves on: its
             # next tool starting or the turn ending. A late PreToolUse for the same call keeps it.

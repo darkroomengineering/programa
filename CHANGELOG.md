@@ -14,6 +14,7 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 
 ### Changed
 - **Stricter approval requests:** A check that an agent reports as passed with a failing exit code now counts as failed. `gate.open` refuses a title over 1,024 bytes or a summary over 16,384 bytes.
+- **Approve commands that name a file from your phone (iPhone, Android and Mac):** A Claude Code approval now shows the whole command, paths and long names included, so you can tap Allow, and the card no longer cuts off a command you can allow. Emails and most keys stay hidden, now for Codex too, and a command with something hidden has no Allow. Approval notifications show `<path>` in place of paths. Update both apps to get this.
 - **Comment on a diff from the phone without opening Review (macOS):** A comment you add on the phone is now kept when the Review panel isn't open on your Mac, and nothing opens. Send Review and Ask to Fix use it, and the panel shows it when you open Review for that terminal. Comments survive a restart and go away when you close the terminal. They stay with the repository or worktree they were made in: if the terminal moves to another one they wait there until it comes back. This works with every value of `app.reviewPanel`; with `agentsToo` a phone comment still opens the panel.
 
 ### Fixed

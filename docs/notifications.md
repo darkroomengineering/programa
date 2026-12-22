@@ -1,6 +1,6 @@
 # Notifications
 
-Programa provides a notification panel for AI agents like Claude Code, Codex, and OpenCode. Notifications appear in a dedicated panel and trigger macOS system notifications.
+Programa provides a notification panel for AI agents like Claude Code, Codex, and OpenCode. Notifications appear in a dedicated panel and trigger macOS system notifications. The panel shows an approval's whole command; its system notification shows `<path>` in place of each path, since it can appear on the lock screen.
 
 ## Sidebar agent indicator
 
