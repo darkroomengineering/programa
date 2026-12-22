@@ -38,6 +38,12 @@ public sealed partial class MainWindow
         return true;
     }
 
+    /// <summary>Whether the window's content is on screen, its visible terminals started (AgentResumeLaunchGate).</summary>
+    internal bool ContentLoaded => Root.IsLoaded;
+
+    /// <summary>The terminal you are typing in, or null when focus is elsewhere.</summary>
+    internal string? InputSurfaceId => _terminals.Values.FirstOrDefault(terminal => terminal.HasInputFocus)?.SurfaceId;
+
     /// <summary>The saved terminal for a surface being created, consumed once.</summary>
     private SessionTerminal? TakeRestoredTerminal(string surfaceId) =>
         _restore.Remove(surfaceId, out var saved) ? saved : null;
@@ -58,8 +64,10 @@ public sealed partial class MainWindow
                 // An idle shell's last line is its prompt, which the restored shell prints again.
                 if (terminal.ShellPid != 0 && !busyShells.Contains(terminal.ShellPid)) text = SessionStore.WithoutLastLine(text);
                 if (text.Length == 0) text = terminal.PendingRestoreText ?? string.Empty;
-                // The agent is still running when its shell is busy and the badge names its provider.
-                var agentRunning = terminal.LastAgentSession is { } agent && busyShells.Contains(terminal.ShellPid) &&
+                // The agent is still running when its shell is busy and the badge names its provider, or when its
+                // resume is still held from this launch.
+                var agentRunning = AgentResumeLaunchGate.Current?.Holds(surface.Id) == true ||
+                    terminal.LastAgentSession is { } agent && busyShells.Contains(terminal.ShellPid) &&
                     terminal.EffectiveStatus?.App == (agent.Provider == "claude" ? "claude-code" : agent.Provider);
                 terminals[surface.Id] = new SessionTerminal(terminal.WorkingDirectory, saveScrollback && text.Length > 0 ? text : null, terminal.FontSizeOverride, terminal.LastAgentSession, agentRunning);
             }
