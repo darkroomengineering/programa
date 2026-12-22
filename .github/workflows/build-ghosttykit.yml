@@ -118,6 +118,14 @@ jobs:
           ./scripts/install-zig.sh
           cd ghostty && zig build -Demit-xcframework=true -Demit-macos-app=false -Dxcframework-target=native -Doptimize=ReleaseFast
 
+      # The fork's output offsets and VT snapshot. A failure here keeps the framework from
+      # being published.
+      - name: Test Ghostty fork
+        if: steps.check-release.outputs.exists == 'false'
+        run: |
+          set -euo pipefail
+          cd ghostty && zig build test -Dtest-filter="vt snapshot"
+
       - name: Package xcframework
         if: steps.check-release.outputs.exists == 'false'
         run: |
