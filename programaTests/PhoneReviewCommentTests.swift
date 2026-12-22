@@ -111,7 +111,10 @@ final class PhoneReviewCommentTests: XCTestCase {
         let app = AppDelegate()
         AppDelegate.shared = app
         defer { AppDelegate.shared = original }
-        let manager = TabManager()
+        let manager = TabManager(createInitialWorkspace: false)
+        // A send starts the terminal, and a shell reports its folder at its first prompt, whenever that comes.
+        // `cat` reports none, so only `move(to:)` changes the folder.
+        manager.addWorkspace(workingDirectory: repository.path, initialTerminalCommand: "/bin/cat", autoWelcomeIfNeeded: false)
         app.tabManager = manager
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 500, height: 300), styleMask: [.titled], backing: .buffered, defer: false
@@ -167,7 +170,8 @@ final class PhoneReviewCommentTests: XCTestCase {
                 return XCTFail("Ask to Fix was refused")
             }
             XCTAssertEqual(asked.comments?.map(\.text), ["second"], "the request takes the file's comments with it")
-            guard case .diff(let sent) = await fixture.perform(.send) else { return XCTFail("Send Review was refused") }
+            let answer = await fixture.perform(.send)
+            guard case .diff(let sent) = answer else { return XCTFail("Send Review was refused: \(answer)") }
             XCTAssertEqual(sent.comments, [])
             XCTAssertEqual(fixture.openReviews, 0)
         }
