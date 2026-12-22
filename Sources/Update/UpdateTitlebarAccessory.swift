@@ -17,6 +17,12 @@ final class NotificationsPopoverController: NSObject, NSPopoverDelegate {
 
     var isShown: Bool { popover.isShown }
 
+    /// Nothing to list: no approval gates, notifications, pending reviews or pending review notice.
+    static func isEmpty(notifications: TerminalNotificationStore, pendingReviews: PendingReviewStore) -> Bool {
+        WaitingGates.shared.rows.isEmpty
+            && notifications.notifications.isEmpty && pendingReviews.items.isEmpty && pendingReviews.lastNotice == nil
+    }
+
     func toggle(animated: Bool, window: NSWindow? = nil) {
         if popover.isShown {
             popover.performClose(nil)
@@ -90,6 +96,7 @@ final class NotificationsPopoverController: NSObject, NSPopoverDelegate {
 
 private struct NotificationsPopoverView: View {
     @ObservedObject var notificationStore: TerminalNotificationStore
+    @ObservedObject private var waitingGates = WaitingGates.shared
     @ObservedObject private var pendingReviewStore = PendingReviewStore.shared
     @ObservedObject private var keyboardShortcutSettingsObserver = KeyboardShortcutSettingsObserver.shared
     let onDismiss: () -> Void
@@ -128,7 +135,7 @@ private struct NotificationsPopoverView: View {
 
             Divider()
 
-            if notificationStore.notifications.isEmpty && pendingReviewStore.items.isEmpty && pendingReviewStore.lastNotice == nil {
+            if NotificationsPopoverController.isEmpty(notifications: notificationStore, pendingReviews: pendingReviewStore) {
                 VStack(spacing: 8) {
                     Image(systemName: "bell.slash")
                         .symbolRasterSize(28)
@@ -143,6 +150,14 @@ private struct NotificationsPopoverView: View {
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
+                        WaitingGateSection(gates: waitingGates, compact: true, onOpen: onDismiss)
+
+                        if !waitingGates.rows.isEmpty
+                            && !(pendingReviewStore.items.isEmpty && notificationStore.notifications.isEmpty) {
+                            Divider()
+                                .padding(.vertical, 4)
+                        }
+
                         PendingReviewSection(
                             store: pendingReviewStore,
                             compact: true,
@@ -178,6 +193,7 @@ private struct NotificationsPopoverView: View {
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
+            waitingGates.refresh()
             pendingReviewStore.refreshProjection(fetchMissingReadiness: true)
         }
     }
