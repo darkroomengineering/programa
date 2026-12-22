@@ -378,6 +378,51 @@ final class WaitingGatesTests: XCTestCase {
         XCTAssertEqual(gates.rows.first?.takesPointer, true)
     }
 
+    func testRowsBelowWaitWhenTheFeedbackAboveChangesHeight() async throws {
+        let gates = try makeGates()
+        let first = try openGate("First")
+        try openGate("Second")
+        try await wait("both gates") { gates.rows.count == 2 }
+        let window = draw(gates, width: 420, compact: true)
+        gates.beginFeedback(first, by: .pointer)
+        var height = try await settledHeight(window)
+
+        holdsIntervals = true
+        let wrapping = String(repeating: "Add a test for it. ", count: 9)
+        let tooLong = String(repeating: "x", count: WorkspaceApprovalGateStore.maxDeliveredFeedbackBytes + 1)
+        for (what, draft, moves) in [
+            ("the first letter", "A", false), ("the rest of the line", "Add a test", false),
+            ("a third line", wrapping, true), ("one more letter on it", wrapping + "x", false),
+            ("back to one line", "Add a test", true), ("the length warning", tooLong, true),
+            ("one more letter over the limit", tooLong + "x", false), ("under the limit again", "Add a test", true),
+        ] {
+            gates.editFeedback(first, draft)
+            let next = try await settledHeight(window)
+            XCTAssertEqual(next != height, moves, what)
+            XCTAssertEqual(gates.rows.last?.takesPointer, !moves, what)
+            XCTAssertEqual(intervals.isEmpty, !moves, "\(what) started a wait")
+            XCTAssertEqual(gates.rows.first?.phase, .composing(draft: draft), what)
+            finishIntervals()
+            XCTAssertEqual(gates.rows.map(\.takesPointer), [true, true], what)
+            height = next
+        }
+    }
+
+    func testNewGateWithCutTextLeavesTheOthersClickable() async throws {
+        let gates = try makeGates()
+        try openGate("First")
+        try await wait("the first gate") { gates.rows.count == 1 }
+        let window = draw(gates, width: 420, compact: true)
+        _ = try await settledHeight(window)
+        holdsIntervals = true
+        try openGate("Second", summary: "a\nb\nc\nd")
+        try await wait("the second gate") { titles(gates) == ["First", "Second"] }
+        _ = try await settledHeight(window)
+        XCTAssertEqual(gates.rows.map(\.takesPointer), [true, false])
+        finishIntervals()
+        XCTAssertEqual(gates.rows.map(\.takesPointer), [true, true])
+    }
+
     func testOnlyAKeyHeldDownCountsAsARepeat() throws {
         func key(_ type: NSEvent.EventType, held: Bool) throws -> NSEvent {
             try XCTUnwrap(NSEvent.keyEvent(
