@@ -37,6 +37,20 @@ final class TerminalStreamJournal: @unchecked Sendable {
         self.owner = owner
     }
 
+    /// Enables the ring installed in `slot` and starts a new lifetime at the output's end.
+    static func begin(
+        slot: UnsafeMutablePointer<programa_stream_slot>,
+        ring: OpaquePointer,
+        owner: AnyObject
+    ) -> TerminalStreamJournal {
+        // Read the end while the ring is still disabled: nothing is written until it is
+        // enabled, so every byte this journal serves comes after `startOffset`.
+        let start = programa_stream_slot_end(slot)
+        let journal = TerminalStreamJournal(ring: ring, epoch: UUID(), startOffset: start, owner: owner)
+        programa_stream_ring_set_enabled(ring, true)
+        return journal
+    }
+
     func uses(_ ring: OpaquePointer) -> Bool {
         self.ring == ring
     }

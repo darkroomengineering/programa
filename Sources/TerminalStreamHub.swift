@@ -38,11 +38,7 @@ final class TerminalStreamHub {
         if let current = journal(for: surfaceID), current.uses(ring) {
             return current
         }
-        // Read the end while the ring is still disabled: nothing is written until it is
-        // enabled, so every byte this journal serves comes after `startOffset`.
-        let start = programa_stream_slot_end(slot)
-        let journal = TerminalStreamJournal(ring: ring, epoch: UUID(), startOffset: start, owner: context)
-        programa_stream_ring_set_enabled(ring, true)
+        let journal = TerminalStreamJournal.begin(slot: slot, ring: ring, owner: context)
         // A journal on the surface's previous tap context is replaced; that context's tee is gone.
         journals.withLock { $0.updateValue(journal, forKey: surfaceID) }?.disable()
         return journal
