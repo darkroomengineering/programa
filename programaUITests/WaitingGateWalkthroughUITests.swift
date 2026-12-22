@@ -79,6 +79,7 @@ final class WaitingGateWalkthroughUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5), "no feedback field")
         XCTAssertTrue(waitUntil { hasFocus(field) }, "the feedback field did not take focus")
         XCTAssertFalse(control("Send", toChange).isEnabled, "blank feedback can be sent")
+        capture("writing-feedback")
         app.typeText("Add a test\r")
         try expect(toChange, state: "changes_requested")
         // No agent runs in this terminal, so the row must say the feedback did not arrive.
@@ -91,6 +92,43 @@ final class WaitingGateWalkthroughUITests: XCTestCase {
         try expect(toHold, state: "held")
         XCTAssertTrue(waitUntil { !control("Open", toHold).exists }, "the held gate stayed")
         XCTAssertEqual(try terminalText(place), before, "a key press reached the terminal behind the popover")
+    }
+
+    /// A focused row answers Space and Return itself, and keeps everything else typed away from the
+    /// terminal behind the popover.
+    func testFocusedGateGoesToItsWorkspaceAndKeepsTypingToItself() throws {
+        let lead = try openWorkspace("Mission lead")
+        let leadBefore = try terminalText(lead)
+        let gate = try openGate("Merge the branch", in: lead, summary: """
+        All three steps finished.
+        The second step moved the settings to their new file, and the old file stays in place until the next release.
+        Two tests were skipped. Approve to merge.
+        """)
+        let other = try openWorkspace("Unrelated")
+        let otherBefore = try terminalText(other)
+
+        for (name, key) in [("return", XCUIKeyboardKey.return), ("space", .space)] {
+            _ = try socket.call("workspace.select", ["workspace_id": other.workspace])
+            XCTAssertTrue(try waitUntil { try currentWorkspace() == other.workspace })
+            app.typeKey("i", modifierFlags: .command)
+            focus("Open", gate)
+            capture("cut-gate-focused-\(name)")
+            app.typeText("x")
+            XCTAssertTrue(hasFocus(control("Open", gate)), "typing moved focus off the row")
+            if name == "return" {
+                press("More", gate)
+                XCTAssertTrue(waitUntil { control("More", gate).label == "Show less" }, control("More", gate).label)
+                capture("whole-gate-text")
+                focus("Open", gate, backwards: true)
+            }
+            app.typeKey(key, modifierFlags: [])
+            XCTAssertTrue(waitUntil { !control("Open", gate).exists }, "\(name) left the popover open")
+            XCTAssertTrue(try waitUntil { try currentWorkspace() == lead.workspace }, "\(name) did not go to the gate's workspace")
+            capture("workspace-after-\(name)")
+        }
+        try expect(gate, state: "pending", resolvedBy: nil)
+        XCTAssertEqual(try terminalText(other), otherBefore, "a key press reached the terminal behind the popover")
+        XCTAssertEqual(try terminalText(lead), leadBefore, "a key press reached the gate's terminal")
     }
 
     // MARK: - Helpers
@@ -110,22 +148,28 @@ final class WaitingGateWalkthroughUITests: XCTestCase {
         return place
     }
 
-    private func openGate(_ title: String, in place: Place) throws -> String {
+    private func currentWorkspace() throws -> String? {
+        try socket.call("workspace.current")["workspace_id"] as? String
+    }
+
+    private func openGate(
+        _ title: String, in place: Place, summary: String = "Step finished. A person decides what happens next."
+    ) throws -> String {
         let result = try socket.call("gate.open", [
             "workspace_id": place.workspace, "surface_id": place.surface,
-            "title": title, "summary": "Step finished. A person decides what happens next.",
+            "title": title, "summary": summary,
         ])
         return try XCTUnwrap(result["gate_id"] as? String, "gate.open: \(result)")
     }
 
-    private func expect(_ gate: String, state: String, line: UInt = #line) throws {
+    private func expect(_ gate: String, state: String, resolvedBy: String? = "desktop", line: UInt = #line) throws {
         var found: [String: Any]?
         XCTAssertTrue(try waitUntil {
             let gates = try socket.call("gate.list", ["limit": 200])["gates"] as? [[String: Any]] ?? []
             found = gates.first { $0["id"] as? String == gate }
             return found?["state"] as? String == state
         }, "expected \(state), got \(found ?? [:])", line: line)
-        XCTAssertEqual(found?["resolved_by"] as? String, "desktop", line: line)
+        XCTAssertEqual(found?["resolved_by"] as? String, resolvedBy, line: line)
     }
 
     private func missionParent(of workspace: String) throws -> String? {
@@ -134,17 +178,17 @@ final class WaitingGateWalkthroughUITests: XCTestCase {
         return found["mission_parent_workspace_id"] as? String
     }
 
-    /// The terminal's text once it has stopped changing.
+    /// The terminal's text once it has stopped changing. Empty text proves nothing, so it waits for some.
     private func terminalText(_ place: Place) throws -> String {
         let deadline = Date().addingTimeInterval(20)
         var last = "", stable = 0
         while stable < 5 {
             guard Date() < deadline else {
-                throw GateSocket.Failure(description: "the terminal kept changing for 20 seconds, latest text:\n\(last)")
+                throw GateSocket.Failure(description: "the terminal had no settled text for 20 seconds, latest text:\n\(last)")
             }
             RunLoop.current.run(until: Date().addingTimeInterval(0.3))
             let next = try socket.call("surface.read_text", ["surface_id": place.surface])["text"] as? String ?? ""
-            stable = next == last ? stable + 1 : 0
+            stable = next == last && !next.allSatisfy(\.isWhitespace) ? stable + 1 : 0
             last = next
         }
         return last
@@ -168,14 +212,18 @@ final class WaitingGateWalkthroughUITests: XCTestCase {
 
     /// Tabs to the control and presses Space.
     private func press(_ name: String, _ gate: String, line: UInt = #line) {
+        focus(name, gate, line: line)
+        app.typeKey(.space, modifierFlags: [])
+    }
+
+    private func focus(_ name: String, _ gate: String, backwards: Bool = false, line: UInt = #line) {
         let target = control(name, gate)
         XCTAssertTrue(target.waitForExistence(timeout: 5), "no \(name) control", line: line)
         for _ in 0..<24 where !hasFocus(target) {
-            app.typeKey(.tab, modifierFlags: [])
+            app.typeKey(.tab, modifierFlags: backwards ? .shift : [])
             RunLoop.current.run(until: Date().addingTimeInterval(0.15))
         }
         XCTAssertTrue(hasFocus(target), "Tab never reached \(name)", line: line)
-        app.typeKey(.space, modifierFlags: [])
     }
 
     private func waitUntil(_ condition: () throws -> Bool) rethrows -> Bool {
