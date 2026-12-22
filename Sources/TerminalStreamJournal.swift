@@ -3,9 +3,13 @@ import Foundation
 /// One lifetime of a surface's raw output journal (`terminal_stream_ring.h`), as a reader sees it.
 ///
 /// `epoch` names the lifetime: a reader that resumes with another epoch gets a snapshot instead
-/// (`TerminalStreamStart.decide`). `startOffset` is the ring's end when this lifetime began, so
-/// bytes the ring held from an earlier lifetime, before a gap while it was disabled, are never
-/// served as if they joined the new ones.
+/// (`TerminalStreamStart.decide`). `startOffset` is where the surface's output ended when this
+/// lifetime began, so bytes the ring held from an earlier lifetime, before a gap while it was
+/// disabled, are never served as if they joined the new ones.
+///
+/// Offsets are Ghostty's own count of the surface's output. A new Ghostty surface counts from 0
+/// again, and it always comes with a new tap context, ring and epoch, so an offset is only ever
+/// compared with offsets of the same count.
 ///
 /// Reads are safe from any thread. The journal keeps `owner` (the object whose deinit frees the
 /// ring) alive, so a read in flight never touches a freed ring.
@@ -13,7 +17,9 @@ final class TerminalStreamJournal: @unchecked Sendable {
     enum ReadResult: Equatable {
         /// `data` starts at the requested offset; `next` is the offset to read from next.
         case bytes(Data, next: UInt64)
-        /// The reader is at the end of the journal.
+        /// The reader is at the end of the journal, or past it: a snapshot also reflects output
+        /// from before the tap was registered, which this journal has not heard of when nothing
+        /// was printed since. Output that skips the reader's offset is an overrun once it arrives.
         case caughtUp(end: UInt64)
         /// The requested offset is no longer held (or never was); resume needs a snapshot.
         case overrun(oldest: UInt64, end: UInt64)
@@ -42,16 +48,15 @@ final class TerminalStreamJournal: @unchecked Sendable {
 
     /// The offsets this lifetime still holds: `oldest ... end`.
     func window() -> (oldest: UInt64, end: UInt64) {
-        let window = Self.ringWindow(ring)
-        return (max(window.oldest, startOffset), window.end)
-    }
-
-    /// The ring's own window, across every lifetime it has had.
-    static func ringWindow(_ ring: OpaquePointer) -> (oldest: UInt64, end: UInt64) {
         var oldest: UInt64 = 0
         var end: UInt64 = 0
         _ = programa_stream_ring_read(ring, 0, nil, 0, &oldest, &end)
-        return (oldest, end)
+        return clamped(oldest: oldest, end: end)
+    }
+
+    /// Until this lifetime's first write the ring still ends where an earlier one left it.
+    private func clamped(oldest: UInt64, end: UInt64) -> (oldest: UInt64, end: UInt64) {
+        (max(oldest, startOffset), max(end, startOffset))
     }
 
     func read(from offset: UInt64, max: Int) -> ReadResult {
@@ -68,12 +73,13 @@ final class TerminalStreamJournal: @unchecked Sendable {
                 &end
             )
         }
-        let windowOldest = Swift.max(oldest, startOffset)
-        if copied < 0 || offset < windowOldest {
-            return .overrun(oldest: Swift.min(windowOldest, end), end: end)
+        let window = clamped(oldest: oldest, end: end)
+        if offset < window.oldest {
+            return .overrun(oldest: window.oldest, end: window.end)
         }
-        if copied == 0 {
-            return .caughtUp(end: end)
+        // At or past the window's oldest offset, the ring only refuses offsets past its end.
+        if copied <= 0 {
+            return .caughtUp(end: window.end)
         }
         data.count = copied
         return .bytes(data, next: offset + UInt64(copied))
