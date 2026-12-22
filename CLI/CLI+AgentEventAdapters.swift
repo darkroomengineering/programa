@@ -6,7 +6,7 @@ import Foundation
 extension ProgramaCLI {
     /// A PermissionRequest payload carries the pending tool call but no message; name what
     /// the agent wants to do so Global chat can ask about it in a sentence. With `redacting`
-    /// (Claude Code), emails and anything that looks like a key are hidden (`ClaudeApprovalRedactor`).
+    /// (Claude Code), emails and anything that looks like a key are hidden (`ApprovalRedactor`).
     /// Paths stay: the cards need them, and the app hides them from the lock screen (`ApprovalBannerText`).
     func describePermissionRequest(_ object: [String: Any], redacting: Bool = false) -> String? {
         guard let tool = object["tool_name"] as? String, !tool.isEmpty else { return nil }
@@ -23,13 +23,14 @@ extension ProgramaCLI {
             // span) or with an argument that can't be quoted faithfully is marked as cut off ("…"),
             // which is deny-only.
             let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
-            let shown = normalizedSingleLine(redacting ? ClaudeApprovalRedactor.redact(trimmed) : trimmed)
+            let shown = normalizedSingleLine(redacting ? ApprovalRedactor.redact(trimmed) : trimmed)
             let unfaithful = shown != trimmed || trimmed.contains("¦") || argv?.contains(where: { $0.contains("'") }) == true
+                || ApprovalRedactor.readsSecretElsewhere(trimmed)
             return "Permission to run: \(shown)\(unfaithful ? " …" : "")"
         }
         if let path = (input?["file_path"] as? String) ?? (input?["path"] as? String), !path.isEmpty {
             let file = shortenPath(path)
-            return "Permission to use \(tool) on \(redacting ? ClaudeApprovalRedactor.redact(file) : file)"
+            return "Permission to use \(tool) on \(redacting ? ApprovalRedactor.redact(file) : file)"
         }
         return "Permission to use \(tool)"
     }
@@ -43,7 +44,7 @@ extension ProgramaCLI {
         let text = describePermissionRequest(object, redacting: redacting)
         if let text, text.hasPrefix("Permission to run: ") { detail.command = String(text.dropFirst("Permission to run: ".count)) }
         func shown(_ value: String, _ limit: Int) -> String {
-            truncate(normalizedSingleLine(redacting ? ClaudeApprovalRedactor.redact(value) : value), maxLength: limit)
+            truncate(normalizedSingleLine(redacting ? ApprovalRedactor.redact(value) : value), maxLength: limit)
         }
         if let path = (input["file_path"] as? String) ?? (input["path"] as? String), !path.isEmpty {
             detail.path = shown(Self.cardPath(path, cwd: object["cwd"] as? String), 300)

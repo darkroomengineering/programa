@@ -1,9 +1,9 @@
 import Foundation
 
-/// Hides emails and anything that looks like a key in what Claude Code asks to do, and leaves paths, URLs, branches
-/// and long names as typed. Allow is offered only for a command this leaves unchanged, so a wrong guess costs a
-/// one-tap Allow, never a shown key: when unsure, it hides.
-enum ClaudeApprovalRedactor {
+/// Hides emails and most keys in what an agent asks to do, and leaves paths, URLs, branches and long names as typed.
+/// Allow is offered only for a command this leaves unchanged, so a wrong guess costs a one-tap Allow, never a shown
+/// key: when unsure, it hides. A list of shapes is never complete: a short password no rule names still shows.
+enum ApprovalRedactor {
     static func redact(_ text: String) -> String {
         let named = patterns.reduce(text) {
             $0.replacingOccurrences(of: $1.pattern, with: $1.replacement, options: .regularExpression)
@@ -15,34 +15,58 @@ enum ClaudeApprovalRedactor {
     private static let shellWord = #"(?:"(?:[^"\\]|\\[\s\S])*(?:"|\z)|'[^']*(?:'|\z)|\\[\s\S]|[^\s"'\\&])+"#
 
     /// A name whose value is a secret. The first words count anywhere in the name; the others only where the word
-    /// ends, or stands alone, so `author`, `keyboard` and `pattern` do not count.
-    private static let secretName = #"(?:token|secret|passw(?:or)?d|passphrase|passcode|credential|cookie|signature|bearer|jwt"#
-        + #"|api[_-]?key|access[_-]?key|private[_-]?key|session[_-]?id"#
-        + #"|(?:keys?|pass)(?![a-z])|(?<![a-z])(?:auth|sig|pat|pwd|pw|otp|pin)(?![a-z]))"#
+    /// ends, or stands alone, so `author`, `keyboard` and `enclave` do not count. A percent escape (`%3F`) ends a word.
+    private static let secretName = #"(?:token|secret|passw(?:or)?[dt]|passphrase|passcode|credential|cookie|signature|bearer|jwt"#
+        + #"|api[_-]?key|access[_-]?key|private[_-]?key|session[_-]?id|mnemonic|seed[_-]?phrase|contrase[nñ]|kennwort|senha"#
+        + #"|(?:keys?|pass)(?![a-z])|(?:(?<![a-z])|(?<=%[0-9a-f]{2}))(?:auth|sig|pat|pwd|pw|otp|pin|creds?|clave)(?![a-z]))"#
+
+    /// What can close a name before its `=` or `:`, as in `env["TOKEN"] =`.
+    private static let nameEnd = #"[\\"'\])]*\s*"#
+
+    /// `sudo` told to read the password from its input.
+    private static let sudoStdin = #"\bsudo\s+(?:-[A-Za-z-]+(?:[=\s]+[^\s-]\S*)?\s+)*?(?:-[A-Za-z]*S|--stdin)(?![\w-])"#
+
+    /// Whether `text` hands a tool a secret from a place no pattern can point at, such as `cat file | sudo -S`.
+    static func readsSecretElsewhere(_ text: String) -> Bool {
+        text.range(of: sudoStdin, options: .regularExpression) != nil
+    }
 
     private static let patterns: [(pattern: String, replacement: String)] = [
+        // <password>value</password>. First, so no placeholder reads as a tag.
+        (#"(?i)(<[\w:.-]*"# + secretName + #"[\w:.-]*(?:\s[^<>]*)?>)[^<]+(?=</)"#, "$1<token>"),
         (#"-----BEGIN[\s\S]*?(?:-----END[^-]*-----|\z)"#, "<token>"),
         // Credentials in a URL: scheme://user:secret@host.
         (#"(?i)([a-z][a-z0-9+.-]*://)(?:[^\s"'/]+|[^\s"'/:@]+:[^\s"'@]+)@"#, "$1<token>@"),
         // A header's whole value, up to the quote that ends it.
-        (#"(?i)\b((?:authorization|cookie)\\?["']?\s*[:=]\s*\\?["']?)[^\s"'](?:[^"'\r\n]|["'](?=["'$\w]))*"#, "$1<token>"),
+        (#"(?i)\b((?:authorization|cookie)"# + nameEnd + #"[:=,]\s*[\\"']*)[^\s"'](?:[^"'\r\n]|["'](?=["'$\w]))*"#, "$1<token>"),
         (#"(?i)\b(bearer[\s:=]+["']*)[^\s"']+"#, "$1<token>"),
+        // echo value | sudo -S, and sudo -S <<< value.
+        (#"((?:echo|printf)\s+)[^|]+(\|\s*"# + sudoStdin + ")", "$1<token> $2"),
+        ("(" + sudoStdin + #"[^|;&]*?<<<\s*)"# + shellWord, "$1<token>"),
+        // Commands that store secrets: the rest goes, since the names say nothing.
+        (#"(?i)(\bsecrets?\s+set\s+|--from-literal[=\s]+)(?:"# + shellWord + #"|\s)+"#, "$1<token>"),
         // --password value, --api-key value, -token value.
         (#"(?i)(?<![\w-])(--?[\w-]*"# + secretName + #"[\w-]*+\s+)(?!--)"# + shellWord, "$1<token>"),
-        // TOKEN=value and ?key=value; inside quotes the value may hold spaces.
-        (#"(?i)(?<![\w.-])([\w.-]*"# + secretName + #"[\w.-]*+\]?\\?["']?\s*=\s*)"# + shellWord + #"(?:[^"'&\r\n]*(?=["']))?"#,
-         "$1<token>"),
-        // "password": "value" and X-Api-Key: value.
-        (#"(?i)(?<![\w.-])([\w.-]*"# + secretName + #"[\w.-]*+\\?["']?\s*:(?!:)\s*)(?:(?=["'\\])"# + shellWord + #"|[^\s"'][^"'\r\n]*)"#,
-         "$1<token>"),
+        // TOKEN=value and ?key=value, also percent-encoded; inside quotes the value may hold spaces.
+        (#"(?i)(?<![\w.-])([\w.-]*"# + secretName + #"[\w.-]*+"# + nameEnd + #"(?:[:+?!]?=[>=~]?|%(?:25)*3D)\s*)"# + shellWord
+            + #"(?:[^"'&\r\n]*(?=["']))?"#, "$1<token>"),
+        // "password": "value", X-Api-Key: value and ["--password", "value"].
+        (#"(?i)(?<![\w.-])([\w.-]*"# + secretName + #"[\w.-]*+"# + nameEnd + #"(?::(?!:)|%(?:25)*3A|(?<=["']),(?=\s*\\?["']))\s*)(?:(?=["'\\])"#
+            + shellWord + #"|[^\s"'][^"'\r\n]*)"#, "$1<token>"),
+        // SQL: PASSWORD 'value' and IDENTIFIED BY 'value'.
+        (#"(?i)(\b(?:password|passwd|identified\s+by)\s+["'\\]+)[^"']*"#, "$1<token>"),
         // aws configure set aws_secret_access_key value.
         (#"(?i)(\bset\s+(?:-\w+\s+)*[\w./:@-]*"# + secretName + #"[\w.-]*+\s+)(?!-)"# + shellWord, "$1<token>"),
-        // curl -u user:secret. A numeric pair is a user and group id.
-        (#"(?i)(?<!\S)((?:-u|--user|--proxy-user)(?:\s+|=)?)(?!\d+:\d+(?!\S)|[a-z][a-z0-9+.-]*://)"#
+        // curl -u user:secret, also joined to other flags. A numeric pair is a user and group id.
+        (#"(?i)(?<!\S)((?:-[a-z]*u|--user|--proxy-user)(?:\s+|=)?)(?!\d+:\d+(?!\S)|[a-z][a-z0-9+.-]*://)"#
             + #"(?:"[^":]*:[^"]*"?|'[^':]*:[^']*'?|[^\s"':]+:\S+)"#, "$1<token>"),
         // Tools that take a secret in a short flag: the rest of the command goes, since a flag can repeat.
-        (#"\b((?:mysql\w*|mariadb\w*|sshpass|redis-cli|(?:docker|podman)\s+login|gh\s+secret\s+set|security)\s(?:[^|;&]*?\s)?(?:-[pabw]|--body)[\s=]*)(?![\s-])(?:"#
+        (#"\b((?:mysql\w*|mariadb\w*|mongo\w*|sqlcmd|cqlsh|ldap\w+|sshpass|redis-cli|7z\w*|altool|(?:docker|podman)\s+login|security)"#
+            + #"\s(?:[^|;&]*?\s)?-[pPabw][=\s]*|\b(?:zip|unzip)\s(?:[^|;&]*?\s)?-[A-Za-z]*P\s*|\blftp\s(?:[^|;&]*?\s)?-u\s*)(?![\s-])(?:"#
             + shellWord + #"|\s)+"#, "$1<token>"),
+        (#"(?i)[0-9a-f]{8}(?:[-_][0-9a-f]{4}){3}[-_][0-9a-f]{12}"#, "<token>"),
+        // Bytes or groups of hex: a1:b2:c3:…. A MAC address is six bytes, so it stays.
+        (#"(?i)(?<!\w)(?:(?:[0-9a-f]{2}[: ]){7,}[0-9a-f]{2}|(?:[0-9a-f]{4,8}[: ]){3,}[0-9a-f]{4,8})(?!\w)"#, "<token>"),
         // Prefixes providers put on their keys. A JWT starts with `eyJ`, which is `{"` in base64.
         (#"(?i)(?<![a-z0-9])(?:(?:sk|rk|pk|sess)[_-][\w.-]{6,}|gh[opusr]_\w{4,}|github_pat_\w{4,}|glpat-[\w-]{4,}|xox[a-z]-[\w-]{4,}|xapp-[\w-]{4,})"#,
          "<token>"),
