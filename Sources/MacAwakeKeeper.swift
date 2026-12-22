@@ -29,6 +29,17 @@ final class MacAwakeKeeper {
         }
     }
 
+    /// What the Mac owes a phone right now.
+    enum Demand {
+        case hold
+        /// An agent often starts again within seconds, so the hold outlasts it by `releaseDelay`.
+        case releaseLater
+
+        init(hasPairedPhone: Bool, agentIsActive: @autoclosure () -> Bool) {
+            self = hasPairedPhone && agentIsActive() ? .hold : .releaseLater
+        }
+    }
+
     private static let log = Logger(subsystem: "com.darkroom.programa", category: "keepAwake")
     private var state = State(enabled: KeepAwakeSettings.isEnabled()) {
         didSet {
@@ -79,10 +90,9 @@ final class MacAwakeKeeper {
             return
         }
         if case .off = state { state = .idle }
-        if MobileChatCompanionModel.shared.hasPairedPhone, agentIsActive() {
-            hold()
-        } else {
-            scheduleRelease()
+        switch Demand(hasPairedPhone: MobileChatCompanionModel.shared.hasPairedPhone, agentIsActive: agentIsActive()) {
+        case .hold: hold()
+        case .releaseLater: scheduleRelease()
         }
     }
 

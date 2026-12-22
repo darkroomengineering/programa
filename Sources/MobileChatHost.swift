@@ -41,7 +41,7 @@ actor MobileChatHost: MobileChatHosting {
     }
 
     private let endpoint: Endpoint
-    private let storage: MobileChatIdentityStore
+    private let storage: any MobileChatIdentityStoring
     private let onDeviceChange: @MainActor @Sendable (MobileChatPairing) -> Void
     private let openWorkspaces: @MainActor @Sendable (String) -> MobileChatOpenWorkspaces?
     private let workspaceRequest: @MainActor @Sendable (String, WorkspaceRequest, @escaping GlobalChatAuthorization) async -> WorkspaceResponse
@@ -87,9 +87,9 @@ actor MobileChatHost: MobileChatHosting {
         return host
     }
 
-    private init(
+    init(
         endpoint: Endpoint,
-        storage: MobileChatIdentityStore,
+        storage: any MobileChatIdentityStoring,
         identity: MobileChatIdentity,
         openWorkspaces: @escaping @MainActor @Sendable (String) -> MobileChatOpenWorkspaces?,
         workspaceRequest: @escaping @MainActor @Sendable (String, WorkspaceRequest, @escaping GlobalChatAuthorization) async -> WorkspaceResponse,
@@ -210,7 +210,7 @@ actor MobileChatHost: MobileChatHosting {
         try? await endpoint.close()
     }
 
-    private func startAccepting() {
+    func startAccepting() {
         accepts = Task {
             while !Task.isCancelled, let incoming = await endpoint.acceptNext() {
                 guard accepting, admissions.count < 10, attempts < 16,
@@ -385,9 +385,9 @@ private enum MobileChatHostError: Error {
     case unavailable, identity
 }
 
-private struct MobileChatIdentity: Codable {
-    struct Peer: Codable {
-        struct Push: Codable {
+struct MobileChatIdentity: Codable, Sendable {
+    struct Peer: Codable, Sendable {
+        struct Push: Codable, Sendable {
             let token: String
             let sandbox: Bool
         }
@@ -404,7 +404,13 @@ private struct MobileChatIdentity: Codable {
     let peer: Peer?
 }
 
-private struct MobileChatIdentityStore {
+/// Where the Mac keeps its own key and the one paired phone.
+protocol MobileChatIdentityStoring: Sendable {
+    func loadOrCreate() throws -> MobileChatIdentity
+    func save(_ identity: MobileChatIdentity) throws
+}
+
+private struct MobileChatIdentityStore: MobileChatIdentityStoring {
     private var query: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
