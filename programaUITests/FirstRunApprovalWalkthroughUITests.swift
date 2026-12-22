@@ -480,7 +480,7 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
             return found != nil
         }, "no process id in \(file)")
         let id = try XCTUnwrap(found)
-        guard id > 1 else { throw failure("\(file) holds \(id), which is not the id of one ordinary process") }
+        guard id > 1 else { throw WalkthroughError("\(file) holds \(id), which is not the id of one ordinary process") }
         return id
     }
 
@@ -497,12 +497,8 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
         let found = try String(contentsOf: answer, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
         let fields = found.split(maxSplits: 1, whereSeparator: \.isWhitespace)
         guard fields.count == 2, matches(String(fields[0]), fields[1].trimmingCharacters(in: .whitespaces)) else {
-            throw failure("process \(pid) is not \(expected), so it is not killed: \(found.isEmpty ? "no such process" : found)")
+            throw WalkthroughError("process \(pid) is not \(expected), so it is not killed: \(found.isEmpty ? "no such process" : found)")
         }
-    }
-
-    private func failure(_ message: String) -> NSError {
-        NSError(domain: "WalkthroughFixture", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
 
     private func surfaces(in workspace: String) throws -> [String] {
