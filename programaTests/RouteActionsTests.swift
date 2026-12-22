@@ -203,6 +203,22 @@ final class RouteActionsTests: XCTestCase {
         XCTAssertEqual(log.notifications.first?.claimKind, .needsInput)
     }
 
+    func testAnApprovalNotifyNamesNoPath() throws {
+        try install(#"{ "name": "n", "on": "agent/#", "notify": { "title": "{{kind}}", "body": "{{body}}" } }"#)
+        let surface = surfaceId.uuidString
+        engine.ingest(RouteEvent(
+            topic: "agent/\(surface)/needs_input/permission",
+            fields: [
+                "workspace_id": workspaceId.uuidString, "surface_id": surface, "kind": "permission",
+                "body": "Permission to run: cat Sources/App.swift",
+            ],
+            writer: agent
+        ))
+
+        XCTAssertEqual(log.notifications.map(\.title), ["permission"])
+        XCTAssertEqual(log.notifications.map(\.body), ["Permission to run: cat <path>"])
+    }
+
     // MARK: - review
 
     func testReviewOpensWithTheEventIds() throws {

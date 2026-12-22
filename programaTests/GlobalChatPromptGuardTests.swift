@@ -219,9 +219,9 @@ final class GlobalChatAnswerDraftTests: XCTestCase {
         )
     }
 
-    /// The hook hides the path, so the phone offers Allow (Enter) in the terminal instead of Allow.
+    /// The hook hides the key, so the phone offers Allow (Enter) in the terminal instead of Allow.
     func testAllowInTheTerminalLeavesTheApprovalOpenWhileThePersonTypesAtIt() async throws {
-        try await withApproval("Permission to run: cat <path> …") { promptID, surface in
+        try await withApproval("Permission to run: TOKEN=<token> make …") { promptID, surface in
             let now = ProcessInfo.processInfo.systemUptime
             surface.noteDraftEvent(.typed(at: now))
             surface.noteDraftEvent(.typed(at: now))
