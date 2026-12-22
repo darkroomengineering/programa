@@ -187,6 +187,29 @@ final class MissionGroupTests: XCTestCase {
         XCTAssertEqual(first.sidebarParentWorkspaceId, lead.id, "Folder actions leave the group alone")
     }
 
+    func testGroupingUnderACollapsedFolderKeepsTheSelectedRowVisible() {
+        manager.enableWorktreeFolder(lead, repoRoot: "/tmp/project")
+        manager.setWorktreeFolderCollapsed(lead, collapsed: true)
+        XCTAssertNil(errorCode(setParent(first, lead)))
+        XCTAssertFalse(lead.worktreeRole.isCollapsedFolder, "a folder with no rows opens for its first one")
+
+        manager.selectWorkspace(second)
+        manager.setWorktreeFolderCollapsed(lead, collapsed: true)
+        XCTAssertTrue(lead.worktreeRole.isCollapsedFolder)
+        XCTAssertNil(errorCode(setParent(second, lead)))
+        XCTAssertFalse(lead.worktreeRole.isCollapsedFolder)
+        XCTAssertEqual(manager.selectedTabId, second.id)
+    }
+
+    func testGroupingAnotherWorkspaceLeavesACollapsedFolderCollapsed() {
+        manager.enableWorktreeFolder(lead, repoRoot: "/tmp/project")
+        XCTAssertNil(errorCode(setParent(first, lead)))
+        manager.selectWorkspace(lead)
+        manager.setWorktreeFolderCollapsed(lead, collapsed: true)
+        XCTAssertNil(errorCode(setParent(second, lead)))
+        XCTAssertTrue(lead.worktreeRole.isCollapsedFolder)
+    }
+
     func testCollapsedFolderNeverHidesTheSelectedGroupMember() {
         manager.enableWorktreeFolder(lead, repoRoot: "/tmp/project")
         XCTAssertNil(errorCode(setParent(first, lead)))
