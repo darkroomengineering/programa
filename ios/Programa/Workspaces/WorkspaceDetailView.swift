@@ -962,8 +962,15 @@ struct WorkspaceDetailView: View {
             .autocorrectionDisabled()
             .submitLabel(.send)
             .disabled(!canInteract)
-            .onSubmit {
-                submitComposer(enter: true, surface: surface)
+            .onChange(of: draft) { before, after in
+                switch SendKeyEdit(before: before, after: after) {
+                case .text: break
+                case let .ignored(text): draft = text
+                case let .send(text):
+                    draft = text
+                    // The same refusals as the button beside the field.
+                    if canInteract, !sending { submitComposer(enter: true, surface: surface) }
+                }
             }
 
             Button {
@@ -982,6 +989,7 @@ struct WorkspaceDetailView: View {
             }
             .buttonStyle(.plain)
             .disabled(!canInteract || sending)
+            .accessibilityIdentifier("WorkspaceReplySend")
             .accessibilityLabel(
                 draft.isEmpty && !controlArmed
                     ? String(localized: "live.key.enter", defaultValue: "Enter")

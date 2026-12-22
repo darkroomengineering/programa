@@ -48,6 +48,8 @@ nonisolated struct GlobalChatDiff: Codable, Sendable, Equatable {
     var note: Note?
     /// The pending review comments. Nil from older Macs.
     var comments: [Comment]? = nil
+    /// Names the worktree the diff was read from, without its path. Nil outside one and from older Macs.
+    var worktree: String? = nil
 }
 
 extension GlobalChatDiff.Hunk {
@@ -76,12 +78,14 @@ struct GlobalChatDiffView: View {
         let id = UUID()
         let path: String
         let line: Int
+        let worktree: String?
     }
 
     private struct RevertAsk: Identifiable {
         let id = UUID()
         let path: String
         let revision: String
+        let worktree: String?
     }
 
     let isVisible: Bool
@@ -95,6 +99,12 @@ struct GlobalChatDiffView: View {
     @State private var revertAsk: RevertAsk?
     @State private var notice: String?
     @State private var working = false
+
+    /// The worktree of the diff on screen, which every action on it carries.
+    private var worktree: String? {
+        guard case let .diff(diff) = response else { return nil }
+        return diff.worktree
+    }
 
     var body: some View {
         Group {
@@ -120,7 +130,9 @@ struct GlobalChatDiffView: View {
             titleVisibility: .visible, presenting: revertAsk
         ) { ask in
             Button(String(localized: "global.diff.revert.confirm", defaultValue: "Revert"), role: .destructive) {
-                run(.revertFile(workspaceID: workspaceID, surfaceID: surfaceID, filePath: ask.path, revision: ask.revision))
+                run(.revertFile(
+                    workspaceID: workspaceID, surfaceID: surfaceID, filePath: ask.path, revision: ask.revision, worktree: ask.worktree
+                ))
             }
         } message: { ask in
             Text(String(
@@ -183,7 +195,7 @@ struct GlobalChatDiffView: View {
                         // The text stays in the field until the Mac accepts it, so a failure loses nothing.
                         run(.reviewComment(
                             workspaceID: workspaceID, surfaceID: surfaceID, filePath: anchor.path,
-                            startLine: anchor.line, endLine: anchor.line, text: text
+                            startLine: anchor.line, endLine: anchor.line, text: text, worktree: anchor.worktree
                         )) { commentText = "" }
                     }
                     .disabled(commentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -234,7 +246,7 @@ struct GlobalChatDiffView: View {
                 if actions, let comments = diff.comments, !comments.isEmpty {
                     Button {
                         run(
-                            .reviewSend(workspaceID: workspaceID, surfaceID: surfaceID),
+                            .reviewSend(workspaceID: workspaceID, surfaceID: surfaceID, worktree: worktree),
                             sent: String(localized: "global.diff.sent", defaultValue: "Sent to the agent.")
                         )
                     } label: {
@@ -275,13 +287,13 @@ struct GlobalChatDiffView: View {
                 Menu {
                     Button(String(localized: "global.diff.askFix", defaultValue: "Ask the Agent to Fix")) {
                         run(
-                            .askToFix(workspaceID: workspaceID, surfaceID: surfaceID, filePath: file.path),
+                            .askToFix(workspaceID: workspaceID, surfaceID: surfaceID, filePath: file.path, worktree: worktree),
                             sent: String(localized: "global.diff.sent", defaultValue: "Sent to the agent.")
                         )
                     }
                     if let revision = file.revision, file.status == .modified || file.status == .deleted {
                         Button(String(localized: "global.diff.revert", defaultValue: "Revert This File"), role: .destructive) {
-                            revertAsk = RevertAsk(path: file.path, revision: revision)
+                            revertAsk = RevertAsk(path: file.path, revision: revision, worktree: worktree)
                         }
                     }
                 } label: {
@@ -305,7 +317,7 @@ struct GlobalChatDiffView: View {
                         if actions, index < numbers.count {
                             row(line)
                                 .contentShape(Rectangle())
-                                .onTapGesture { anchor = CommentAnchor(path: file.path, line: numbers[index]) }
+                                .onTapGesture { anchor = CommentAnchor(path: file.path, line: numbers[index], worktree: worktree) }
                                 .accessibilityAddTraits(.isButton)
                                 .accessibilityHint(String(localized: "global.diff.comment.hint", defaultValue: "Adds a comment on this line"))
                         } else {
@@ -339,7 +351,7 @@ struct GlobalChatDiffView: View {
             }
             Spacer(minLength: 0)
             Button(role: .destructive) {
-                run(.reviewRemoveComment(workspaceID: workspaceID, surfaceID: surfaceID, commentID: comment.id))
+                run(.reviewRemoveComment(workspaceID: workspaceID, surfaceID: surfaceID, commentID: comment.id, worktree: worktree))
             } label: {
                 Image(systemName: "trash").frame(minWidth: 44, minHeight: 44)
             }

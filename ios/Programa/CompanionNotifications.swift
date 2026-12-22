@@ -65,6 +65,11 @@ struct NotificationRoute: Equatable, Identifiable, Sendable {
     func clearRoute() {
         route = nil
     }
+
+    /// Alerts already on the phone name the Mac's workspaces.
+    func clearDelivered() {
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+    }
 }
 
 @MainActor final class ProgramaAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
