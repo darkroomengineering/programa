@@ -82,7 +82,9 @@ internal static class ApprovalGateControl
 
         var resolvedBy = GlobalChatDecisionResolver.Terminal;
         if (Has(p, "resolved_by"))
-            resolvedBy = GlobalChatDecisionNames.ParseResolver(Trimmed(p, "resolved_by")?.ToLowerInvariant()) ?? throw Invalid("resolved_by must be one of: companion, terminal, autopilot, system");
+            // Only the app's own buttons record a decision as made on the desktop.
+            resolvedBy = GlobalChatDecisionNames.ParseResolver(Trimmed(p, "resolved_by")?.ToLowerInvariant()) is { } named and not GlobalChatDecisionResolver.Desktop ? named
+                : throw Invalid("resolved_by must be one of: companion, terminal, autopilot, system");
         var deliver = false;
         if (Has(p, "deliver")) deliver = Bool(p, "deliver") ?? throw Invalid("deliver must be a boolean");
         var note = OptionalText(p, "note", MaxNoteChars);

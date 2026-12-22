@@ -6,7 +6,8 @@ namespace Programa;
 
 internal enum GlobalChatDecisionKind { Prompt, Ask, FollowUp, Task, Ship, UsageLimit }
 
-internal enum GlobalChatDecisionResolver { Companion, Terminal, Autopilot, System }
+/// <summary>Who settled a decision. Desktop is the app's own buttons, which `gate.resolve` may not claim.</summary>
+internal enum GlobalChatDecisionResolver { Companion, Terminal, Autopilot, System, Desktop }
 
 /// <summary>Durable record of a resolved decision, as macOS's GlobalChatResolvedDecision (MobileChat/CompanionWire.swift).</summary>
 internal sealed record GlobalChatResolvedDecision(Guid Id, GlobalChatDecisionKind Kind, Guid? WorkspaceId, Guid? SurfaceId, string WorkspaceTitle,
@@ -19,6 +20,7 @@ internal static class GlobalChatDecisionNames
         GlobalChatDecisionResolver.Companion => "companion",
         GlobalChatDecisionResolver.Terminal => "terminal",
         GlobalChatDecisionResolver.Autopilot => "autopilot",
+        GlobalChatDecisionResolver.Desktop => "desktop",
         _ => "system",
     };
 
@@ -28,6 +30,7 @@ internal static class GlobalChatDecisionNames
         "terminal" => GlobalChatDecisionResolver.Terminal,
         "autopilot" => GlobalChatDecisionResolver.Autopilot,
         "system" => GlobalChatDecisionResolver.System,
+        "desktop" => GlobalChatDecisionResolver.Desktop,
         _ => null,
     };
 

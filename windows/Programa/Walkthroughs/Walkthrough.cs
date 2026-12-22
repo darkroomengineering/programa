@@ -23,7 +23,7 @@ namespace Programa;
 internal static class Walkthrough
 {
     internal const string LaunchArgument = "--walkthrough";
-    internal static readonly string[] Scenes = ["review-findings", "run-inspector", "first-run-approvals", "mission-progress"];
+    internal static readonly string[] Scenes = ["review-findings", "run-inspector", "first-run-approvals", "mission-progress", "waiting-for-you"];
 
     internal sealed record Request(string Scene, string OutDirectory, bool Enlarged)
     {

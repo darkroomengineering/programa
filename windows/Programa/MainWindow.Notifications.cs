@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 
 namespace Programa;
@@ -158,13 +159,26 @@ public sealed partial class MainWindow
         return ring;
     }
 
-    /// <summary>The panel, as on macOS: Mark All Read and Clear All, and per entry an unread dot, a
-    /// clear button and Mark as Read or Unread on right-click. It redraws while open.</summary>
+    /// <summary>The panel, as on macOS: the approval gates that wait for you, then Mark All Read and Clear
+    /// All, and per entry an unread dot, a clear button and Mark as Read or Unread on right-click. The
+    /// entries redraw while it is open; the gates change in place (<see cref="WaitingGatesView"/>).</summary>
     private void ShowNotificationsPanel()
     {
-        if (_bell is null) return;
+        if (_bell is not { } bell) return;
         var flyout = new Flyout();
-        var panel = new StackPanel { Width = 380, Spacing = 8 };
+        var panel = new StackPanel { Spacing = 8 };
+        // Closes the panel to go somewhere: the place it goes to takes the focus.
+        void Leave()
+        {
+            _footerFlyoutOpen = false;
+            flyout.Hide();
+        }
+        var waiting = new WaitingGatesView(Waiting.Value, gate => { Leave(); GoToGate(gate); }, () =>
+        {
+            // Nothing waits any more: on to the notifications, or out when there is nothing to act on.
+            if (FocusManager.FindFirstFocusableElement(panel) is Control first) first.Focus(FocusState.Programmatic);
+            else flyout.Hide();
+        });
         void Fill()
         {
             panel.Children.Clear();
@@ -179,7 +193,7 @@ public sealed partial class MainWindow
                 var markAll = new Button { Content = Localizer.Get("MarkAllRead"), IsEnabled = _notifications.HasUnread };
                 markAll.Click += (_, _) => _notifications.MarkAllRead();
                 var clear = new Button { Content = Localizer.Get("ClearAll") };
-                clear.Click += (_, _) => { _notifications.Clear(); flyout.Hide(); };
+                clear.Click += (_, _) => { _notifications.Clear(); if (waiting.Visibility == Visibility.Collapsed) flyout.Hide(); };
                 actions.Children.Add(markAll);
                 actions.Children.Add(clear);
                 header.Children.Add(actions);
@@ -201,7 +215,7 @@ public sealed partial class MainWindow
                     // The clicked item is the ListViewItem or its content; both carry the surface id.
                     if (args.ClickedItem is FrameworkElement { Tag: string surfaceId })
                     {
-                        flyout.Hide();
+                        Leave();
                         JumpToSurface(surfaceId);
                     }
                 };
@@ -209,7 +223,7 @@ public sealed partial class MainWindow
                 if (_notifications.HasUnread)
                 {
                     var jump = new Button { Content = $"{Localizer.Get("JumpToLatestUnread")} ({ShortcutSettings.Display(_shortcuts.Values["jump_to_unread"])})", HorizontalAlignment = HorizontalAlignment.Stretch };
-                    jump.Click += (_, _) => { flyout.Hide(); JumpToLatestUnread(); };
+                    jump.Click += (_, _) => { Leave(); JumpToLatestUnread(); };
                     panel.Children.Add(jump);
                 }
             }
@@ -218,15 +232,26 @@ public sealed partial class MainWindow
             {
                 var jump = new Button { Content = blocked, HorizontalAlignment = HorizontalAlignment.Stretch };
                 ToolTipService.SetToolTip(jump, Localizer.Get("BlockedAgentsTooltip"));
-                jump.Click += (_, _) => { flyout.Hide(); JumpToFirstBlockedAgent(); };
+                jump.Click += (_, _) => { Leave(); JumpToFirstBlockedAgent(); };
                 panel.Children.Add(jump);
             }
         }
         Fill();
         _notifications.Changed += Fill;
-        flyout.Closed += (_, _) => _notifications.Changed -= Fill;
-        flyout.Content = panel;
-        flyout.ShowAt(_bell);
+        flyout.Closed += (_, _) =>
+        {
+            _footerFlyoutOpen = false;
+            _notifications.Changed -= Fill;
+            waiting.Detach();
+            // A projection behind the panel left the focus to it, and the bell it would go back to is gone.
+            if (!_dialogOpen && !ReferenceEquals(bell, _bell)) ActiveTerminal()?.FocusTerminal();
+        };
+        flyout.Content = new StackPanel { Width = 380, Spacing = 16, Children = { waiting, panel } };
+        // On the window root at the bell's place, as the footer panels: a projection rebuilds the toolbar, and a flyout
+        // anchored on the bell would close under someone writing feedback, whose next keys then went to the terminal.
+        var below = bell.TransformToVisual(Root).TransformPoint(new Windows.Foundation.Point(0, bell.ActualHeight));
+        _footerFlyoutOpen = true;
+        flyout.ShowAt(Root, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = below, Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft });
     }
 
     private ListViewItem NotificationRow(AppNotification notification)

@@ -33,6 +33,7 @@ public sealed partial class MainWindow
                 "review-findings" => ReviewFindingsScene(run),
                 "run-inspector" => RunInspectorScene(run),
                 "first-run-approvals" => FirstRunApprovalsScene(run),
+                "waiting-for-you" => WaitingForYouScene(run),
                 _ => MissionProgressScene(run),
             });
         }

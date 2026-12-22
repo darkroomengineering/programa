@@ -166,6 +166,9 @@ internal sealed class ApprovalGateStore
     private readonly Func<Guid, Guid, string, ApprovalGateDelivery> _deliver;
     private List<ApprovalGate> _gates = [];
 
+    /// <summary>Raised on the UI thread after a gate opened or settled, whoever did it, once what it types has been typed.</summary>
+    internal event Action? Changed;
+
     /// <param name="isPrivate">Whether a workspace is hidden from Ultra (Sign In workspaces).</param>
     /// <param name="deliver">Types a message into a terminal (workspace, surface, text) if it may, and says what happened.</param>
     internal ApprovalGateStore(string path, GlobalChatDecisionHistoryStore history, Func<Guid, bool> isPrivate,
@@ -214,6 +217,7 @@ internal sealed class ApprovalGateStore
 
         foreach (var settled in superseded) Record(settled, GlobalChatDecisionResolver.System, created);
         Persist();
+        Changed?.Invoke();
         return gate;
     }
 
@@ -263,7 +267,12 @@ internal sealed class ApprovalGateStore
         }
 
         var settled = Transition(id, target, resolvedBy, now ?? DateTimeOffset.UtcNow);
-        if (!deliver) return new ApprovalGateResolution(settled, ApprovalGateDelivery.NotRequested, null);
+        try { return deliver ? Deliver(settled) : new ApprovalGateResolution(settled, ApprovalGateDelivery.NotRequested, null); }
+        finally { Changed?.Invoke(); }
+    }
+
+    private ApprovalGateResolution Deliver(ApprovalGate settled)
+    {
         if (settled.SurfaceId is not { } surface) return new ApprovalGateResolution(settled, ApprovalGateDelivery.SkippedNoSurface, null);
         if (_isPrivate(settled.WorkspaceId)) return new ApprovalGateResolution(settled, ApprovalGateDelivery.SkippedPrivateWorkspace, null);
         var message = settled.State switch
@@ -278,8 +287,12 @@ internal sealed class ApprovalGateStore
     }
 
     /// <summary>Marks a pending gate superseded, typing nothing.</summary>
-    internal ApprovalGate Supersede(Guid id, GlobalChatDecisionResolver resolvedBy = GlobalChatDecisionResolver.System, DateTimeOffset? now = null) =>
-        Transition(id, new ApprovalGateState.Superseded(), resolvedBy, now ?? DateTimeOffset.UtcNow);
+    internal ApprovalGate Supersede(Guid id, GlobalChatDecisionResolver resolvedBy = GlobalChatDecisionResolver.System, DateTimeOffset? now = null)
+    {
+        var settled = Transition(id, new ApprovalGateState.Superseded(), resolvedBy, now ?? DateTimeOffset.UtcNow);
+        Changed?.Invoke();
+        return settled;
+    }
 
     private ApprovalGate Transition(Guid id, ApprovalGateState next, GlobalChatDecisionResolver resolvedBy, DateTimeOffset now)
     {
