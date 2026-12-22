@@ -1,6 +1,7 @@
 package com.darkroom.programa.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -160,26 +162,35 @@ fun TerminalDock(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (prompt != null && prompt.kind == GlobalChatPrompt.Kind.PERMISSION) {
-            Text(
-                text = prompt.command ?: prompt.text,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 3
-            )
-            PromptActions(
-                prompt = prompt,
-                enabled = !runner.isBusy(prompt.id),
-                onAnswer = { allow ->
-                    if (allow && screenCutOff) {
-                        send(LiveTerminalInput.Key(LiveTerminalKey.ENTER), promptID = prompt.id)
-                    } else {
-                        runner.run(prompt.id) { store.answerPrompt(prompt.id, allow) }
-                    }
-                },
-                onPick = { number -> runner.run(prompt.id) { store.pickPrompt(prompt.id, number) } },
-                onAllowUnverified = { send(LiveTerminalInput.Key(LiveTerminalKey.ENTER), promptID = prompt.id) },
-                unverifiedAllowLabel = "Allow (Enter)"
-            )
+            // A long command scrolls with its buttons after it, so Allow follows all of it. The weight leaves
+            // room for the keys and the reply field.
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .heightIn(max = LocalConfiguration.current.screenHeightDp.dp / 2)
+                    .verticalScroll(remember(prompt.id) { ScrollState(0) }),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = prompt.command ?: prompt.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                PromptActions(
+                    prompt = prompt,
+                    enabled = !runner.isBusy(prompt.id),
+                    onAnswer = { allow ->
+                        if (allow && screenCutOff) {
+                            send(LiveTerminalInput.Key(LiveTerminalKey.ENTER), promptID = prompt.id)
+                        } else {
+                            runner.run(prompt.id) { store.answerPrompt(prompt.id, allow) }
+                        }
+                    },
+                    onPick = { number -> runner.run(prompt.id) { store.pickPrompt(prompt.id, number) } },
+                    onAllowUnverified = { send(LiveTerminalInput.Key(LiveTerminalKey.ENTER), promptID = prompt.id) },
+                    unverifiedAllowLabel = "Allow (Enter)"
+                )
+            }
         } else if (detectedChoice != null && showingChoices) {
             ChoicePickerCard(
                 prompt = detectedChoice,

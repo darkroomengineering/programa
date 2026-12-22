@@ -407,7 +407,8 @@ struct WorkspacesHomeView: View {
                         Text(verbatim: bodyText)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
-                            .lineLimit(3)
+                            // Allow never sits beside a cut-off command; the list scrolls to the buttons.
+                            .lineLimit(item.prompt?.reportsWholeCommand == true ? nil : 3)
                             .multilineTextAlignment(.leading)
                     }
                 }
