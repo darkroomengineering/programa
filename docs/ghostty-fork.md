@@ -13,7 +13,7 @@ When we change the fork, update this document and the parent submodule SHA.
 
 ## Current fork changes
 
-The pinned fork head is `e9f8e949f` on the fork branch `feat/pty-offsets-vt-snapshot`, one commit
+The pinned fork head is `854fc471b` on the fork branch `feat/pty-offsets-vt-snapshot`, three commits
 on top of `919ce4bdd` (branch `feat/sync-vt-1.1.0`), which merges
 upstream `ghostty-org/ghostty` tag `vt-1.1.0` (`58deb5fb9`) into the previous pin `7874946dd`
 (branch `franco/inc-2394-upstream-sync`), which merged upstream `c459db3f5` into `5ea82415c` (branch
@@ -280,7 +280,10 @@ tend to conflict together during rebases.
 
 ### 17) Output offsets and VT snapshot
 
-- Commit: `e9f8e949f` (feat(termio): report output offsets and export a VT snapshot)
+- Commits:
+  - `e9f8e949f` (feat(termio): report output offsets and export a VT snapshot)
+  - `9c0d29fbf` (test(termio): refuse a VT snapshot while an earlier chunk is not parsed)
+  - `854fc471b` (fix(termio): refuse a VT snapshot whose parsed output has a hole)
 - Files: `include/ghostty.h`, `src/apprt/embedded.zig`, `src/termio/Termio.zig`
 - Summary:
   - The PTY tee callback takes a fourth argument, the offset of the chunk's first byte in the
@@ -295,20 +298,23 @@ tend to conflict together during rebases.
   - Output can end inside an escape sequence or a UTF-8 codepoint. The stream keeps those bytes
     (upstream's continuation tracker, up to 64 KiB) and the snapshot ends with them.
   - The export returns an empty string when no offset describes the screen: while a chunk is
-    partly parsed (the parser releases the renderer mutex when a mailbox is full), or inside a
-    sequence longer than 64 KiB. It never waits for the parser, which can be waiting for the main
-    thread to drain the app mailbox.
+    partly parsed (the parser releases the renderer mutex when a mailbox is full), while a chunk
+    waits that a later one overtook (seeding a revived surface runs beside the read thread), or
+    inside a sequence longer than 64 KiB. It never waits for the parser, which can be waiting for
+    the main thread to drain the app mailbox.
   - `TerminalFormatter` does not carry these, so a snapshot loses them: the primary screen while
     the alternate one is active, the saved cursor (DECSC), the cursor shape and color, the title,
     images, all but the current Kitty keyboard flags, OSC 133 prompt marks, and character sets
-    other than ASCII, British and DEC special.
+    other than ASCII, British and DEC special. A consumer can take a new snapshot when a program
+    leaves the alternate screen, which brings the primary screen back.
   - Test: `zig build test -Dtest-filter="vt snapshot"`. The Build GhosttyKit workflow runs it
     before it packages the framework.
 - Conflict notes:
   - The callback signature is shared with `sessionWALPTYTeeCallback` in
     `Sources/SessionWALStore.swift`. Change both, and the pinned framework, together.
   - Keep the tee before the renderer mutex, and count parsed bytes under it. Any new caller of
-    `processOutputLocked` must keep `output_parsed` and `output_parsing` in step.
+    `processOutputLocked` must keep `output_parsed`, `output_parsed_end` and `output_parsing` in
+    step.
 
 ## Upstreamed fork changes
 
