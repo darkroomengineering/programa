@@ -277,13 +277,15 @@ class WalkthroughUITestCase: XCTestCase {
     // MARK: Evidence
 
     /// Keeps a screenshot of the main window (or `element`) in the result bundle.
-    func capture(_ name: String, _ element: XCUIElement? = nil) {
+    @discardableResult
+    func capture(_ name: String, _ element: XCUIElement? = nil) -> XCUIScreenshot {
         step += 1
         let shot = (element ?? app.windows.firstMatch).screenshot()
         let attachment = XCTAttachment(screenshot: shot)
         attachment.name = String(format: "%02d-%@", step, name)
         attachment.lifetime = .keepAlways
         add(attachment)
+        return shot
     }
 
     func attachHierarchy(_ name: String) {

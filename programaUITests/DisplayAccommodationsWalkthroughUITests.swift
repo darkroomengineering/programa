@@ -14,9 +14,29 @@ final class DisplayAccommodationsWalkthroughUITests: WalkthroughUITestCase {
         XCTAssertTrue(workspace.accessibilityDisplayShouldReduceMotion, "macOS did not take the Reduce Motion setting")
     }
 
-    func testTextStandsOutInLightAppearance() throws { try checkContrast(appearance: "light") }
+    func testLightTextStandsOutInGeneralAppearanceAndTerminal() throws {
+        try checkContrast(["general", "appearance", "terminal"], appearance: "light")
+    }
 
-    func testTextStandsOutInDarkAppearance() throws { try checkContrast(appearance: "dark") }
+    func testLightTextStandsOutInNotificationsAgentsAndIntegrations() throws {
+        try checkContrast(["notifications", "agents", "integrations"], appearance: "light")
+    }
+
+    func testLightTextStandsOutInStorageAutomationAndShortcuts() throws {
+        try checkContrast(["storage", "automation", "shortcuts"], appearance: "light")
+    }
+
+    func testDarkTextStandsOutInGeneralAppearanceAndTerminal() throws {
+        try checkContrast(["general", "appearance", "terminal"], appearance: "dark")
+    }
+
+    func testDarkTextStandsOutInNotificationsAgentsAndIntegrations() throws {
+        try checkContrast(["notifications", "agents", "integrations"], appearance: "dark")
+    }
+
+    func testDarkTextStandsOutInStorageAutomationAndShortcuts() throws {
+        try checkContrast(["storage", "automation", "shortcuts"], appearance: "dark")
+    }
 
     /// With motion reduced, everything that slides or unfolds still gets where it was going: a settings
     /// group opens and closes, each setup step replaces the last, and the sidebar hides and comes back.
@@ -60,44 +80,59 @@ final class DisplayAccommodationsWalkthroughUITests: WalkthroughUITestCase {
         XCTAssertTrue(waitUntil(5) { !element("programa.setupAssistant").exists }, "Done closes the assistant")
     }
 
-    /// Measures every line of text in the panes from a screenshot. Under 3:1 fails. Lines under 4.5:1,
-    /// the usual limit for body text, are listed for a person to judge: thin strokes on a 1x display
-    /// never reach their full colour, so they measure lower than they are.
-    private func checkContrast(appearance: String) throws {
+    /// Measures every line of text in the panes, from top to bottom and with every group open, from
+    /// screenshots. Text inside buttons and other controls is not measured. Under 3:1 fails. Lines under
+    /// 4.5:1, the usual limit for body text, are listed for a person to judge, because `contrast` errs
+    /// towards too low.
+    private func checkContrast(_ categories: [String], appearance: String) throws {
         try launchApp(arguments: ["-appearanceMode", appearance])
         capture("main-window-\(appearance)")
         let window = openSettings()
-        var measured = 0
+        var counts: [String] = []
         var low: [String] = []
         var unreadable: [String] = []
-        for category in ["general", "appearance", "terminal", "notifications", "agents", "storage", "automation", "integrations", "shortcuts"] {
-            try selectPane(category, in: window)
-            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
-            let pane = try readPane(window)
-            let origin = window.frame.origin
-            let screenshot = window.screenshot()
-            capture("\(category)-\(appearance)-contrast", window)
-            let image = try XCTUnwrap(NSBitmapImageRep(data: screenshot.pngRepresentation)?.cgImage)
-            let scale = CGFloat(image.width) / window.frame.width
-            let disabled = pane.controls.filter { !$0.isEnabled }
-            for line in pane.lines where pane.shows(line.frame) && !line.text.isEmpty {
-                // Text beside a disabled control is dimmed on purpose.
-                if disabled.contains(where: { $0.frame.minY < line.frame.maxY && line.frame.minY < $0.frame.maxY }) { continue }
-                let area = line.frame.offsetBy(dx: -origin.x, dy: -origin.y)
-                    .applying(CGAffineTransform(scaleX: scale, y: scale))
-                guard let ratio = Self.contrast(in: image, area) else { continue }
-                measured += 1
-                let entry = String(format: "%.1f  %@: %@", ratio, category, String(line.text.prefix(80)))
-                if ratio < 4.5 { low.append(entry) }
-                if ratio < 3 { unreadable.append(entry) }
+        for category in categories {
+            // Pages overlap; a line is known by its text and its place in the pane.
+            var seen = Set<String>()
+            var measured = 0
+            var dimmed = 0
+            _ = try scrollThrough(category, in: window) { pane, page in
+                let origin = window.frame.origin
+                let screenshot = capture("\(category)-\(appearance)-contrast-\(page)", window)
+                let image = try XCTUnwrap(NSBitmapImageRep(data: screenshot.pngRepresentation)?.cgImage)
+                let scale = CGFloat(image.width) / window.frame.width
+                let disabled = pane.controls.filter { !$0.isEnabled }
+                for line in pane.lines where pane.shows(line.frame) && !line.text.isEmpty {
+                    let place = "\(Int(line.frame.minX.rounded())) \(Int((line.frame.minY - pane.top).rounded())) \(line.text)"
+                    guard seen.insert(place).inserted else { continue }
+                    // Text beside a disabled control is dimmed on purpose.
+                    if disabled.contains(where: { $0.frame.minY < line.frame.maxY && line.frame.minY < $0.frame.maxY }) {
+                        dimmed += 1
+                        continue
+                    }
+                    let area = line.frame.offsetBy(dx: -origin.x, dy: -origin.y)
+                        .applying(CGAffineTransform(scaleX: scale, y: scale))
+                    let ratio = try XCTUnwrap(Self.contrast(in: image, area), "“\(line.text)” at \(line.frame) is not in the screenshot")
+                    measured += 1
+                    let entry = String(format: "%.1f  %@: %@", ratio, category, String(line.text.prefix(80)))
+                    if ratio < 4.5 { low.append(entry) }
+                    if ratio < 3 { unreadable.append(entry) }
+                }
             }
+            counts.append("\(category): \(measured) lines measured, \(dimmed) beside disabled controls left out")
+            XCTAssertGreaterThan(measured, 2, "\(category): too few lines were measured to say anything")
         }
-        attach("\(measured) lines measured, \(low.count) under 4.5:1\n" + low.joined(separator: "\n"), named: "contrast \(appearance)")
-        XCTAssertGreaterThan(measured, 50, "too few lines were measured to say anything")
+        attach((counts + ["\(low.count) under 4.5:1"] + low).joined(separator: "\n"), named: "contrast \(appearance)")
         XCTAssertTrue(unreadable.isEmpty, "text under 3:1 with Increase Contrast on:\n\(unreadable.joined(separator: "\n"))")
     }
 
-    /// WCAG contrast between the most common colour in `area`, its background, and the colour furthest from it.
+    /// WCAG contrast between a line's background and its text. The background is the most common luminance
+    /// in `area`. Text pixels are the ones that differ from it by more than 1.2:1. Most of those are the
+    /// blended edges of strokes, and the single most extreme one can be brighter or darker than the text
+    /// is. So the text's luminance is the median of the fifth of them that differs most, about 5-9% of
+    /// `area`. Counting from the text's own pixels keeps short text in a wide frame from being averaged
+    /// with its background. On a 1x screenshot of Settings, secondary text with a colour of 3.95:1
+    /// measures 3.5-3.6. With under 0.5% of `area` standing out there is no text to see, which is 1:1.
     private static func contrast(in image: CGImage, _ area: CGRect) -> Double? {
         guard let crop = image.cropping(to: area.integral), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         var bytes = [UInt8](repeating: 0, count: crop.width * crop.height * 4)
@@ -121,6 +156,8 @@ final class DisplayAccommodationsWalkthroughUITests: WalkthroughUITestCase {
         }
         guard let common = counts.max(by: { $0.value < $1.value })?.key else { return nil }
         let background = Double(common) / 500
-        return luminance.map { (max($0, background) + 0.05) / (min($0, background) + 0.05) }.max()
+        let text = luminance.map { (max($0, background) + 0.05) / (min($0, background) + 0.05) }.filter { $0 > 1.2 }.sorted(by: >)
+        guard text.count * 200 > luminance.count else { return 1 }
+        return text[text.count / 5 / 2]
     }
 }
