@@ -13,19 +13,21 @@ When we change the fork, update this document and the parent submodule SHA.
 
 ## Current fork changes
 
-The pinned fork head is `919ce4bdd` on the fork branch `feat/sync-vt-1.1.0`. It merges
+The pinned fork head is `854fc471b` on the fork branch `feat/pty-offsets-vt-snapshot`, three commits
+on top of `919ce4bdd` (branch `feat/sync-vt-1.1.0`), which merges
 upstream `ghostty-org/ghostty` tag `vt-1.1.0` (`58deb5fb9`) into the previous pin `7874946dd`
 (branch `franco/inc-2394-upstream-sync`), which merged upstream `c459db3f5` into `5ea82415c` (branch
 `inc-1731-merge-upstream`, the fork's `main`), which merged upstream `64a6fedfd` into `e5eb93b00`
 (branch `inc-1723-merge-upstream`), which merged upstream into `60f5a29b7` (branch
 `inc-1281-fork-patches`), which sits on `e4b6b6bc6` (branch `inc-1279-merge-upstream`). Never
 delete these branches: the pins and their xcframework releases point at them. It builds with Zig
-0.17.0 and carries sixteen patch groups: display-link restart, resize stale-frame mitigation, OSC 99
+0.17.0 and carries seventeen patch groups: display-link restart, resize stale-frame mitigation, OSC 99
 notification dispatch, color scheme mode 2031, keyboard copy mode selection API, layer-background
 flag, occluded-surface throttle, offscreen renderer realization, session introspection and revival
 APIs (which include the PTY tee), the OSC 7501 apprt action, the macOS responsibility disclaim,
 embedder subprocess spawn hook, NFD Hangul font resolution, vendored libxev with its
-write-backpressure patch, bounded app-mailbox drain, and contiguous bracketed paste writes.
+write-backpressure patch, bounded app-mailbox drain, contiguous bracketed paste writes, and output
+offsets with a VT snapshot.
 
 ### 1) macOS display link restart on display changes
 
@@ -275,6 +277,44 @@ tend to conflict together during rebases.
 - Conflict notes:
   - Keep the single-`writeReq` coalescing in `completeClipboardPaste` if upstream refactors paste
     encoding or `pasteEncode`.
+
+### 17) Output offsets and VT snapshot
+
+- Commits:
+  - `e9f8e949f` (feat(termio): report output offsets and export a VT snapshot)
+  - `9c0d29fbf` (test(termio): refuse a VT snapshot while an earlier chunk is not parsed)
+  - `854fc471b` (fix(termio): refuse a VT snapshot whose parsed output has a hole)
+- Files: `include/ghostty.h`, `src/apprt/embedded.zig`, `src/termio/Termio.zig`
+- Summary:
+  - The PTY tee callback takes a fourth argument, the offset of the chunk's first byte in the
+    surface's output. The count covers every byte given to `Termio.processOutput`: output from
+    before the tee was installed, and scrollback replayed with `ghostty_surface_process_output`.
+    It starts at 0 with each surface. A revived PTY gets a new surface, so it starts at 0 again;
+    Programa registers a new tap context then, which gives the journal a new epoch.
+  - `ghostty_surface_snapshot_vt` returns the active screen and a bounded number of history rows as
+    VT bytes, with the grid size and the count of bytes the terminal had parsed. A new terminal of
+    that size that parses the bytes, and then the output from that offset on, shows the same
+    screen. The caller frees the string with `ghostty_string_free`.
+  - Output can end inside an escape sequence or a UTF-8 codepoint. The stream keeps those bytes
+    (upstream's continuation tracker, up to 64 KiB) and the snapshot ends with them.
+  - The export returns an empty string when no offset describes the screen: while a chunk is
+    partly parsed (the parser releases the renderer mutex when a mailbox is full), while a chunk
+    waits that a later one overtook (seeding a revived surface runs beside the read thread), or
+    inside a sequence longer than 64 KiB. It never waits for the parser, which can be waiting for
+    the main thread to drain the app mailbox.
+  - `TerminalFormatter` does not carry these, so a snapshot loses them: the primary screen while
+    the alternate one is active, the saved cursor (DECSC), the cursor shape and color, the title,
+    images, all but the current Kitty keyboard flags, OSC 133 prompt marks, and character sets
+    other than ASCII, British and DEC special. A consumer can take a new snapshot when a program
+    leaves the alternate screen, which brings the primary screen back.
+  - Test: `zig build test -Dtest-filter="vt snapshot"`. The Build GhosttyKit workflow runs it
+    before it packages the framework.
+- Conflict notes:
+  - The callback signature is shared with `sessionWALPTYTeeCallback` in
+    `Sources/SessionWALStore.swift`. Change both, and the pinned framework, together.
+  - Keep the tee before the renderer mutex, and count parsed bytes under it. Any new caller of
+    `processOutputLocked` must keep `output_parsed`, `output_parsed_end` and `output_parsing` in
+    step.
 
 ## Upstreamed fork changes
 
