@@ -7968,6 +7968,23 @@
         }
       }
     },
+    "debug.menu.streamTerminals": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stream Raw Terminal Output to Phone"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルの生出力をスマートフォンに送信"
+          }
+        }
+      }
+    },
     "debug.menu.tabBarGlass": {
       "extractionState": "manual",
       "localizations": {

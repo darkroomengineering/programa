@@ -231,13 +231,20 @@ final class GlobalWorkspaceAccess {
         return (workspace, panel)
     }
 
+    /// The terminal a raw stream reads. Nil for a gone or private one.
+    func streamPanel(workspaceID: UUID, surfaceID: UUID) -> TerminalPanel? {
+        resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID))?.1
+    }
+
     /// Types `input` into a terminal the way `surface.send_text`, `send_key` and `send_paste` do: no app activation and
-    /// no focus change. Refused for a gone or private terminal and while a sign-in is up. Input that answers
+    /// no focus change. Refused for a gone or private terminal, while a sign-in is up, and at a password prompt in a
+    /// terminal whose raw output is being streamed. Input that answers
     /// `promptID` is refused once that prompt is gone and while the person types at it (`GlobalChatAnswerGate`).
     func deliver(_ input: LiveTerminalInput, id: UUID, workspaceID: UUID, surfaceID: UUID, promptID: UUID? = nil) -> Bool {
         if deliveredInputs.contains(id) { return true }
         guard input.isAcceptable, let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)),
               panel.surface.activePromptHold()?.kind != .auth, panel.programStatus.root?.kind != .auth else { return false }
+        if TerminalStreamHub.shared.journal(for: surfaceID) != nil, TerminalStreamGate.evaluate(panel) != .open { return false }
         if let promptID {
             guard isShowing(promptID: promptID, workspaceID: workspaceID, surfaceID: surfaceID),
                   !GlobalChatAnswerGate.refuses(panel.surface.draftGate) else { return false }

@@ -31,6 +31,8 @@ protocol MobileChatHosting: Sendable {
     func newInvitation(macName: String) async throws -> MobileChatPairingCode
     func cancelInvitation() async
     func revoke() async throws
+    /// Cuts off a running raw terminal stream. The phone stays paired.
+    func endTerminalStream() async
     func close() async
 }
 
@@ -47,6 +49,9 @@ actor MobileChatHost: MobileChatHosting {
     private let workspaceRequest: @MainActor @Sendable (String, WorkspaceRequest, @escaping GlobalChatAuthorization) async -> WorkspaceResponse
     private let liveScreen: @MainActor @Sendable (String, UUID, UUID?) -> LiveTerminalFrame
     private let globalRequest: @MainActor @Sendable (String, GlobalChatRequest, @escaping GlobalChatAuthorization) async -> GlobalChatResponse
+    private let offersTerminalStream: @MainActor @Sendable (String) -> Bool
+    /// Nil when the phone may not see raw terminal output.
+    let terminalSource: @MainActor @Sendable (String, UUID, UUID) -> (any TerminalStreamSource)?
     private var identity: MobileChatIdentity
     private var invitation: Invitation?
     private var accepts: Task<Void, Never>?
@@ -56,12 +61,15 @@ actor MobileChatHost: MobileChatHosting {
     var connections: [UUID: Connection] = [:]
     var subscriber: UUID?
     var liveTerminal: UUID?
+    var terminalStream: UUID?
 
     static func start(
         openWorkspaces: @escaping @MainActor @Sendable (String) -> MobileChatOpenWorkspaces?,
         workspaceRequest: @escaping @MainActor @Sendable (String, WorkspaceRequest, @escaping GlobalChatAuthorization) async -> WorkspaceResponse,
         liveScreen: @escaping @MainActor @Sendable (String, UUID, UUID?) -> LiveTerminalFrame,
         globalRequest: @escaping @MainActor @Sendable (String, GlobalChatRequest, @escaping GlobalChatAuthorization) async -> GlobalChatResponse,
+        offersTerminalStream: @escaping @MainActor @Sendable (String) -> Bool,
+        terminalSource: @escaping @MainActor @Sendable (String, UUID, UUID) -> (any TerminalStreamSource)?,
         onDeviceChange: @escaping @MainActor @Sendable (MobileChatPairing) -> Void
     ) async throws -> MobileChatHost {
         let storage = MobileChatIdentityStore()
@@ -80,7 +88,8 @@ actor MobileChatHost: MobileChatHosting {
         let host = MobileChatHost(
             endpoint: endpoint, storage: storage,
             identity: identity, openWorkspaces: openWorkspaces, workspaceRequest: workspaceRequest,
-            liveScreen: liveScreen, globalRequest: globalRequest, onDeviceChange: onDeviceChange
+            liveScreen: liveScreen, globalRequest: globalRequest, offersTerminalStream: offersTerminalStream,
+            terminalSource: terminalSource, onDeviceChange: onDeviceChange
         )
         await host.startAccepting()
         await PhonePushNotifier.shared.attach(host)
@@ -95,6 +104,8 @@ actor MobileChatHost: MobileChatHosting {
         workspaceRequest: @escaping @MainActor @Sendable (String, WorkspaceRequest, @escaping GlobalChatAuthorization) async -> WorkspaceResponse,
         liveScreen: @escaping @MainActor @Sendable (String, UUID, UUID?) -> LiveTerminalFrame,
         globalRequest: @escaping @MainActor @Sendable (String, GlobalChatRequest, @escaping GlobalChatAuthorization) async -> GlobalChatResponse,
+        offersTerminalStream: @escaping @MainActor @Sendable (String) -> Bool = { _ in false },
+        terminalSource: @escaping @MainActor @Sendable (String, UUID, UUID) -> (any TerminalStreamSource)? = { _, _, _ in nil },
         onDeviceChange: @escaping @MainActor @Sendable (MobileChatPairing) -> Void
     ) {
         self.endpoint = endpoint
@@ -104,6 +115,8 @@ actor MobileChatHost: MobileChatHosting {
         self.workspaceRequest = workspaceRequest
         self.liveScreen = liveScreen
         self.globalRequest = globalRequest
+        self.offersTerminalStream = offersTerminalStream
+        self.terminalSource = terminalSource
         self.onDeviceChange = onDeviceChange
     }
 
@@ -192,6 +205,7 @@ actor MobileChatHost: MobileChatHosting {
         admissions.removeAll()
         subscriber = nil
         liveTerminal = nil
+        terminalStream = nil
         connections.values.forEach(end)
     }
 
@@ -300,6 +314,13 @@ actor MobileChatHost: MobileChatHosting {
                     )
                     return
                 }
+                if case let .terminalStream(workspaceID, surfaceID, resume) = request {
+                    await serveTerminalStream(
+                        stream: stream, connection: connection, id: id, peerID: peerID,
+                        workspaceID: workspaceID, surfaceID: surfaceID, resume: resume
+                    )
+                    return
+                }
                 let response = await response(for: request, peerID: peerID)
                 guard accepting, admissions.contains(id) else { return }
                 if isAuthorized(peerID) { deadline.cancel() }
@@ -355,8 +376,8 @@ actor MobileChatHost: MobileChatHosting {
             return .global(result)
         }
         if case .list = request {
-            let (workspaces, awakeStatus) = await MainActor.run { [openWorkspaces] in
-                (openWorkspaces(pairing.id), MacAwakeKeeper.shared.status)
+            let (workspaces, awakeStatus, streams) = await MainActor.run { [openWorkspaces, offersTerminalStream] in
+                (openWorkspaces(pairing.id), MacAwakeKeeper.shared.status, offersTerminalStream(pairing.id))
             }
             guard isCurrent(pairing) else { return .failure(.unauthorized) }
             return .snapshot(MobileChatSnapshot(
@@ -366,6 +387,7 @@ actor MobileChatHost: MobileChatHosting {
                 supportsGlobalChat: true,
                 supportsPush: true,
                 supportsLiveTerminal: true,
+                supportsTerminalStream: streams ? true : nil,
                 supportsWorkspaces: true,
                 macAwakeStatus: awakeStatus
             ))

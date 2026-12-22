@@ -5,6 +5,7 @@ import Foundation
 extension TerminalController {
 #if DEBUG
     nonisolated private static let terminalStreamDebugDefaultReadBytes = 64 * 1024
+    nonisolated private static let terminalStreamDebugHolder = UUID()
 
     /// Runs on the main actor: resolving the surface reads `TabManager` and `Workspace` state, and
     /// `TerminalStreamHub` installs the ring on the main actor so only one thread ever installs.
@@ -15,7 +16,7 @@ extension TerminalController {
             case .failed(let error): return error
             case .resolved(let id): surfaceId = id
             }
-            guard let journal = TerminalStreamHub.shared.attach(surfaceID: surfaceId) else {
+            guard let journal = TerminalStreamHub.shared.attach(surfaceID: surfaceId, holder: Self.terminalStreamDebugHolder) else {
                 return .err(code: "unavailable", message: "Terminal output tap is not registered", data: ["surface_id": surfaceId.uuidString])
             }
             let window = journal.window()
@@ -78,7 +79,7 @@ extension TerminalController {
             case .resolved(let id): surfaceId = id
             }
             let journal = TerminalStreamHub.shared.journal(for: surfaceId)
-            TerminalStreamHub.shared.detach(surfaceID: surfaceId)
+            TerminalStreamHub.shared.detach(surfaceID: surfaceId, holder: Self.terminalStreamDebugHolder)
             let end = journal?.window().end
             return .ok(["surface_id": surfaceId.uuidString, "end": v2OrNull(end)])
         }

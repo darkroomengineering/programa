@@ -105,6 +105,57 @@ final class MobileChatPushTests: XCTestCase {
     }
 
     @MainActor
+    func testRawTerminalStreamIsOffUntilSwitchedOnForThisPhone() async throws {
+        let suiteName = "com.darkroom.programa.tests.stream.\(UUID())"
+        let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { suite.removePersistentDomain(forName: suiteName) }
+        let directory = accessDirectory()
+        let model = MobileChatCompanionModel(defaults: suite, domain: suiteName, sessionDirectory: directory)
+        let host = StubMobileChatHost()
+        func pair() {
+            model.attachRunningConnectionForTesting(
+                host: host, enrollment: .paired(MobileChatPairing(peerID: "peer", name: "Phone", enrollmentID: UUID()))
+            )
+        }
+        func waitForEnds(_ count: Int) async {
+            for _ in 0..<200 {
+                if await host.streamsEnded == count { return }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            XCTFail("the running stream was not cut off")
+        }
+
+        model.streamTerminals = true
+        XCTAssertFalse(model.streamTerminals, "no phone")
+        pair()
+        XCTAssertFalse(model.streamTerminals, "a new pairing starts with it off")
+        model.streamTerminals = true
+        XCTAssertFalse(model.streamTerminals, "needs View Workspaces")
+        model.viewWorkspaces = true
+        XCTAssertFalse(model.streamTerminals)
+        model.streamTerminals = true
+        XCTAssertTrue(model.streamTerminals)
+
+        model.shareGlobalChat = true
+        XCTAssertTrue(model.streamTerminals)
+        let untouched = await host.streamsEnded
+        XCTAssertEqual(untouched, 0)
+        model.streamTerminals = false
+        XCTAssertFalse(model.streamTerminals)
+        await waitForEnds(1)
+
+        model.streamTerminals = true
+        model.viewWorkspaces = false
+        await waitForEnds(2)
+        model.viewWorkspaces = true
+        XCTAssertFalse(model.streamTerminals, "View Workspaces does not bring it back")
+
+        model.streamTerminals = true
+        pair()
+        XCTAssertFalse(model.streamTerminals, "another pairing")
+    }
+
+    @MainActor
     func testPendingSaveAndFailedReviewDoNotApproveTheNextLaunch() throws {
         let suiteName = "com.darkroom.programa.tests.pending.\(UUID())"
         let suite = try XCTUnwrap(DroppingDefaults(suiteName: suiteName))
@@ -861,5 +912,7 @@ private actor StubMobileChatHost: MobileChatHosting {
     func revoke() throws {
         if failRevoke { throw CocoaError(.fileWriteNoPermission) }
     }
+    private(set) var streamsEnded = 0
+    func endTerminalStream() { streamsEnded += 1 }
     func close() {}
 }

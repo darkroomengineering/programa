@@ -51,6 +51,11 @@ final class TerminalStreamJournal: @unchecked Sendable {
         return TerminalStreamJournal(ring: ring, epoch: UUID(), startOffset: start, owner: owner)
     }
 
+    /// A new lifetime of the same ring, which stays enabled.
+    func renewed(from offset: UInt64) -> TerminalStreamJournal {
+        TerminalStreamJournal(ring: ring, epoch: UUID(), startOffset: offset, owner: owner)
+    }
+
     func uses(_ ring: OpaquePointer) -> Bool {
         self.ring == ring
     }
