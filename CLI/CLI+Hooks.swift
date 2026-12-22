@@ -1616,7 +1616,7 @@ extension ProgramaCLI {
             firstString(in: nested, keys: ["message", "body", "text", "prompt", "error", "description"])
         ]
         let message = messageCandidates.compactMap { $0 }.first
-            ?? describePermissionRequest(object, redacting: agentName == "Claude")
+            ?? describePermissionRequest(object)
             ?? "\(agentName) needs your input"
         let normalizedMessage = normalizedSingleLine(message)
         let signal = signalParts.compactMap { $0 }.joined(separator: " ")

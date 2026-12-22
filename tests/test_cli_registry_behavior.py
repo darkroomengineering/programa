@@ -1622,16 +1622,22 @@ def main() -> int:
             keyed = approval("Edit", {"file_path": "/tmp/proj/ghp_" + "abcdefghijkl"})
             check("abcdefghijkl" not in json.dumps(keyed), f"a Claude file approval showed a key: {keyed!r}")
 
-            # Codex's approvals are sent as Codex reports them. No session id, so its store is not written.
-            before = len(recorder.frames)
-            codex = run_cli(recorder.path, ["codex-hook", "notification"], env_overrides=saved_env,
-                            input_text=json.dumps({
-                                "cwd": "/tmp/proj", "hook_event_name": "PermissionRequest",
-                                "tool_name": "Bash", "tool_input": {"command": "TOKEN=hunter2 cat /etc/hosts"}}))
-            check(codex.returncode == 0, f"codex-hook notification failed: {merged_output(codex)!r}")
-            codex_sent = needs_input(recorder.frames[before:])
-            check(len(codex_sent) == 1 and codex_sent[0].get("body") == "Permission to run: TOKEN=hunter2 cat /etc/hosts",
-                  f"a Codex approval changed: {codex_sent!r}")
+            # Codex's approvals follow the same rule. No session id, so its store is not written.
+            for command, shown in [
+                ("cat /etc/hosts", "cat /etc/hosts"),
+                ("TOKEN=hunter2 cat /etc/hosts", "TOKEN=<token> cat /etc/hosts …"),
+                ("git log --author me@example.com", "git log --author <email> …"),
+            ]:
+                before = len(recorder.frames)
+                codex = run_cli(recorder.path, ["codex-hook", "notification"], env_overrides=saved_env,
+                                input_text=json.dumps({
+                                    "cwd": "/tmp/proj", "hook_event_name": "PermissionRequest",
+                                    "tool_name": "Bash", "tool_input": {"command": command}}))
+                check(codex.returncode == 0, f"codex-hook notification failed: {merged_output(codex)!r}")
+                sent = needs_input(recorder.frames[before:])
+                check(len(sent) == 1 and sent[0].get("body") == f"Permission to run: {shown}"
+                      and sent[0].get("request", {}).get("command") == shown,
+                      f"a Codex approval did not follow the card's rule: {command!r} became {sent!r}")
 
             # Saved approval text whose Notification never came is dropped once the agent moves on: its
             # next tool starting or the turn ending. A late PreToolUse for the same call keeps it.
