@@ -1,4 +1,5 @@
 import AppKit
+import Bonsplit
 import XCTest
 
 #if canImport(Programa_DEV)
@@ -321,6 +322,41 @@ final class PhoneReviewCommentTests: XCTestCase {
             fixture.manager.tabs.append(restored)
             let shown = await fixture.shown(in: restored, surfaceID: try XCTUnwrap(restored.focusedPanelId))
             XCTAssertEqual(shown, [])
+        }
+    }
+
+    /// Refuses every split, after `newReviewSplit` has already taken the review out for its pane.
+    private final class NoSplits: BonsplitDelegate {
+        func splitTabBar(_ controller: BonsplitController, shouldSplitPane pane: PaneID, orientation: SplitOrientation) -> Bool {
+            false
+        }
+    }
+
+    func testASplitThatFailsLeavesTheKeptReviewAsItWas() async throws {
+        try await withFixture { fixture in
+            _ = await fixture.comment("a.txt", "from the phone")
+            let terminal = try XCTUnwrap(fixture.workspace.terminalPanel(for: fixture.surfaceID))
+            let kept = try XCTUnwrap(terminal.unopenedReviews.values.first)
+            let folder = fixture.repository.appendingPathComponent("nested", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            fixture.move(to: folder)
+
+            let controller = fixture.workspace.bonsplitController
+            let delegate = controller.delegate
+            let refusing = NoSplits()
+            controller.delegate = refusing
+            let failed = fixture.workspace.newReviewSplit(from: fixture.surfaceID, orientation: .horizontal)
+            controller.delegate = delegate
+            withExtendedLifetime(refusing) {}
+            XCTAssertNil(failed)
+            XCTAssertEqual(kept.directory, fixture.repository.path, "it was prepared for a pane that never came")
+            XCTAssertNil(fixture.workspace.panels[kept.id])
+
+            let shown = await fixture.shown()
+            XCTAssertEqual(shown.map(\.text), ["from the phone"])
+            let opened = try XCTUnwrap(fixture.workspace.newReviewSplit(from: fixture.surfaceID, orientation: .horizontal))
+            XCTAssertTrue(opened === kept)
+            XCTAssertEqual(opened.directory, folder.path)
         }
     }
 
