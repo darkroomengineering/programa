@@ -33,6 +33,15 @@ enum GlobalChatDiffActions {
         guard let directory = workspaces.diffDirectory(workspaceID: workspaceID, surfaceID: surfaceID) else {
             return .failure(.unavailable)
         }
+        let root = ReviewDiffProber.worktreeRoot(containing: directory)
+        // An open panel follows the agent's turns; the phone is the only one looking at a review no pane shows.
+        let unopened = mode == .uncommitted
+            ? root.flatMap {
+                workspaces.reviewWorkspace(workspaceID: workspaceID, surfaceID: surfaceID)?
+                    .terminalPanel(for: surfaceID)?.unopenedReviews[$0]
+            }
+            : nil
+        let request = unopened?.beginDiffRequest()
         // Git runs off the main actor; a slow repository must not freeze the app.
         let (snapshot, built) = await Task.detached(priority: .userInitiated) {
             let snapshot = ReviewDiffProber.diffSnapshot(
@@ -42,14 +51,16 @@ enum GlobalChatDiffActions {
         }.value
         var diff = built
         // Sharing or the terminal's privacy may have changed while git ran.
-        guard await isAuthorized(), workspaces.diffDirectory(workspaceID: workspaceID, surfaceID: surfaceID) != nil else {
+        guard await isAuthorized(),
+              let currentDirectory = workspaces.diffDirectory(workspaceID: workspaceID, surfaceID: surfaceID) else {
             return .failure(.unavailable)
         }
+        // So may the terminal's folder, and a later request may have been answered first.
+        if let unopened, let request, currentDirectory == directory {
+            unopened.apply(snapshot: snapshot, generation: request)
+        }
         if let workspace = workspaces.reviewWorkspace(workspaceID: workspaceID, surfaceID: surfaceID),
-           let root = ReviewDiffProber.worktreeRoot(containing: directory),
-           let panel = reviewPanel(in: workspace, surfaceID: surfaceID, root: root, mode: mode) {
-            // An open panel follows the agent's turns; the phone is the only one looking at this one.
-            if panel === workspace.terminalPanel(for: surfaceID)?.unopenedReviews[root] { panel.apply(snapshot: snapshot) }
+           let root, let panel = reviewPanel(in: workspace, surfaceID: surfaceID, root: root, mode: mode) {
             diff.comments = panel.comments.filter { $0.filePath.utf8.count <= maximumCommentPathBytes }
                 .prefix(maximumComments).map {
                     .init(
