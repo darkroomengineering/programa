@@ -1387,6 +1387,31 @@ final class SidebarQuotaPresentationTests: XCTestCase {
         XCTAssertLessThanOrEqual(oversizedHeight, 480)
     }
 
+    func testPopoverShowsAListTallerThanTheOldLimitInFull() async throws {
+        let list = try await listLayout(
+            results: [
+                .available(snapshot(provider: .claude)),
+                .available(snapshot(provider: .codex)),
+                .available(snapshot(provider: .antigravity, windowCount: 6)),
+            ]
+        )
+
+        XCTAssertGreaterThan(list.popoverHeight, 480)
+        XCTAssertEqual(list.visibleHeight, list.contentHeight, accuracy: 1)
+        XCTAssertEqual(list.popoverHeight, list.contentHeight, accuracy: 1)
+    }
+
+    func testListTallerThanTheScreenStaysOnScreenAndScrolls() async throws {
+        let list = try await listLayout(
+            results: [.available(snapshot(provider: .codex, windowCount: 80))]
+        )
+        let screenHeight = try XCTUnwrap(NSScreen.main?.visibleFrame.height)
+
+        XCTAssertLessThan(list.popoverHeight, screenHeight)
+        XCTAssertEqual(list.visibleHeight, list.popoverHeight, accuracy: 1)
+        XCTAssertGreaterThan(list.contentHeight, list.visibleHeight)
+    }
+
     func testOpenPopoverResizesWhenLoadingBecomesProviderResults() async throws {
         let fetcher = ControllableProviderUsageFetcher(provider: .claude)
         let store = ProviderUsageStore(fetchers: [fetcher])
@@ -1458,13 +1483,57 @@ final class SidebarQuotaPresentationTests: XCTestCase {
     }
 
     private func fittingHeight(results: [ProviderUsageResult]) async -> CGFloat {
+        let controller = NSHostingController(rootView: SidebarQuotaFooter(store: await store(results: results)))
+        controller.view.layoutSubtreeIfNeeded()
+        return ceil(controller.view.fittingSize.height)
+    }
+
+    private func store(results: [ProviderUsageResult]) async -> ProviderUsageStore {
         let fetchers: [any ProviderUsageFetching] = results.map { result in
             CountingProviderUsageFetcher(provider: result.provider, result: result)
         }
         let store = ProviderUsageStore(fetchers: fetchers)
         await store.refresh()
-        let controller = NSHostingController(rootView: SidebarQuotaFooter(store: store))
+        return store
+    }
+
+    private struct ListLayout {
+        let popoverHeight: CGFloat
+        let visibleHeight: CGFloat
+        let contentHeight: CGFloat
+    }
+
+    /// Lays the popover's content out at the size the popover would take and
+    /// reads how much of the list its scroll view shows.
+    private func listLayout(results: [ProviderUsageResult]) async throws -> ListLayout {
+        let footer = SidebarQuotaFooter(store: await store(results: results))
+        let controller = NSHostingController(rootView: footer.fixedSize())
+        let size = controller.view.fittingSize
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: .borderless,
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentViewController = controller
+        window.setContentSize(size)
         controller.view.layoutSubtreeIfNeeded()
-        return ceil(controller.view.fittingSize.height)
+
+        let scrollView = try XCTUnwrap(firstScrollView(in: controller.view))
+        let documentView = try XCTUnwrap(scrollView.documentView)
+        return ListLayout(
+            popoverHeight: size.height,
+            visibleHeight: scrollView.contentView.bounds.height,
+            contentHeight: documentView.frame.height
+        )
+    }
+
+    private func firstScrollView(in view: NSView) -> NSScrollView? {
+        if let scrollView = view as? NSScrollView { return scrollView }
+        for subview in view.subviews {
+            if let scrollView = firstScrollView(in: subview) { return scrollView }
+        }
+        return nil
     }
 }
