@@ -87,10 +87,36 @@ final class WaitingGateWalkthroughUITests: XCTestCase {
         capture("feedback-not-delivered")
         press("Dismiss", toChange)
         XCTAssertTrue(waitUntil { !control("Open", toChange).exists }, "the dismissed gate stayed")
+        XCTAssertTrue(waitUntil { hasFocus(control("Open", toHold)) }, "focus did not move to the next gate; \(whereFocusIs())")
+        capture("after-dismiss")
 
+        focus("Hold", toHold)
+        capture("hold-focused")
         press("Hold", toHold)
         try expect(toHold, state: "held")
         XCTAssertTrue(waitUntil { !control("Open", toHold).exists }, "the held gate stayed")
+        capture("after-hold")
+        XCTAssertEqual(try terminalText(place), before, "a key press reached the terminal behind the popover")
+    }
+
+    /// A gate decided on the phone or in a terminal while its button has focus hands the keyboard to
+    /// the next gate's row, and the key pressed next decides nothing.
+    func testGateSettledElsewhereHandsTheKeyboardToTheNextGate() throws {
+        let place = try openWorkspace("Mission lead")
+        let settled = try openGate("Merge the branch", in: place)
+        let next = try openGate("Review the plan", in: place)
+        let before = try terminalText(place)
+
+        app.typeKey("i", modifierFlags: .command)
+        focus("Approve", settled)
+        _ = try socket.call("gate.resolve", ["gate_id": settled, "outcome": "hold", "resolved_by": "companion"])
+        XCTAssertTrue(waitUntil { !control("Open", settled).exists }, "the settled gate stayed")
+        XCTAssertTrue(waitUntil { hasFocus(control("Open", next)) }, "focus did not move to the next gate; \(whereFocusIs())")
+        capture("settled-elsewhere")
+        try expect(next, state: "pending", resolvedBy: nil)
+
+        press("Hold", next)
+        try expect(next, state: "held")
         XCTAssertEqual(try terminalText(place), before, "a key press reached the terminal behind the popover")
     }
 
