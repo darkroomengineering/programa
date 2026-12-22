@@ -718,8 +718,8 @@ extension Workspace {
         workingDirectory: String?
     ) -> UUID? {
         // A shell revived on an earlier relaunch still reports with the ids it was spawned with.
-        let shellIds = snapshot.reattachedShellIds
-            ?? RestoredSessionIdAliases.ShellIds(surfaceId: snapshot.id, workspaceId: restoringSnapshotWorkspaceId)
+        let sessionIds = RestoredSessionIdAliases.ShellIds(surfaceId: snapshot.id, workspaceId: restoringSnapshotWorkspaceId)
+        let shellIds = snapshot.reattachedShellIds ?? sessionIds
         guard let panelId = revivePanel(
             sessionId: snapshot.id.uuidString,
             inPane: paneId,
@@ -729,6 +729,7 @@ extension Workspace {
         ) else {
             return nil
         }
+        aliasRetiredIds(sessionIds, to: panelId, with: RestoredSessionIdAliases.shared.registerPreviousSession)
         applySessionPanelMetadata(snapshot, toPanelId: panelId)
         restoreRunningAgentPresence(snapshot, toPanelId: panelId)
         // A revived shell reported its tty to the previous app instance and never
@@ -822,17 +823,23 @@ extension Workspace {
         // stale despite a fresh-looking heartbeat, and the preservation
         // check must not keep this directory alive.
         SessionWALStore.shared.discardOrphanedSession(sessionId: oldSessionId, force: true)
-        // A manual snapshot restore can run while the original panel is still open; its live id
-        // must keep reaching it, so only a surface that no longer exists gets an alias.
-        if let shellIds = shellIds ?? UUID(uuidString: oldSessionId).map({ .init(surfaceId: $0, workspaceId: nil) }),
-           AppDelegate.shared?.locateSurface(surfaceId: shellIds.surfaceId) == nil {
-            let workspaceIsGone = shellIds.workspaceId.map { AppDelegate.shared?.tabManagerFor(tabId: $0) == nil } ?? false
-            RestoredSessionIdAliases.shared.registerReattach(
-                shellIds, panelId: terminalPanel.id, workspaceId: workspaceIsGone ? id : nil
-            )
+        if let shellIds = shellIds ?? UUID(uuidString: oldSessionId).map({ .init(surfaceId: $0, workspaceId: nil) }) {
+            aliasRetiredIds(shellIds, to: terminalPanel.id, with: RestoredSessionIdAliases.shared.registerReattach)
         }
         dilog("escrow.reattach", "session=\(oldSessionId.prefix(8)) outcome=revived newPanel=\(terminalPanel.id.uuidString.prefix(8))")
         return terminalPanel.id
+    }
+
+    /// A manual snapshot restore can run while the original panel is still open; its live id must
+    /// keep reaching it, so only a surface that no longer exists gets an alias.
+    private func aliasRetiredIds(
+        _ ids: RestoredSessionIdAliases.ShellIds,
+        to panelId: UUID,
+        with register: (RestoredSessionIdAliases.ShellIds, UUID, UUID?) -> Void
+    ) {
+        guard AppDelegate.shared?.locateSurface(surfaceId: ids.surfaceId) == nil else { return }
+        let workspaceIsGone = ids.workspaceId.map { AppDelegate.shared?.tabManagerFor(tabId: $0) == nil } ?? false
+        register(ids, panelId, workspaceIsGone ? id : nil)
     }
 
     /// Only for a pane whose agent is alive (reattached) or is being resumed by typed input: the

@@ -347,10 +347,16 @@ final class RestoredSessionIdAliases: @unchecked Sendable {
 
     /// `workspaceId` nil leaves the shell's workspace id unaliased (it still names a live workspace).
     func registerReattach(_ shellIds: ShellIds, panelId: UUID, workspaceId: UUID?) {
+        registerPreviousSession(shellIds, panelId: panelId, workspaceId: workspaceId)
+        lock.withLock { shellIdsByPanelId[panelId] = shellIds }
+    }
+
+    /// Aliases the ids a panel had in the session being restored. A shell that outlived more than one
+    /// relaunch still reports with older ones, while an approval gate opened since names these.
+    func registerPreviousSession(_ ids: ShellIds, panelId: UUID, workspaceId: UUID?) {
         lock.withLock {
-            if shellIds.surfaceId != panelId { liveIdByOldId[shellIds.surfaceId] = panelId }
-            if let old = shellIds.workspaceId, let workspaceId, old != workspaceId { liveIdByOldId[old] = workspaceId }
-            shellIdsByPanelId[panelId] = shellIds
+            if ids.surfaceId != panelId { liveIdByOldId[ids.surfaceId] = panelId }
+            if let old = ids.workspaceId, let workspaceId, old != workspaceId { liveIdByOldId[old] = workspaceId }
         }
     }
 
