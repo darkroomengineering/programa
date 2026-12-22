@@ -111,8 +111,9 @@ pair() {
   local derived_data="${PROGRAMA_DERIVED_DATA_DIR:?set PROGRAMA_DERIVED_DATA_DIR to the built Mac app}"
   local phone_finished mac_pid phone_status=0 allow_status=0 mac_status=0
   local agent="$HARNESS_DIR/agent/claude" answer_file="$HARNESS_DIR/agent-answer"
-  # Only shown, never run: the stand-in agent asks for it and reports which key came back.
-  local command="echo phone-harness-$RANDOM$RANDOM" answer=""
+  # Only shown, never run: the stand-in agent asks for it and reports which key came back. Short words,
+  # because the hook hides a run of 24 or more letters, digits and dashes as a possible secret.
+  local command="echo phone harness $RANDOM" answer=""
   mkdir -p "$(dirname "$agent")"
   clang -Wall -Wextra -o "$agent" scripts/phone-harness-agent.c
   # Global: the exit trap needs it.
