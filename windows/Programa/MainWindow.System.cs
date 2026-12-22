@@ -163,13 +163,14 @@ public sealed partial class MainWindow
                 }).ToList(),
             };
         }).ToList();
+        var grouped = _missionGroups.IsGrouped(workspace);
         return new
         {
             id = workspace.Id, index, title = WorkspaceTitle(workspace), description = workspace.Description, selected = workspace.Id == _snapshot.SelectedWorkspaceId,
             pinned = workspace.Pinned, current_directory = WorkspaceDirectory(workspace),
             branch = focusedSurface is null ? null : _branches.GetValueOrDefault(focusedSurface),
-            pull_request = pullRequest, worktree_parent_workspace_id = workspace.ParentId, worktree_folder_id = (string?)null, worktree_folder_repo_root = (string?)null,
-            is_worktree_folder = _snapshot.Workspaces.Any(item => item.ParentId == workspace.Id), agent_parent_workspace_id = (string?)null,
+            pull_request = pullRequest, worktree_parent_workspace_id = grouped ? null : workspace.ParentId, mission_parent_workspace_id = grouped ? workspace.ParentId : null, worktree_folder_id = (string?)null, worktree_folder_repo_root = (string?)null,
+            is_worktree_folder = _snapshot.Workspaces.Any(item => item.ParentId == workspace.Id && !_missionGroups.IsGrouped(item)), agent_parent_workspace_id = (string?)null,
             agent_state = worst.State, agent_state_source = worst.Source,
             helper_outcomes = helpers.Where(helper => helper.Finished).GroupBy(helper => helper.State).ToDictionary(group => group.Key, group => group.Count()),
             helpers = helpers.Select(helper => helper.Json()).ToList(), helper_count = helpers.Count, panes,

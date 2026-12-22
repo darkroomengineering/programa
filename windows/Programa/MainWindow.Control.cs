@@ -13,7 +13,7 @@ public sealed partial class MainWindow
     private static readonly string[] ControlMethods =
     [
         "system.ping", "system.identify", "system.capabilities",
-        "workspace.list", "workspace.current", "workspace.create", "workspace.select", "workspace.close", "workspace.rename",
+        "workspace.list", "workspace.current", "workspace.create", "workspace.select", "workspace.close", "workspace.rename", MissionGroups.Method,
         "surface.list", "surface.current", "surface.create", "surface.split", "surface.focus", "surface.close",
         "surface.send_text", "surface.read_text", "surface.report_agent_state",
         "notification.create", "notification.list", "notification.clear",
@@ -69,6 +69,7 @@ public sealed partial class MainWindow
         "workspace.select" => Run(() => Apply(new { command = "select_workspace", workspace_id = Required(p, "workspace_id") })),
         "workspace.close" => Run(() => Apply(new { command = "close_workspace", workspace_id = WorkspaceTarget(p).Id })),
         "workspace.rename" => Run(() => Apply(new { command = "rename_workspace", workspace_id = WorkspaceTarget(p).Id, title = Required(p, "title") })),
+        MissionGroups.Method => SetParentFromControl(p),
         "surface.list" => SurfaceListFromControl(p),
         "surface.current" => SurfaceTarget(default) is var (workspace, pane, surface) ? new { surface_id = surface, pane_id = pane.Id, workspace_id = workspace.Id } : null,
         "surface.create" => CreateSurfaceFromControl(p),

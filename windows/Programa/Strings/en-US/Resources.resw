@@ -586,4 +586,6 @@
   <data name="AssetHeifError" xml:space="preserve"><value>Windows could not decode this image. Try installing HEIF Image Extensions from the Microsoft Store.</value></data>
   <data name="AssetAvifError" xml:space="preserve"><value>Windows could not decode this image. Try installing AV1 Video Extension from the Microsoft Store.</value></data>
   <data name="AssetJxlError" xml:space="preserve"><value>Windows could not decode this image. Try installing JPEG XL Image Extension from the Microsoft Store (Windows 11 24H2 or later).</value></data>
+  <data name="ExpandWorkspaceGroup" xml:space="preserve"><value>Expand Group</value></data>
+  <data name="CollapseWorkspaceGroup" xml:space="preserve"><value>Collapse Group</value></data>
 </root>
