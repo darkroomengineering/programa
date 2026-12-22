@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// One lifetime of a surface's raw output journal (`terminal_stream_ring.h`), as a reader sees it.
 ///
@@ -27,6 +28,7 @@ final class TerminalStreamJournal: @unchecked Sendable {
 
     let epoch: UUID
     let startOffset: UInt64
+    private let hasPrimary = OSAllocatedUnfairLock(initialState: true)
     private let ring: OpaquePointer
     private let owner: AnyObject
 
@@ -49,6 +51,13 @@ final class TerminalStreamJournal: @unchecked Sendable {
         programa_stream_ring_set_enabled(ring, true)
         let start = programa_stream_slot_end(slot)
         return TerminalStreamJournal(ring: ring, epoch: UUID(), startOffset: start, owner: owner)
+    }
+
+    /// Whether the snapshot this epoch started from has the primary screen's contents. Leaving the alternate screen
+    /// without them starts another epoch, so the answer holds for every offset a reader can resume from.
+    var hasPrimaryScreen: Bool {
+        get { hasPrimary.withLock { $0 } }
+        set { hasPrimary.withLock { $0 = newValue } }
     }
 
     /// A new lifetime of the same ring, which stays enabled.

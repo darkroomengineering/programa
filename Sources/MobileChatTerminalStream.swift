@@ -46,7 +46,7 @@ struct TerminalStreamLoop {
             start: .decide(
                 resume: resume.map { ($0.epoch, $0.offset) }, epoch: journal.epoch, oldest: window.oldest, end: window.end
             ),
-            epoch: journal.epoch, now: clock.now
+            epoch: journal.epoch, hasPrimaryScreen: journal.hasPrimaryScreen, now: clock.now
         )
         var lastCheck: ContinuousClock.Instant?
 
@@ -57,7 +57,10 @@ struct TerminalStreamLoop {
             if let rows = sender.snapshotRequest(now: clock.now) {
                 let (snapshot, renewed) = await source.snapshot(scrollbackRows: rows)
                 step = sender.apply(snapshot, now: clock.now)
-                if let renewed { journal = renewed }
+                if let renewed {
+                    journal = renewed
+                    renewed.hasPrimaryScreen = sender.hasPrimaryScreen
+                }
                 lastCheck = clock.now
             } else {
                 // The journal first and the main actor second: see `TerminalStreamSender`.

@@ -159,20 +159,23 @@ struct TerminalStreamSender {
         case resizing(columns: UInt16, rows: UInt16, since: Instant)
         /// A snapshot counts only when it reflects the output before `atLeast`.
         case snapshotting(next: Instant, giveUp: Instant, atLeast: UInt64)
-        case seeding(TerminalStreamSeed, sent: Int)
+        case seeding(TerminalStreamSeed, sent: Int, Screens)
         case live(Live, columns: UInt16, rows: UInt16)
         case ended
     }
 
     private var state: State
     private var lastSnapshot: Instant?
+    private let resumesWithPrimary: Bool
     private var lastFrame: Instant
     private var rowsIndex = 0
     /// Whether terminal bytes were handed to this connection, which may still queue them.
     private(set) var sentContent = false
 
-    init(start: TerminalStreamStart, epoch: UUID, now: Instant) {
+    /// `hasPrimaryScreen` says it of the epoch a phone resumes in.
+    init(start: TerminalStreamStart, epoch: UUID, hasPrimaryScreen: Bool, now: Instant) {
         state = .starting(start, epoch: epoch)
+        resumesWithPrimary = hasPrimaryScreen
         lastFrame = now
     }
 
@@ -180,6 +183,15 @@ struct TerminalStreamSender {
     var readOffset: UInt64? {
         if case let .live(live, _, _) = state { return live.cursor }
         return nil
+    }
+
+    /// Whether the last snapshot sent has the primary screen's contents.
+    var hasPrimaryScreen: Bool {
+        switch state {
+        case let .seeding(_, _, screens): screens.hasPrimary
+        case let .live(live, _, _): live.screens.hasPrimary
+        case .starting, .held, .resizing, .snapshotting, .ended: true
+        }
     }
 
     /// Whether the next step can send terminal bytes without waiting for the journal.
@@ -204,10 +216,10 @@ struct TerminalStreamSender {
         switch state {
         case let .starting(.resume(offset), epoch):
             state = .live(
-                // The phone may have started from a snapshot of the alternate screen, and nothing here says. Assume
-                // so: at worst, the next program that leaves its alternate screen costs one snapshot.
+                // An epoch without the primary screen is still on the alternate one.
                 Live(
-                    cursor: offset, screens: Screens(alternate: .init(isActive: true), hasPrimary: false),
+                    cursor: offset,
+                    screens: Screens(alternate: .init(isActive: !resumesWithPrimary), hasPrimary: resumesWithPrimary),
                     quiet: .settling(since: now)
                 ),
                 columns: screen.columns, rows: screen.rows
@@ -229,12 +241,13 @@ struct TerminalStreamSender {
         case .snapshotting:
             return idle(now: now)
 
-        case let .seeding(seed, sent):
+        case let .seeding(seed, sent, screens):
             guard seed.screen.columns == screen.columns, seed.screen.rows == screen.rows else {
                 return resize(to: screen, now: now)
             }
             let chunk = seed.bytes.dropFirst(sent).prefix(TerminalStreamWire.maximumContentBytes)
-            state = sent + chunk.count < seed.bytes.count ? .seeding(seed, sent: sent + chunk.count) : seeded(seed, now: now)
+            state = sent + chunk.count < seed.bytes.count
+                ? .seeding(seed, sent: sent + chunk.count, screens) : seeded(seed, screens, now: now)
             sentContent = true
             return emit([.seed(Data(chunk))], now: now)
 
@@ -259,7 +272,10 @@ struct TerminalStreamSender {
         case let .ready(seed) where seed.offset >= atLeast:
             guard seed.bytes.count <= TerminalStreamWire.maximumSeedBytes else { return end(.unavailable, now: now) }
             lastSnapshot = now
-            state = seed.bytes.isEmpty ? seeded(seed, now: now) : .seeding(seed, sent: 0)
+            var alternate = TerminalStreamAlternateScreen()
+            _ = alternate.read(seed.bytes)
+            let screens = Screens(alternate: alternate, hasPrimary: !alternate.isActive)
+            state = seed.bytes.isEmpty ? seeded(seed, screens, now: now) : .seeding(seed, sent: 0, screens)
             return emit([
                 .hello(version: TerminalStreamWire.version, epoch: seed.epoch),
                 .snapshot(
@@ -324,13 +340,10 @@ struct TerminalStreamSender {
         }
     }
 
-    private func seeded(_ seed: TerminalStreamSeed, now: Instant) -> State {
-        var alternate = TerminalStreamAlternateScreen()
-        _ = alternate.read(seed.bytes)
-        let hasPrimary = !alternate.isActive
-        return .live(
+    private func seeded(_ seed: TerminalStreamSeed, _ screens: Screens, now: Instant) -> State {
+        .live(
             Live(
-                cursor: seed.offset, screens: Screens(alternate: alternate, hasPrimary: hasPrimary),
+                cursor: seed.offset, screens: screens,
                 quiet: seed.screen.cursor.map(Quiet.settled) ?? .settling(since: now)
             ),
             columns: seed.screen.columns, rows: seed.screen.rows

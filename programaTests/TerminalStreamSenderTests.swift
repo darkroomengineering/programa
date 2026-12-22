@@ -30,7 +30,7 @@ final class TerminalStreamSenderTests: XCTestCase {
     }
 
     private func waiting() -> Sender {
-        var sender = Sender(start: .snapshot, epoch: epoch, now: start)
+        var sender = Sender(start: .snapshot, epoch: epoch, hasPrimaryScreen: true, now: start)
         XCTAssertEqual(sender.apply(.open(screen), read: nil, now: start), .init())
         XCTAssertEqual(sender.snapshotRequest(now: start), 1000)
         return sender
@@ -66,12 +66,28 @@ final class TerminalStreamSenderTests: XCTestCase {
     }
 
     func testAResumePointContinuesWithoutASnapshot() {
-        var sender = Sender(start: .resume(from: 40), epoch: epoch, now: start)
+        var sender = Sender(start: .resume(from: 40), epoch: epoch, hasPrimaryScreen: true, now: start)
         XCTAssertEqual(
             sender.apply(.open(screen), read: nil, now: start).frames, [.hello(version: 1, epoch: epoch), .resumed(offset: 40)]
         )
         XCTAssertEqual(sender.readOffset, 40)
         XCTAssertEqual(sender.apply(.open(screen), read: bytes("a", from: 40), now: at(33)).frames, [.data(offset: 40, Data("a".utf8))])
+    }
+
+    /// Programa's shell integration leaves the alternate screen at every prompt, whether or not a program was on it.
+    func testAPromptAfterAResumeCostsASnapshotOnlyWithoutThePrimaryScreen() {
+        for hasPrimary in [true, false] {
+            var sender = Sender(start: .resume(from: 40), epoch: epoch, hasPrimaryScreen: hasPrimary, now: start)
+            _ = sender.apply(.open(screen), read: nil, now: start)
+            let step = sender.apply(.open(screen), read: bytes("\u{1b}7\u{1b}[?1049l$ ", from: 40), now: at(33))
+            XCTAssertEqual(step.frames.count, hasPrimary ? 1 : 0)
+            XCTAssertEqual(sender.snapshotRequest(now: at(33)), hasPrimary ? nil : 1000)
+        }
+    }
+
+    func testASnapshotKnowsWhetherItHasThePrimaryScreen() {
+        XCTAssertTrue(live().hasPrimaryScreen)
+        XCTAssertFalse(live(seed("\u{1b}[?1049hvim")).hasPrimaryScreen)
     }
 
     // MARK: Holds
@@ -96,7 +112,7 @@ final class TerminalStreamSenderTests: XCTestCase {
     func testAPhoneThatConnectsDuringAHoldHearsWhyAndGetsASnapshotAfterIt() {
         // The resume point is worth nothing after a hold.
         for start in [TerminalStreamStart.snapshot, .resume(from: 40)] {
-            var sender = Sender(start: start, epoch: epoch, now: self.start)
+            var sender = Sender(start: start, epoch: epoch, hasPrimaryScreen: true, now: self.start)
             XCTAssertEqual(
                 sender.apply(.held(.passwordPrompt), read: nil, now: self.start), .init(frames: [.hold(.passwordPrompt)])
             )
@@ -120,7 +136,7 @@ final class TerminalStreamSenderTests: XCTestCase {
     func testTurningThePermissionOffDropsWhatIsQueued() {
         var running = live()
         XCTAssertEqual(running.apply(.ended(.disabled), read: bytes("x"), now: at(33)), .init(frames: [], next: .disconnect))
-        var fresh = Sender(start: .snapshot, epoch: epoch, now: start)
+        var fresh = Sender(start: .snapshot, epoch: epoch, hasPrimaryScreen: true, now: start)
         XCTAssertEqual(
             fresh.apply(.ended(.disabled), read: nil, now: start), .init(frames: [.end(.disabled)], next: .finish)
         )
