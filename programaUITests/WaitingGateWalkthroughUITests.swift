@@ -246,7 +246,7 @@ final class WaitingGateWalkthroughUITests: XCTestCase {
             app.typeKey(.tab, modifierFlags: backwards ? .shift : [])
             RunLoop.current.run(until: Date().addingTimeInterval(0.15))
         }
-        XCTAssertTrue(hasFocus(target), "Tab never reached \(name)", line: line)
+        XCTAssertTrue(hasFocus(target), "Tab never reached \(name); \(whereFocusIs())", line: line)
     }
 
     private func waitUntil(_ condition: () throws -> Bool) rethrows -> Bool {
