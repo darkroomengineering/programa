@@ -314,6 +314,22 @@ final class BrowseeTrustTests: XCTestCase {
         XCTAssertEqual(issue["label"] as? String, "web · claude")
     }
 
+    /// A shell that survived a relaunch is in a pane with a new id. Browsee is told both, so a pane
+    /// revoked there stays revoked. A shell this launch started has one id, sent alone.
+    func testRequestNamesThePaneTheShellStartedInWhenItDiffers() throws {
+        let origin = UUID(uuidString: "7A1D2C3B-4E5F-4061-8273-94A5B6C7D8E9")!
+        for (started, expected) in [(origin, "programa-\(origin.uuidString)"), (surface, nil), (nil, nil)] as [(UUID?, String?)] {
+            let pane = BrowseeTrustGrant.Pane(surfaceID: surface, originSurfaceID: started, root: nil, label: "web")
+            let line = try XCTUnwrap(
+                BrowseeTrustKeyClient.request(paneID: pane.id, originPaneID: pane.originID, label: pane.label)
+            )
+            let request = try XCTUnwrap(JSONSerialization.jsonObject(with: line) as? [String: Any])
+            var fields = ["pane_id": "programa-\(surface.uuidString)", "label": "web"]
+            fields["origin_pane_id"] = expected
+            XCTAssertEqual(request["browsee_issue_trust_key"] as? [String: String], fields)
+        }
+    }
+
     func testIssueTellsAnImpostorNothing() throws {
         let impostor = try FakeBrowseeSocket(reply: #"{"ok":true,"key":"\#(key)","pane_id":"programa-p"}"# + "\n")
         let client = BrowseeTrustKeyClient(endpoint: { impostor.path }, peerIsBrowsee: { _ in false })
