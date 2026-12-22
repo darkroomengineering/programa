@@ -616,16 +616,25 @@ jobs:
           # One class checks Increase Contrast and Reduce Motion, which the app reads from macOS. Only
           # this step's bash may write that domain; the tests confirm that macOS took both.
           # Reading a missing key fails like any other failed read, and macOS versions word it
-          # differently. So the domain is read once, and a key that is not in it was not set.
+          # differently. So the domain is read once, and only a key that is not in it was not set.
           DISPLAY_PLIST="$RUNNER_TEMP/display-settings.plist"
-          if ! defaults export com.apple.universalaccess - > "$DISPLAY_PLIST" || ! grep -q '<plist' "$DISPLAY_PLIST"; then
+          if ! defaults export com.apple.universalaccess - > "$DISPLAY_PLIST" || ! plutil -convert xml1 "$DISPLAY_PLIST"; then
             echo "::error::Could not read the runner's display settings, so they could not be put back after the tests"
             exit 1
           fi
-          # Prints true, false, or nothing for a key that is not set.
+          # Prints true, false, or nothing for a key that is not set. Fails for a key that is there but
+          # cannot be read, because without its value it could not be put back.
           saved_display() {
             local value
-            value="$(plutil -extract "$1" raw -o - "$DISPLAY_PLIST" 2>/dev/null)" || return 0
+            case "$(grep -cxF "$(printf '\t')<key>$1</key>" "$DISPLAY_PLIST")" in
+              0) return 0 ;;
+              1) ;;
+              *) echo "::error::Could not look for $1 in the runner's display settings" >&2; return 1 ;;
+            esac
+            if ! value="$(plutil -extract "$1" raw -o - "$DISPLAY_PLIST")"; then
+              echo "::error::$1 is set in the runner's display settings but could not be read" >&2
+              return 1
+            fi
             case "$value" in
               true|1) echo true ;;
               false|0) echo false ;;
