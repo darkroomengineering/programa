@@ -31,12 +31,13 @@ class WalkthroughUITestCase: XCTestCase {
         super.tearDown()
     }
 
-    /// Launches the app with full keyboard access, English text and an open control socket.
+    /// Launches the app with full keyboard access, text in `language` and an open control socket.
     @discardableResult
-    func launchApp(environment: [String: String] = [:], arguments: [String] = []) throws -> XCUIApplication {
+    func launchApp(environment: [String: String] = [:], arguments: [String] = [],
+                   language: String = "en") throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += [
-            "-AppleLanguages", "(en)",
+            "-AppleLanguages", "(\(language))",
             "-AppleKeyboardUIMode", "2",
             "-socketControlMode", "allowAll",
             "-reviewPanel", "agentsToo",
