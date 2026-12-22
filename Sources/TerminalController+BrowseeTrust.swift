@@ -16,7 +16,7 @@ extension TerminalController {
             // Main: the terminal's process and titles live on the main actor. A read only; it
             // changes no focus or selection. Browsee is asked off main.
             pane: { v2MainSync { browseeTrustPane(surfaceID) } },
-            issue: { BrowseeTrustKeyClient.live.issue(paneID: $0.id, label: $0.label) }
+            issue: { BrowseeTrustKeyClient.live.issue(paneID: $0.id, originPaneID: $0.originID, label: $0.label) }
         )
     }
 
@@ -31,7 +31,10 @@ extension TerminalController {
         )
         let title = workspace.panelTitle(panelId: panel.id) ?? panel.title
         return BrowseeTrustGrant.Pane(
-            surfaceID: surfaceID, root: root, label: BrowseeTrustGrant.label(workspace: workspace.title, pane: title)
+            surfaceID: surfaceID,
+            originSurfaceID: RestoredSessionIdAliases.shared.shellIds(forPanelId: surfaceID)?.surfaceId,
+            root: root,
+            label: BrowseeTrustGrant.label(workspace: workspace.title, pane: title)
         )
     }
 }
@@ -40,13 +43,20 @@ extension TerminalController {
 nonisolated enum BrowseeTrustGrant {
     struct Pane: Equatable {
         let surfaceID: UUID
+        /// The id the terminal had when its shell started, for a shell that survived a relaunch.
+        /// Every launch gives the terminal a new `surfaceID`; this one stays.
+        var originSurfaceID: UUID?
         /// The process the terminal started, pinned then; nil when the terminal has no live one to
         /// vouch under. The caller must be it or descend from it.
         let root: TerminalController.PinnedProcess?
         let label: String
 
         /// Browsee's name for the pane, shown beside its label in Browsee's Settings.
-        var id: String { "programa-\(surfaceID.uuidString)" }
+        var id: String { Self.id(surfaceID) }
+        /// Browsee's name for the pane the shell started in, nil when that is this one.
+        var originID: String? { originSurfaceID.flatMap { $0 == surfaceID ? nil : Self.id($0) } }
+
+        private static func id(_ surfaceID: UUID) -> String { "programa-\(surfaceID.uuidString)" }
     }
 
     /// Only a socket set to Programa processes only vouches for panes: in the other modes any
