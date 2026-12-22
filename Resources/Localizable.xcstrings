@@ -4434,6 +4434,23 @@
         }
       }
     },
+    "command.dismissStoppedAgentNotice.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss Stopped Agent Notice"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止したエージェントの通知を閉じる"
+          }
+        }
+      }
+    },
     "command.editWorkspaceDescription.title": {
       "extractionState": "manual",
       "localizations": {

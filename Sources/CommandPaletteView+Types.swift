@@ -178,6 +178,7 @@ extension CommandPaletteView {
         static let panelName = "panel.name"
         static let panelIsTerminal = "panel.isTerminal"
         static let panelCanResumeAgent = "panel.canResumeAgent"
+        static let panelHasStoppedAgentNotice = "panel.hasStoppedAgentNotice"
         static let panelHasCustomName = "panel.hasCustomName"
         static let panelShouldPin = "panel.shouldPin"
         static let panelHasUnread = "panel.hasUnread"
