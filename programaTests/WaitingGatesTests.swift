@@ -247,6 +247,17 @@ final class WaitingGatesTests: XCTestCase {
         XCTAssertEqual(store.gate(id: first)?.state, .approved(note: nil))
         XCTAssertEqual(store.gate(id: second)?.state, .changesRequested(feedback: "hi"))
         XCTAssertEqual(store.gate(id: third)?.state, .pending, "a key reached another gate")
+
+        // The popover ignores plain keys once nothing in it has the keyboard.
+        try await wait("the third row takes the keyboard, not \(String(describing: window.firstResponder))") {
+            let responders = sequence(first: window.firstResponder, next: { $0?.nextResponder }).prefix { $0 != nil }
+            return responders.contains { $0 === window.contentView }
+        }
+        // Then Approve, Request Changes and Hold.
+        try await tab(window, times: 3)
+        try await type(" ", in: window)
+        try await wait("the third gate is held") { gates.rows.isEmpty }
+        XCTAssertEqual(store.gate(id: third)?.state, .held)
     }
 
     /// With the real wait and the list on screen throughout: the row below the opened field is
