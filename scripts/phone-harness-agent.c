@@ -1,76 +1,158 @@
 // Stands in for Claude Code in scripts/run-phone-harness.sh. It has to be a compiled program named
 // `claude`: Programa checks the name of the process in the foreground of the terminal.
 //
-//   claude <command> <answer-file>
+//   claude bash <record> <command>          asks to run a command
+//   claude edit <record> <file>             asks to edit a file
+//   claude ask <record> <question> <a> <b>  asks a question with two options
+//   claude menu <record>                    shows a menu that no hook reports, as /model does
+//   claude listen <record>                  waits for messages, as after a finished turn
+//   claude work <record>                    works on a turn
 //
-// It reports a permission request for <command> through the real `programa claude-hook`, in the order
-// Claude Code fires its hooks, waits for one key like Claude's menu does, and writes what it got to
-// <answer-file>: "allowed", "denied" or the key's code.
+// It reports each state through the real `programa claude-hook`, in the order Claude Code fires its
+// hooks. Every byte the terminal sends it goes to <record> as it arrives, and its process id to
+// <record>.pid once the state is reported. What ended it goes to <record>.result: "allowed", "denied",
+// "picked N", "escape" or "stopped" (SIGTERM). A key its menu has no use for is recorded and ignored.
 
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <termios.h>
 #include <unistd.h>
 
+static volatile sig_atomic_t stopped;
+
+static void stop(int signal) {
+    (void)signal;
+    stopped = 1;
+}
+
 static int hook(const char *event, const char *fields) {
     const char *cli = getenv("PROGRAMA_BUNDLED_CLI_PATH");
-    char command[4096];
-    if (!cli || snprintf(command, sizeof command, "'%s' claude-hook %s >/dev/null", cli, event) >= (int)sizeof command) {
+    char command[4096], cwd[1024];
+    if (!cli || !getcwd(cwd, sizeof cwd) ||
+        snprintf(command, sizeof command, "'%s' claude-hook %s >/dev/null", cli, event) >= (int)sizeof command) {
         return -1;
     }
     FILE *input = popen(command, "w");
     if (!input) return -1;
-    fprintf(input, "{\"session_id\":\"phone-harness-%d\"%s}", getpid(), fields);
+    fprintf(input, "{\"session_id\":\"phone-harness-%d\",\"cwd\":\"%s\"%s}", getpid(), cwd, fields);
     return pclose(input);
 }
 
+static int notify(const char *tool) {
+    char fields[256];
+    snprintf(fields, sizeof fields,
+        ",\"notification_type\":\"permission_prompt\",\"message\":\"Claude needs your permission to use %s\"", tool);
+    return hook("notification", fields);
+}
+
+static void write_file(const char *record, const char *suffix, const char *text) {
+    char path[1024];
+    snprintf(path, sizeof path, "%s%s", record, suffix);
+    FILE *file = fopen(path, "w");
+    if (!file) {
+        perror("claude: record");
+        return;
+    }
+    fprintf(file, "%s\n", text);
+    fclose(file);
+}
+
 int main(int argc, char **argv) {
-    // The command goes into JSON as it is.
-    if (argc != 3 || strpbrk(argv[1], "\"\\")) {
-        fprintf(stderr, "usage: claude <command without quotes or backslashes> <answer-file>\n");
+    const char *mode = argc > 1 ? argv[1] : "";
+    int arguments = !strcmp(mode, "ask") ? 3 : !strcmp(mode, "bash") || !strcmp(mode, "edit") ? 1 : 0;
+    int known = arguments || !strcmp(mode, "menu") || !strcmp(mode, "listen") || !strcmp(mode, "work");
+    // The arguments go into JSON as they are.
+    for (int i = 2; i < argc; i++) known = known && !strpbrk(argv[i], "\"\\");
+    if (!known || argc != 3 + arguments) {
+        fprintf(stderr, "usage: claude <mode> <record> [arguments without quotes or backslashes]\n");
         return 2;
     }
-    char pid[16], tool[2048];
+    const char *record = argv[2];
+    char pid[16], tool[2048] = "", result[32] = "";
     snprintf(pid, sizeof pid, "%d", getpid());
     setenv("PROGRAMA_CLAUDE_PID", pid, 1);
-    snprintf(tool, sizeof tool, ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"%s\"}", argv[1]);
 
     struct termios original, raw;
-    if (tcgetattr(STDIN_FILENO, &original) != 0) {
-        perror("claude: tcgetattr");
+    int keys = open(record, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0600);
+    if (keys < 0 || tcgetattr(STDIN_FILENO, &original) != 0) {
+        perror("claude");
         return 1;
     }
     raw = original;
     raw.c_lflag &= ~(tcflag_t)(ICANON | ECHO);
+    raw.c_iflag &= ~(tcflag_t)ICRNL;
     tcsetattr(STDIN_FILENO, TCSANOW, &raw);
+    // No SA_RESTART: SIGTERM has to end the read below.
+    struct sigaction action = {.sa_handler = stop};
+    sigaction(SIGTERM, &action, NULL);
+    // Bracketed paste, which Claude Code turns on too: a pasted message keeps its line breaks.
+    printf("\033[?2004h");
 
-    int failed = hook("session-start", ",\"source\":\"startup\"") | hook("permission-request", tool);
-    printf("Bash command\n\n  %s\n\nDo you want to proceed?\n> 1. Yes\n  2. No\n", argv[1]);
-    fflush(stdout);
-    failed |= hook("notification",
-        ",\"notification_type\":\"permission_prompt\",\"message\":\"Claude needs your permission to use Bash\"");
-
-    unsigned char key = 0;
-    ssize_t count = failed ? 0 : read(STDIN_FILENO, &key, 1);
-    tcsetattr(STDIN_FILENO, TCSANOW, &original);
-
-    char answer[32];
-    if (failed) snprintf(answer, sizeof answer, "hook failed");
-    else if (count != 1) snprintf(answer, sizeof answer, "no key");
-    else if (key == '1') snprintf(answer, sizeof answer, "allowed");
-    else if (key == 0x1b) snprintf(answer, sizeof answer, "denied");
-    else snprintf(answer, sizeof answer, "key %d", key);
-
-    printf("claude: %s\n", answer);
-    FILE *file = fopen(argv[2], "w");
-    if (!file) {
-        perror("claude: answer file");
-        return 1;
+    int failed = hook("session-start", ",\"source\":\"startup\"");
+    if (strcmp(mode, "listen")) failed |= hook("prompt-submit", ",\"prompt\":\"harness\"");
+    if (!strcmp(mode, "bash")) {
+        snprintf(tool, sizeof tool, ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"%s\"}", argv[3]);
+        failed |= hook("permission-request", tool);
+        printf("Bash command\n\n  %s\n\nDo you want to proceed?\n> 1. Yes\n  2. No\n", argv[3]);
+        fflush(stdout);
+        failed |= notify("Bash");
+    } else if (!strcmp(mode, "edit")) {
+        snprintf(tool, sizeof tool, ",\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"%s\"}", argv[3]);
+        failed |= hook("permission-request", tool);
+        printf("Edit file\n\n  %s\n\nDo you want to make this edit?\n> 1. Yes\n  2. No\n", argv[3]);
+        fflush(stdout);
+        failed |= notify("Edit");
+    } else if (!strcmp(mode, "ask")) {
+        snprintf(tool, sizeof tool,
+            ",\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[{\"question\":\"%s\","
+            "\"options\":[{\"label\":\"%s\"},{\"label\":\"%s\"}]}]}", argv[3], argv[4], argv[5]);
+        failed |= hook("pre-tool-use", tool);
+        printf("%s\n\n> 1. %s\n  2. %s\n", argv[3], argv[4], argv[5]);
+        fflush(stdout);
+        failed |= notify("AskUserQuestion");
+    } else if (!strcmp(mode, "menu")) {
+        printf("Select a model\n\n\u276f 1. Harness Large\n  2. Harness Small\n\nEsc to cancel\n");
+    } else if (!strcmp(mode, "listen")) {
+        failed |= hook("stop", "");
+        printf("Waiting for a message.\n");
+    } else {
+        printf("Working.\n");
     }
-    fprintf(file, "%s\n", answer);
-    fclose(file);
-    if (key == '1') hook("post-tool-use", tool);
+    fflush(stdout);
+    if (failed) snprintf(result, sizeof result, "hook failed");
+    else write_file(record, ".pid", pid);
+
+    while (!*result) {
+        unsigned char key;
+        ssize_t count = read(STDIN_FILENO, &key, 1);
+        if (stopped || (count < 0 && errno == EINTR)) {
+            snprintf(result, sizeof result, "stopped");
+            break;
+        }
+        if (count != 1) {
+            snprintf(result, sizeof result, "no terminal");
+            break;
+        }
+        if (write(keys, &key, 1) != 1) perror("claude: record");
+        int asks = !strcmp(mode, "bash") || !strcmp(mode, "edit");
+        // Return takes the highlighted first choice.
+        if (asks && (key == '1' || key == '\r')) snprintf(result, sizeof result, "allowed");
+        else if (asks && (key == '2' || key == 0x1b)) snprintf(result, sizeof result, "denied");
+        else if (!strcmp(mode, "ask") && (key == '1' || key == '2')) snprintf(result, sizeof result, "picked %c", key);
+        else if (!strcmp(mode, "menu") && key == 0x1b) snprintf(result, sizeof result, "escape");
+    }
+
+    printf("\033[?2004l\nclaude: %s\n", result);
+    fflush(stdout);
+    tcsetattr(STDIN_FILENO, TCSANOW, &original);
+    if (*tool) hook("post-tool-use", tool);
     hook("stop", "");
+    hook("session-end", ",\"reason\":\"other\"");
+    // Last, so the script goes on once the app has heard everything.
+    write_file(record, ".result", result);
     return 0;
 }

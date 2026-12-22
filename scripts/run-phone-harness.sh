@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Pairs the iPhone app, running in a simulator, with the Mac app over the normal relays, checks from both
-# sides that they are paired, then allows a command from the phone that an agent on the Mac asks for. Runs in .github/workflows/nightly-extended-tests.yml (phone-harness job)
+# Pairs the iPhone app, running in a simulator, with the Mac app over the normal relays, then uses the phone
+# against a stand-in agent, a scratch repository and the Mac's keep-awake hold. Each check runs on its own, so
+# one failure leaves the rest of the results. Runs in .github/workflows/nightly-extended-tests.yml (phone-harness job)
 # on a throwaway runner: it launches the Debug app, uses the general pasteboard and creates a simulator.
 #
 #   run-phone-harness.sh build   build the iPhone app and its UI tests for the simulator, boot it, launch the app
-#   run-phone-harness.sh pair    pair the two apps and answer an agent's approval from the phone
+#   run-phone-harness.sh pair    pair the two apps and run the checks
 #
 # Required environment:
 #   PROGRAMA_DERIVED_DATA_DIR   absolute DerivedData path holding the built Mac app and UI test bundle (pair)
@@ -62,15 +63,19 @@ for test in json.loads((exported / "manifest.json").read_text()):
 PY
 }
 
+# Runs one phone test, "Class/testMethod", with NAME=value settings for it. LOG_NAME tells two runs apart.
 run_phone_test() {
-  local test="$1" status=0
-  xcodebuild test-without-building \
+  local test="$1" name="${LOG_NAME:-${1#*/}}" status=0 setting
+  shift
+  local settings=()
+  for setting in "$@"; do settings+=("TEST_RUNNER_PROGRAMA_PHONE_HARNESS_$setting"); done
+  env ${settings[@]+"${settings[@]}"} xcodebuild test-without-building \
     -xctestrun "$(test_run_file "$PHONE_DERIVED_DATA")" \
     -destination "platform=iOS Simulator,id=$(cat "$PHONE_ID_FILE")" \
-    -only-testing:"ProgramaUITests/PairingUITests/$test" \
-    -resultBundlePath "$WORK_DIR/$test.xcresult" \
-    > "$WORK_DIR/$test.log" 2>&1 || status=$?
-  collect_screenshots "$WORK_DIR/$test.xcresult"
+    -only-testing:"ProgramaUITests/$test" \
+    -resultBundlePath "$WORK_DIR/$name.xcresult" \
+    > "$WORK_DIR/$name.log" 2>&1 || status=$?
+  collect_screenshots "$WORK_DIR/$name.xcresult"
   return "$status"
 }
 
@@ -98,7 +103,7 @@ build() {
 
   xcrun simctl bootstatus "$phone"
   # Also warms the test runner up, so the pairing test starts well within the code's lifetime.
-  if ! run_phone_test testLaunchesToThePairingScreen; then
+  if ! run_phone_test PairingUITests/testLaunchesToThePairingScreen; then
     cp "$WORK_DIR/testLaunchesToThePairingScreen.log" "$UPLOAD_DIR/phone-launch.log"
     tail -40 "$UPLOAD_DIR/phone-launch.log" >&2
     fail "the iPhone app built but did not reach its pairing screen"
@@ -106,101 +111,353 @@ build() {
   echo "The iPhone app launched to its pairing screen."
 }
 
+# --- At the Mac -------------------------------------------------------------------------------------
+
+STEP=0
+
+# Asks the running Mac test for one step and waits for its verdict.
+mac_step() {
+  local action="$1" argument="${2:-}" verdict file
+  STEP=$((STEP + 1))
+  printf '%s\n%s\n' "$action" "$argument" > "$STEPS_DIR/.next"
+  mv "$STEPS_DIR/.next" "$STEPS_DIR/$STEP"
+  for _ in {1..90}; do
+    # The test runner is sandboxed, so its verdict is in its own container.
+    for file in "$HOME"/Library/Containers/*/Data/tmp/"programa-phone-harness-step-$STEP" \
+      "${TMPDIR:-/tmp}/programa-phone-harness-step-$STEP"; do
+      [[ -f "$file" ]] || continue
+      verdict="$(cat "$file")"
+      [[ "$verdict" == "passed" ]] && return 0
+      echo "The Mac step $STEP ($action) failed." >&2
+      return 1
+    done
+    kill -0 "$MAC_PID" 2>/dev/null || break
+    sleep 1
+  done
+  echo "The Mac step $STEP ($action) got no answer." >&2
+  return 1
+}
+
+# Starts the stand-in agent in the Mac's terminal and waits until its hooks reported.
+start_agent() {
+  local mode="$1" argument line
+  shift
+  rm -f "$RECORD" "$RECORD.pid" "$RECORD.result"
+  line="'$AGENT' $mode '$RECORD'"
+  for argument in "$@"; do line+=" '$argument'"; done
+  mac_step run "$line" || return 1
+  for _ in {1..30}; do
+    [[ -s "$RECORD.pid" ]] && return 0
+    sleep 1
+  done
+  echo "The agent did not report ($(cat "$RECORD.result" 2>/dev/null || echo "no result"))." >&2
+  return 1
+}
+
+stop_agent() {
+  [[ -s "$RECORD.pid" ]] || return 0
+  if [[ ! -s "$RECORD.result" ]]; then kill -TERM "$(cat "$RECORD.pid")" 2>/dev/null || true; fi
+  agent_ended "" || true
+  rm -f "$RECORD.pid"
+}
+
+# Waits for the agent's result; with a value, it has to be that one.
+agent_ended() {
+  for _ in {1..20}; do
+    [[ -s "$RECORD.result" ]] && break
+    sleep 1
+  done
+  [[ -z "$1" || "$(cat "$RECORD.result" 2>/dev/null)" == "$1" ]] && return 0
+  echo "The agent ended with \"$(cat "$RECORD.result" 2>/dev/null)\", not \"$1\"." >&2
+  return 1
+}
+
+# Everything the terminal sent the agent, with control characters readable.
+received() { cat -v "$RECORD" 2>/dev/null; }
+
+agent_received() {
+  for _ in {1..20}; do
+    [[ "$(received)" == *"$1"* ]] && return 0
+    sleep 1
+  done
+  echo "The agent received \"$(received)\", without \"$1\"." >&2
+  return 1
+}
+
+keeps_awake() { [[ "$(pmset -g assertions)" == *"keeping this Mac awake"* ]]; }
+
+# --- Checks -----------------------------------------------------------------------------------------
+# Each runs inside `check`, where a failing command does not end the script, so every step returns.
+
+phone() {
+  local test="$1"
+  shift
+  rm -f "$READY_FILE" "$CHANGED_FILE"
+  run_phone_test "WorkspaceUITests/$test" "WORKSPACE=$(basename "$REPO")" \
+    "READY_FILE=$READY_FILE" "CHANGED_FILE=$CHANGED_FILE" "$@"
+}
+
+# Runs a phone test that stops halfway: once the phone shows its screen, `$1` changes the Mac.
+phone_while() {
+  local change="$1" test_pid changed=0
+  shift
+  rm -f "$READY_FILE" "$CHANGED_FILE"
+  phone "$@" &
+  test_pid=$!
+  while [[ ! -f "$READY_FILE" ]] && kill -0 "$test_pid" 2>/dev/null; do sleep 1; done
+  if [[ -f "$READY_FILE" ]]; then
+    "$change" || changed=1
+    touch "$CHANGED_FILE"
+  fi
+  wait "$test_pid" && [[ $changed -eq 0 ]]
+}
+
+allows_a_command() {
+  # Only shown, never run. Short words, because the hook hides a run of 24 or more letters, digits and dashes
+  # as a possible secret.
+  local command="echo phone harness $RANDOM"
+  start_agent bash "$command" || return 1
+  phone testAllowsTheExactCommandTheAgentAsksFor "COMMAND=$command" || return 1
+  agent_ended allowed && [[ "$(received)" == "1" ]]
+}
+
+answers_an_edit() {
+  start_agent edit "$REPO/notes.txt" || return 1
+  phone testAnswersAFileEditFromItsTerminal "FILE_NAME=notes.txt" || return 1
+  agent_ended allowed
+}
+
+picks_an_option() {
+  start_agent ask "Which color fits best?" Red Blue || return 1
+  phone testPicksAnOptionOfAQuestion "QUESTION=Which color fits best?" "FIRST_OPTION=Red" "SECOND_OPTION=Blue" || return 1
+  agent_ended "picked 2" && [[ "$(received)" == "2" ]]
+}
+
+replies_and_escapes() {
+  start_agent menu || return 1
+  phone testRepliesToAMenuAndClosesItWithEscape "REPLY=hello from the phone" || return 1
+  agent_ended escape && agent_received "hello from the phone"
+}
+
+type_at_the_mac() { mac_step type xyz && agent_received xyz; }
+
+refuses_while_typing() {
+  local command="echo typing check $RANDOM"
+  start_agent bash "$command" || return 1
+  phone_while type_at_the_mac testAllowIsRefusedWhileThePersonTypesAtTheMac "COMMAND=$command" || return 1
+  if [[ "$(received)" != "xyz" || -s "$RECORD.result" ]]; then
+    echo "The refused answer reached the agent: \"$(received)\"." >&2
+    return 1
+  fi
+}
+
+comments_on_a_line() {
+  mac_step open-review a.txt || return 1
+  phone testCommentsOnAChangedLine "LINE=phone change A" "OTHER_LINE=phone change B" "COMMENT=check this line" || return 1
+  mac_step expect-text "check this line"
+}
+
+sends_the_review() {
+  start_agent listen || return 1
+  mac_step comment "phone change B|from the mac" || return 1
+  phone testSendsBothCommentsToTheAgent "COMMENT=check this line" "MAC_COMMENT=from the mac" || return 1
+  agent_received "check this line" && agent_received "from the mac" || return 1
+  # One bracketed paste and one Return, so one message.
+  if [[ "$(received | grep -oF '^[[200~' | wc -l | tr -d ' ')" != 1 || "$(received)" != *'^[[201~^M' ]]; then
+    echo "The comments did not arrive as one message: \"$(received)\"." >&2
+    return 1
+  fi
+}
+
+asks_for_a_fix() {
+  start_agent listen || return 1
+  phone testAsksTheAgentToFixAFile "FILE_NAME=a.txt" || return 1
+  agent_received "a.txt" && agent_received '^[[201~^M'
+}
+
+change_b() { printf 'extra\n' >> "$REPO/b.txt"; }
+
+refuses_a_stale_revert() {
+  phone_while change_b testRefusesToRevertAFileThatChangedSinceItWasShown "FILE_NAME=b.txt" || return 1
+  [[ "$(cat "$REPO/b.txt")" == $'base b\nphone change B\nextra' ]] && return 0
+  echo "The refused revert changed b.txt." >&2
+  return 1
+}
+
+reverts_a_file() {
+  phone testRevertsAFileAfterNamingIt "FILE_NAME=a.txt" "LINE=phone change A" || return 1
+  [[ "$(cat "$REPO/a.txt")" == "base a" ]] && return 0
+  echo "a.txt was not restored." >&2
+  return 1
+}
+
+stays_awake() {
+  start_agent work || return 1
+  sleep 3
+  keeps_awake || { echo "No keep-awake hold while the agent works." >&2; return 1; }
+  phone testShowsTheMacIsKeptAwake
+}
+
+can_sleep_again() {
+  # The app lets go two minutes after the last agent stops.
+  sleep 130
+  if keeps_awake; then echo "The keep-awake hold outlived the agents." >&2; return 1; fi
+  phone testShowsTheMacCanSleep
+}
+
+follows_the_setting() {
+  local status=0
+  start_agent work || return 1
+  mac_step keep-awake off || return 1
+  if keeps_awake; then echo "The keep-awake hold ignores the setting." >&2; status=1; fi
+  phone testShowsKeepAwakeIsOff || status=1
+  mac_step keep-awake on || return 1
+  return "$status"
+}
+
+remove_access() { mac_step remove-access; }
+
+clears_when_removed() {
+  start_agent work || return 1
+  sleep 3
+  keeps_awake || { echo "No keep-awake hold before the phone is removed." >&2; return 1; }
+  phone_while remove_access testClearsTheWorkspacesWhenAccessIsRemoved || return 1
+  if [[ -s "$RECORD.result" ]]; then echo "The agent ended, so the hold proves nothing." >&2; return 1; fi
+  keeps_awake || return 0
+  echo "The keep-awake hold outlived the pairing." >&2
+  return 1
+}
+
+pairs_again_with_everything_off() {
+  phone testForgetsTheComputer || return 1
+  pbcopy < /dev/null
+  mac_step pair || return 1
+  read_code "$SECRET_DIR/code-2" || return 1
+  LOG_NAME=pairs-again run_phone_test PairingUITests/testPairsWithThePastedCode "CODE_FILE=$SECRET_DIR/code-2" || return 1
+  mac_step expect-all-off && mac_step turn-off-access
+}
+
+FAILED=0
+
+check() {
+  local name="$1" verdict=pass
+  shift
+  "$@" || { verdict=FAIL; FAILED=1; }
+  stop_agent
+  echo "$verdict: $name" | tee -a "$UPLOAD_DIR/result.txt"
+}
+
+# Waits until the pasteboard holds a pairing code and puts it in a file. Its size is all that is printed.
+read_code() {
+  while kill -0 "$MAC_PID" 2>/dev/null; do
+    pbpaste > "$1"
+    if grep -q '^programa-pair://' "$1"; then
+      echo "Got a pairing code ($(wc -c < "$1" | tr -d ' ') bytes)."
+      return 0
+    fi
+    sleep 1
+  done
+  echo "The Mac test ended before it copied a pairing code." >&2
+  return 1
+}
+
+forget_codes() {
+  pbcopy < /dev/null || true
+  rm -rf "$SECRET_DIR"
+}
+
 pair() {
   umask 077
   local derived_data="${PROGRAMA_DERIVED_DATA_DIR:?set PROGRAMA_DERIVED_DATA_DIR to the built Mac app}"
-  local phone_finished mac_pid phone_status=0 allow_status=0 mac_status=0
-  local agent="$HARNESS_DIR/agent/claude" answer_file="$HARNESS_DIR/agent-answer"
-  # Only shown, never run: the stand-in agent asks for it and reports which key came back. Short words,
-  # because the hook hides a run of 24 or more letters, digits and dashes as a possible secret.
-  local command="echo phone harness $RANDOM" answer=""
-  mkdir -p "$(dirname "$agent")"
-  clang -Wall -Wextra -o "$agent" scripts/phone-harness-agent.c
-  # Global: the exit trap needs it.
-  SECRET_DIR="$(mktemp -d "$HARNESS_DIR/secret.XXXXXX")"
-  phone_finished="$HARNESS_DIR/phone-finished"
-  rm -f "$phone_finished" "$answer_file"
+  local phone_finished="$HARNESS_DIR/phone-finished" mac_status=0 log
+  AGENT="$HARNESS_DIR/agent/claude"
+  RECORD="$HARNESS_DIR/agent-record"
+  REPO="$HARNESS_DIR/phone-check"
+  STEPS_DIR="$HARNESS_DIR/steps"
+  READY_FILE="$HARNESS_DIR/phone-ready"
+  CHANGED_FILE="$HARNESS_DIR/mac-changed"
+  rm -f "$phone_finished"
+  mkdir -p "$(dirname "$AGENT")" "$STEPS_DIR"
+  clang -Wall -Wextra -o "$AGENT" scripts/phone-harness-agent.c
 
-  forget_code() {
-    pbcopy < /dev/null || true
-    rm -rf "$SECRET_DIR"
-  }
-  trap forget_code EXIT
+  git init -q -b main "$REPO"
+  for log in a b; do printf 'base %s\n' "$log" > "$REPO/$log.txt"; done
+  git -C "$REPO" add -A
+  git -C "$REPO" -c user.name=Check -c user.email=check@example.com -c commit.gpgsign=false commit -q -m base
+  printf 'phone change A\n' >> "$REPO/a.txt"
+  printf 'phone change B\n' >> "$REPO/b.txt"
+
+  SECRET_DIR="$(mktemp -d "${RUNNER_TEMP:?}/programa-phone-harness.XXXXXX")"
+  trap forget_codes EXIT
+  pbcopy < /dev/null
 
   # xcodebuild strips TEST_RUNNER_ and passes the rest to the test runner.
   TEST_RUNNER_PROGRAMA_PHONE_HARNESS_FINISHED_FILE="$phone_finished" \
-    TEST_RUNNER_PROGRAMA_PHONE_HARNESS_AGENT_COMMAND="'$agent' '$command' '$answer_file'" \
+    TEST_RUNNER_PROGRAMA_PHONE_HARNESS_STEPS_DIR="$STEPS_DIR" \
     xcodebuild test-without-building \
     -xctestrun "$(test_run_file "$derived_data")" \
     -destination "platform=macOS" \
     -only-testing:programaUITests/MobileAccessPairingUITests \
     -resultBundlePath "$WORK_DIR/mac.xcresult" \
     > "$WORK_DIR/mac.log" 2>&1 &
-  mac_pid=$!
+  MAC_PID=$!
 
+  : > "$UPLOAD_DIR/result.txt"
   echo "Waiting for the Mac test to copy a pairing code."
-  pbcopy < /dev/null
-  while kill -0 "$mac_pid" 2>/dev/null; do
-    pbpaste > "$SECRET_DIR/code"
-    if grep -q '^programa-pair://' "$SECRET_DIR/code"; then break; fi
-    sleep 1
-  done
-
-  if grep -q '^programa-pair://' "$SECRET_DIR/code"; then
-    echo "Got a pairing code ($(wc -c < "$SECRET_DIR/code" | tr -d ' ') bytes). Handing it to the phone."
-    TEST_RUNNER_PROGRAMA_PHONE_HARNESS_CODE_FILE="$SECRET_DIR/code" \
-      run_phone_test testPairsWithThePastedCode || phone_status=$?
-    if [[ $phone_status -eq 0 ]]; then
-      TEST_RUNNER_PROGRAMA_PHONE_HARNESS_COMMAND="$command" \
-        run_phone_test testAllowsTheExactCommandTheAgentAsksFor || allow_status=$?
-    fi
+  if read_code "$SECRET_DIR/code" &&
+    run_phone_test PairingUITests/testPairsWithThePastedCode "CODE_FILE=$SECRET_DIR/code" &&
+    mac_step run "cd '$REPO'"; then
+    echo "pass: the phone and the Mac pair" | tee -a "$UPLOAD_DIR/result.txt"
+    check "Allow on the phone answers the exact command" allows_a_command
+    check "a file edit is answered from its terminal" answers_an_edit
+    check "a question shows its options and takes a pick" picks_an_option
+    check "a menu takes a typed reply and Esc" replies_and_escapes
+    check "Allow is refused while the person types at the Mac" refuses_while_typing
+    check "a comment from the phone shows on the Mac" comments_on_a_line
+    check "both comments reach the agent as one message" sends_the_review
+    check "Ask the Agent to Fix names the file" asks_for_a_fix
+    check "a revert of a file that changed is refused" refuses_a_stale_revert
+    check "a confirmed revert restores the file" reverts_a_file
+    check "the Mac is kept awake while an agent works" stays_awake
+    check "the Mac can sleep two minutes after the agents stop" can_sleep_again
+    check "the phone says when the setting is off" follows_the_setting
+    check "removing access clears the phone and the hold" clears_when_removed
+    check "a new pairing starts with everything off" pairs_again_with_everything_off
   else
-    echo "The Mac test ended before it copied a pairing code." >&2
-    phone_status=1
+    FAILED=1
+    echo "FAIL: the phone and the Mac pair" | tee -a "$UPLOAD_DIR/result.txt"
   fi
-  # The agent writes its answer right after the key arrives.
-  for _ in {1..10}; do
-    [[ -s "$answer_file" ]] && break
-    sleep 1
-  done
-  answer="$(cat "$answer_file" 2>/dev/null || true)"
   touch "$phone_finished"
-  wait "$mac_pid" || mac_status=$?
+  wait "$MAC_PID" || mac_status=$?
   collect_screenshots "$WORK_DIR/mac.xcresult"
 
-  publish_log "$WORK_DIR/mac.log" mac-test.log
-  publish_log "$WORK_DIR/testPairsWithThePastedCode.log" phone-test.log
-  publish_log "$WORK_DIR/testAllowsTheExactCommandTheAgentAsksFor.log" phone-allow-test.log
-  local log
-  for log in /tmp/programa-debug*.log; do
-    publish_log "$log" "mac-app-$(basename "$log")"
-  done
-
-  echo "Phone lists the Mac as connected: $([[ $phone_status -eq 0 ]] && echo yes || echo no)" | tee "$UPLOAD_DIR/result.txt"
-  # The Mac test takes this screenshot right after it checks the pairing.
-  echo "Mac lists the phone as paired: $([[ -f "$UPLOAD_DIR/mac-paired.png" ]] && echo yes || echo no)" | tee -a "$UPLOAD_DIR/result.txt"
-  echo "Mac test passed: $([[ $mac_status -eq 0 ]] && echo yes || echo no)" | tee -a "$UPLOAD_DIR/result.txt"
-  echo "Agent asked for: $command" | tee -a "$UPLOAD_DIR/result.txt"
-  echo "Agent received: ${answer:-nothing}" | tee -a "$UPLOAD_DIR/result.txt"
-  [[ $phone_status -eq 0 && $allow_status -eq 0 && $mac_status -eq 0 && "$answer" == "allowed" ]] || {
-    grep -hE "error:|Test Case .*(passed|failed|skipped)" "$UPLOAD_DIR"/*-test.log >&2 || true
+  for log in "$WORK_DIR"/*.log; do publish_log "$log" "test-$(basename "$log")"; done
+  for log in /tmp/programa-debug*.log; do publish_log "$log" "mac-app-$(basename "$log")"; done
+  [[ $FAILED -eq 0 && $mac_status -eq 0 ]] || {
+    grep -hE "error:" "$UPLOAD_DIR"/test-*.log >&2 || true
     fail "the phone harness failed"
   }
 }
 
-# Copies a log to upload/ unless it holds the pairing code's ticket or token, encoded or not.
+# Copies a log to upload/ unless it holds a pairing code's ticket or token, encoded or not.
 publish_log() {
   local log="$1" name="$2"
   [[ -f "$log" ]] || return 0
-  if python3 - "$SECRET_DIR/code" "$log" <<'PY'
+  if python3 - "$SECRET_DIR" "$log" <<'PY'
 import pathlib, sys, urllib.parse
 
-code, log = (pathlib.Path(p).read_bytes().decode("utf-8", "replace") for p in sys.argv[1:])
-query = urllib.parse.parse_qs(urllib.parse.urlsplit(code.strip()).query)
-secrets = [value for key in ("t", "k") for value in query.get(key, [])]
-if code.strip() and len(secrets) != 2:
-    sys.exit("could not read the pairing code's parts")
-sys.exit(any(s in log or urllib.parse.quote(s, safe="") in log for s in secrets))
+log = pathlib.Path(sys.argv[2]).read_bytes().decode("utf-8", "replace")
+for path in pathlib.Path(sys.argv[1]).iterdir():
+    code = path.read_text("utf-8", "replace").strip()
+    # The pasteboard is empty until the code is copied.
+    if not code:
+        continue
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(code).query)
+    secrets = [value for key in ("t", "k") for value in query.get(key, [])]
+    if len(secrets) != 2:
+        sys.exit("could not read the pairing code's parts")
+    if any(s in log or urllib.parse.quote(s, safe="") in log for s in secrets):
+        sys.exit("found the pairing code")
 PY
   then
     cp "$log" "$UPLOAD_DIR/$name"
