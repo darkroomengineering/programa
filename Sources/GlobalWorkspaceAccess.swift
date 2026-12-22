@@ -231,11 +231,16 @@ final class GlobalWorkspaceAccess {
     }
 
     /// Types `input` into a terminal the way `surface.send_text`, `send_key` and `send_paste` do: no app activation and
-    /// no focus change. Refused for a gone or private terminal and while a sign-in is up.
-    func deliver(_ input: LiveTerminalInput, id: UUID, workspaceID: UUID, surfaceID: UUID) -> Bool {
+    /// no focus change. Refused for a gone or private terminal and while a sign-in is up. Input that answers
+    /// `promptID` is refused once that prompt is gone and while the person types at it (`GlobalChatAnswerGate`).
+    func deliver(_ input: LiveTerminalInput, id: UUID, workspaceID: UUID, surfaceID: UUID, promptID: UUID? = nil) -> Bool {
         if deliveredInputs.contains(id) { return true }
         guard input.isAcceptable, let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)),
               panel.surface.activePromptHold()?.kind != .auth, panel.programStatus.root?.kind != .auth else { return false }
+        if let promptID {
+            guard isShowing(promptID: promptID, workspaceID: workspaceID, surfaceID: surfaceID),
+                  !GlobalChatAnswerGate.refuses(panel.surface.draftGate) else { return false }
+        }
         deliveredInputs.append(id)
         if deliveredInputs.count > 64 { deliveredInputs.removeFirst(deliveredInputs.count - 64) }
         let controller = TerminalController.shared
@@ -935,10 +940,10 @@ enum GlobalChatAllowGate {
     }
 }
 
-/// Whether the phone's Allow, Deny or pick must wait because the person at the Mac is typing at the prompt. The
-/// answer is one key, so it would land in their text (a menu's own text row takes any character) and close the
-/// card while the agent still waits. A draft under a showing prompt was typed before it and the menu is drawn
-/// over it, so it takes no keys and does not hold the answer.
+/// Whether the phone's answer must wait because the person at the Mac is typing at the prompt. Allow, Deny, a pick
+/// and the terminal's Allow (Enter) are keys, so they would land in that text (a menu's own text row takes any
+/// character) and close the card while the agent still waits. A draft under a showing prompt was typed before it
+/// and the menu is drawn over it, so it takes no keys and does not hold the answer.
 enum GlobalChatAnswerGate {
     static func refuses(_ gate: PersonDraftGate) -> Bool {
         if case .drafting = gate { return true }
