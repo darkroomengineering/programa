@@ -1,5 +1,6 @@
 import XCTest
 import Foundation
+import os
 
 #if canImport(Programa_DEV)
 @testable import Programa_DEV
@@ -221,10 +222,8 @@ final class TerminalStreamRingTests: XCTestCase {
         write(0..<6, to: slot)
         programa_stream_ring_set_enabled(ring, false)
         write(6..<20, to: slot)
-        let start = programa_stream_slot_end(slot)
-        XCTAssertEqual(start, 20)
-        let journal = TerminalStreamJournal(ring: ring, epoch: UUID(), startOffset: start, owner: NSObject())
-        programa_stream_ring_set_enabled(ring, true)
+        let journal = TerminalStreamJournal.begin(slot: slot, ring: ring, owner: NSObject())
+        XCTAssertEqual(journal.startOffset, 20)
 
         XCTAssertEqual(journal.window().oldest, 20)
         XCTAssertEqual(journal.window().end, 20)
@@ -234,6 +233,87 @@ final class TerminalStreamRingTests: XCTestCase {
         write(20..<24, to: slot)
         XCTAssertEqual(journal.read(from: 20, max: 64), .bytes(Data(bytes(20..<24)), next: 24))
         XCTAssertEqual(journal.read(from: 0, max: 64), .overrun(oldest: 20, end: 24))
+    }
+
+    /// The last output of a surface can arrive while a journal is being attached. Either the
+    /// journal holds it or the journal starts after it; a reader that is caught up before it would
+    /// wait forever. Every round races one attach, with and without the ring's installation,
+    /// against one final chunk.
+    func testAttachNeverMissesAChunkWrittenAtTheSameTime() throws {
+        struct Race {
+            var started = 0
+            var written = 0
+        }
+        let rounds = 20_000
+        let finalChunk = bytes(8..<16)
+        var raceSlots: [UnsafeMutablePointer<programa_stream_slot>] = []
+        for _ in 0..<rounds {
+            let slot = try XCTUnwrap(programa_stream_slot_create())
+            write(0..<8, to: slot)
+            raceSlots.append(slot)
+        }
+
+        // The two threads take turns through `race`: it starts a round on both at once and tells
+        // this thread when the chunk of that round is written.
+        let race = OSAllocatedUnfairLock(initialState: Race())
+        let slotAddresses = raceSlots.map { UInt(bitPattern: $0) }
+        let deadline = Date().addingTimeInterval(60)
+        let producerDone = DispatchSemaphore(value: 0)
+        let producer = Thread {
+            defer { producerDone.signal() }
+            for round in 0..<rounds {
+                while race.withLock({ $0.started }) <= round {
+                    guard Date() < deadline else { return }
+                }
+                // Vary which side is ahead, so the chunk lands at every point of the attach.
+                for _ in 0..<(round % 32) { _ = race.withLock { $0.written } }
+                let slot = UnsafeMutablePointer<programa_stream_slot>(bitPattern: slotAddresses[round])
+                finalChunk.withUnsafeBufferPointer { chunk in
+                    programa_stream_slot_write(slot, 8, chunk.baseAddress, chunk.count)
+                }
+                race.withLock { $0.written = round + 1 }
+            }
+        }
+        producer.start()
+
+        let owner = NSObject()
+        var missed = 0
+        var wrong = 0
+        var journaled = 0
+        var timedOut = false
+        for (round, slot) in raceSlots.enumerated() {
+            let ring = try XCTUnwrap(programa_stream_ring_create(16))
+            let installsInTheRace = round % 2 == 0
+            if !installsInTheRace { XCTAssertTrue(programa_stream_slot_install(slot, ring)) }
+            race.withLock { $0.started = round + 1 }
+            for _ in 0..<(round / 32 % 32) { _ = race.withLock { $0.started } }
+            if installsInTheRace { XCTAssertTrue(programa_stream_slot_install(slot, ring)) }
+            let journal = TerminalStreamJournal.begin(slot: slot, ring: ring, owner: owner)
+
+            while race.withLock({ $0.written }) <= round, !timedOut {
+                timedOut = Date() >= deadline
+            }
+            if timedOut { break }
+
+            switch journal.read(from: journal.startOffset, max: 64) {
+            case .caughtUp:
+                if journal.startOffset != programa_stream_slot_end(slot) { missed += 1 }
+            case .bytes(let data, let next):
+                journaled += 1
+                if data != Data(finalChunk) || next != 16 { wrong += 1 }
+            case .overrun:
+                wrong += 1
+            }
+        }
+        // Let the producer finish before the slots are freed; leak them if it does not.
+        let finished = producerDone.wait(timeout: .now() + 90) == .success
+        if finished { slots.append(contentsOf: raceSlots) }
+
+        XCTAssertTrue(finished && !timedOut, "the race did not finish in time")
+        XCTAssertEqual(missed, 0, "a journal is caught up below the end of the output")
+        XCTAssertEqual(wrong, 0, "a journal lost or changed the chunk that raced its attach")
+        // How the rounds split depends on scheduling; the count is informative, not asserted.
+        print("TerminalStreamRingTests attach race: journaled=\(journaled) startedAfter=\(rounds - journaled)")
     }
 
     /// A revived surface counts its replayed scrollback before the tap is registered, so its
