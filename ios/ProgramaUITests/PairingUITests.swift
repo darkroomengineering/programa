@@ -18,6 +18,8 @@ final class PairingUITests: PhoneUITestCase {
         // Before the app launches, while this process is still in front: simctl's pasteboard command times
         // out on a busy runner. A simulator process can read the Mac's files.
         UIPasteboard.general.string = try String(contentsOfFile: path, encoding: .utf8)
+        // A teardown block, because a failed assertion ends the test without running `defer`.
+        addTeardownBlock { @MainActor in UIPasteboard.general.items = [] }
         let app = launch()
         let paste = app.buttons["Paste"]
         XCTAssertTrue(paste.waitForExistence(timeout: 60), "Expected the Paste button")
@@ -27,7 +29,6 @@ final class PairingUITests: PhoneUITestCase {
         paste.tap()
 
         let settings = app.buttons["Settings"]
-        defer { UIPasteboard.general.items = [] }
         if !settings.waitForExistence(timeout: 90) {
             attachScreenshot(named: "phone-not-paired")
             XCTFail("The phone did not pair. On screen: \(visibleText(in: app))")
