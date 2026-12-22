@@ -169,15 +169,18 @@ final class WaitingGates: ObservableObject {
     }
 
     /// Everything from the first row that is new, gone or laid out differently has moved, and does
-    /// not take the pointer until a second click aimed at the old list can no longer arrive.
+    /// not take the pointer until a second click aimed at the old list can no longer arrive. Only a
+    /// new row leaves the ones above it in place: a list that got shorter while scrolled to its end
+    /// scrolls back, which moves them too.
     private func show(_ list: [WaitingGate]) {
         guard list != rows else { return }
         var list = list
-        let still = zip(rows, list).prefix { $0.isLaidOutLike($1) }.count
-        guard still < list.count else {
+        let alike = zip(rows, list).prefix { $0.isLaidOutLike($1) }.count
+        guard alike < max(rows.count, list.count), !list.isEmpty else {
             rows = list
             return
         }
+        let still = list.count > rows.count ? alike : 0
         moves += 1
         let move = moves
         for index in list.indices.dropFirst(still) { list[index].move = move }
