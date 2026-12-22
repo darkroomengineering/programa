@@ -19,16 +19,26 @@ namespace Programa;
 /// synthetic fixtures (temp folders and git repositories the scene makes; no agent, network or Engine call),
 /// drives it with the keyboard, checks accessible names, visible text and focus order, saves a PNG at each
 /// named step and writes report.json under &lt;out-dir&gt;/&lt;scene&gt;[-enlarged]. Exits 0 when every check passed,
-/// 1 on any miss, 2 on bad arguments. A normal launch never reaches any of this.</summary>
+/// 1 on any miss, 2 on bad arguments. A normal launch never reaches any of this. A `&lt;scene&gt;-restarted` scene is the
+/// second launch of that scene: it opens the session the first one saved when it quit, so it runs right after it.</summary>
 internal static class Walkthrough
 {
     internal const string LaunchArgument = "--walkthrough";
-    internal static readonly string[] Scenes = ["review-findings", "run-inspector", "first-run-approvals", "mission-progress"];
+    internal static readonly string[] Scenes = ["review-findings", "review-findings-restarted", "run-inspector", "run-inspector-restarted",
+        "first-run-approvals", "mission-progress"];
+    private const string RestartedSuffix = "-restarted";
 
     internal sealed record Request(string Scene, string OutDirectory, bool Enlarged)
     {
         /// <summary>Where this run writes: one folder per scene and variant.</summary>
         internal string Folder => Path.Combine(OutDirectory, Enlarged ? Scene + "-enlarged" : Scene);
+
+        /// <summary>This launch is a scene's second one, on the state its first launch saved.</summary>
+        internal bool WalkthroughRestarted => Scene.EndsWith(RestartedSuffix, StringComparison.Ordinal);
+
+        /// <summary>Where the app keeps its files for this run (session, selections, settings, gates, log): beside the
+        /// report, and for a second launch the first one's folder.</summary>
+        internal string DataFolder => Path.Combine(WalkthroughRestarted ? (this with { Scene = Scene[..^RestartedSuffix.Length] }).Folder : Folder, "data");
     }
 
     /// <summary>The walkthrough asked for on the command line, or null for every other launch.</summary>
@@ -74,8 +84,39 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
     internal XamlRoot Root => window.Content.XamlRoot;
     internal int Failures => _steps.Sum(step => step.Checks.Count(check => !check.Passed));
 
+    // Read by the watchdog from another thread when the run stops moving.
+    private static volatile string _at = "before the first step";
+    private static volatile Microsoft.UI.Dispatching.DispatcherQueue? _dispatcher;
+
+    /// <summary>For the watchdog: the step or wait the run stopped in, and whether the UI thread still answers. A UI
+    /// thread that answers means an awaited call never finished; one that does not is stuck itself.</summary>
+    internal static string DescribeStall()
+    {
+        // Not disposed: a UI thread that answers late still sets it.
+        var answered = new ManualResetEventSlim();
+        var answers = _dispatcher is { } dispatcher && dispatcher.TryEnqueue(() => answered.Set()) && answered.Wait(TimeSpan.FromSeconds(5));
+        return $"walkthrough stopped moving in: {_at}; the UI thread {(answers ? "still answers" : "does not answer")}";
+    }
+
+    /// <summary>Waits for a system call that has no time limit of its own; past ten seconds, throws naming it.</summary>
+    private async Task Within(string what, Task work)
+    {
+        _at = $"step \"{_step.Name}\", waiting for {what}";
+        if (await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(10))) != work) throw new TimeoutException($"{what} did not finish within 10 s");
+        await work;
+        _at = $"step \"{_step.Name}\", after {what}";
+    }
+
+    private async Task<T> Within<T>(string what, Task<T> work)
+    {
+        await Within(what, (Task)work);
+        return await work;
+    }
+
     internal void Begin(string name)
     {
+        _dispatcher = window.DispatcherQueue;
+        _at = $"step \"{name}\"";
         _step = new Step(name);
         _steps.Add(_step);
     }
@@ -201,6 +242,25 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
         foreach (var modifier in modifiers.Reverse()) events.Add(KeyEvent((ushort)modifier, 0, KeyUp));
         if (!Send(events)) Assert($"key {label} sent", false, "SendInput accepted every event", $"error {Marshal.GetLastPInvokeError()}");
         await Pause(350);
+    }
+
+    /// <summary>Types lowercase letters and spaces with their own keys, one press at a time, as a keyboard sends them
+    /// (<see cref="Type"/> sends characters that belong to no key).</summary>
+    internal async Task TypeKeys(string text)
+    {
+        _step.Input.Add($"keys \"{text}\"");
+        foreach (var character in text)
+        {
+            if (!await EnsureForeground())
+            {
+                Assert("typing reaches the window", false, "window in the foreground", "another window holds the foreground");
+                return;
+            }
+            var key = (ushort)(character == ' ' ? VirtualKey.Space : VirtualKey.A + (character - 'a'));
+            if (!Send([KeyEvent(key, 0, 0), KeyEvent(key, 0, KeyUp)])) Assert($"key {character} sent", false, "SendInput accepted every event", $"error {Marshal.GetLastPInvokeError()}");
+            await Pause(40);
+        }
+        await Pause(400);
     }
 
     /// <summary>Types text as Unicode key presses.</summary>
@@ -370,8 +430,8 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
         try
         {
             var bitmap = new RenderTargetBitmap();
-            await bitmap.RenderAsync(target);
-            var (pixels, width, height, alpha) = ((await bitmap.GetPixelsAsync()).ToArray(), bitmap.PixelWidth, bitmap.PixelHeight, BitmapAlphaMode.Premultiplied);
+            await Within($"RenderTargetBitmap.RenderAsync for {file}", bitmap.RenderAsync(target).AsTask());
+            var (pixels, width, height, alpha) = ((await Within($"RenderTargetBitmap.GetPixelsAsync for {file}", bitmap.GetPixelsAsync().AsTask())).ToArray(), bitmap.PixelWidth, bitmap.PixelHeight, BitmapAlphaMode.Premultiplied);
             if (width == 0 && element is not null)
             {
                 // A flyout draws in its own window, which RenderTargetBitmap cannot reach: copy the screen instead,
@@ -391,17 +451,17 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
                 return;
             }
             using var stream = new InMemoryRandomAccessStream();
-            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+            var encoder = await Within($"BitmapEncoder.CreateAsync for {file}", BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream).AsTask());
             var dpi = 96 * Root.RasterizationScale;
             encoder.SetPixelData(BitmapPixelFormat.Bgra8, alpha, (uint)width, (uint)height, dpi, dpi, pixels);
-            await encoder.FlushAsync();
+            await Within($"BitmapEncoder.FlushAsync for {file}", encoder.FlushAsync().AsTask());
             stream.Seek(0);
             using (var input = stream.AsStreamForRead())
             using (var output = File.Create(Path.Combine(request.Folder, file)))
                 await input.CopyToAsync(output);
             _step.Captures.Add(file);
         }
-        catch (Exception error) when (error is COMException or ArgumentException or IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is COMException or ArgumentException or IOException or UnauthorizedAccessException or TimeoutException)
         {
             Assert($"capture {label}", false, "a PNG", error.Message);
         }

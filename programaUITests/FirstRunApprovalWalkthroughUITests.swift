@@ -276,19 +276,18 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
         try reportWorkingAgent(stopped, session: "walkthrough-stopped", pid: agentPid)
 
         let killed = try openWorkspace(work, title: "Killed pane walkthrough")
-        let shellPid = try pid(from: "echo \"$(tty) $0\" > '\(fixture.url("shell.name").path)'; echo $$ > '\(fixture.url("shell.pid").path)'",
+        // The pane records its own shell's start time, terminal and command, which no other process shares.
+        let identity = "lstart=,tty=,command="
+        let shell = fixture.url("shell.identity").path
+        let shellPid = try pid(from: "ps -ww -o \(identity) -p $$ > '\(shell)'; echo $$ > '\(fixture.url("shell.pid").path)'",
                                in: killed, file: "shell.pid")
-        let shell = try String(contentsOf: fixture.url("shell.name"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
         _ = try settledText(killed)
         try reportWorkingAgent(killed, session: "walkthrough-killed", pid: nil)
 
         let home = try openWorkspace(work, title: "Home walkthrough")
         _ = try settledText(home)
-        try requireProcess(agentPid, "the stand-in agent “\(standIn)”", askedFrom: home) { _, command in command == standIn }
-        try requireProcess(shellPid, "the killed pane's shell “\(shell)”", askedFrom: home) { tty, command in
-            "/dev/\(tty) \(command) ".hasPrefix(shell + " ")
-        }
-        _ = try socket.call("surface.send_text", ["surface_id": home.surface, "text": "kill -9 \(agentPid) \(shellPid)\n"])
+        try killProcess(agentPid, from: home, ifPS: "command=", reads: "'\(standIn)'")
+        try killProcess(shellPid, from: home, ifPS: identity, reads: "\"$(cat '\(shell)')\"")
 
         try selectWorkspace(stopped)
         requireText("Codex stopped unexpectedly.")
@@ -364,10 +363,10 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
             for text in step.texts { requireText(text) }
             for title in step.footer { _ = require(panel.buttons[title], "“\(title)” button") }
             requireUnclipped(step.footer.map { (panel.buttons[$0], $0) }, in: panel)
-            requireUnclipped(controls(in: panel).map { ($0, nil) }, in: panel)
+            requireUnclipped(controls(in: panel).map { ($0, shownTitle(of: $0)) }, in: panel)
             // Step content scrolls, so a control can be inside the panel and still be cut off.
             for scroller in panel.scrollViews.allElementsBoundByIndex {
-                requireUnclipped(controls(in: scroller).map { ($0, nil) }, in: scroller)
+                requireUnclipped(controls(in: scroller).map { ($0, shownTitle(of: $0)) }, in: scroller)
             }
             if byKeyboard {
                 // In reading order, which is the focus order, so one pass of Tab visits them all.
@@ -414,6 +413,18 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
 
     private func name(of control: XCUIElement) -> String {
         control.label.isEmpty ? control.title : control.label
+    }
+
+    /// The text a control shows, or nil when it shows only an icon and has no name. A pop-up shows its
+    /// choice, and an agent's install button shows less than its spoken name says.
+    private func shownTitle(of control: XCUIElement) -> String? {
+        if control.elementType == .popUpButton, let choice = control.value as? String, !choice.isEmpty { return choice }
+        let spokenName = name(of: control)
+        for agent in ["Claude Code", "Codex", "OpenCode"] {
+            if spokenName == "Install \(agent) integration" { return "Install…" }
+            if spokenName == "\(agent) の連携をインストール" { return "インストール…" }
+        }
+        return spokenName.isEmpty ? nil : spokenName
     }
 
     /// Every control lies inside `container`, can be clicked and is at least as wide as its visible
@@ -484,20 +495,22 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
         return id
     }
 
-    /// Stops the test unless process `pid` is the one `matches` describes, so a stale or wrong id is
-    /// never signalled. `ps` runs in a terminal because the test runner's sandbox does not allow it.
-    private func requireProcess(_ pid: Int, _ expected: String, askedFrom terminal: Terminal,
-                                matches: (_ tty: String, _ command: String) -> Bool) throws {
-        let answer = fixture.url("process-\(pid)")
+    /// Kills process `pid` if `ps` prints exactly `expected` (a quoted shell word) for `columns`, and
+    /// stops the test if not. One command checks and kills, so the id cannot pass to another process
+    /// while the test waits in between. It runs in a terminal because the test runner's sandbox does
+    /// not allow `ps`.
+    private func killProcess(_ pid: Int, from terminal: Terminal, ifPS columns: String, reads expected: String) throws {
+        let answer = fixture.url("killed-\(pid)")
+        let ps = "$(ps -ww -o \(columns) -p \(pid))"
         _ = try socket.call("surface.send_text", [
             "surface_id": terminal.surface,
-            "text": "ps -ww -o tty=,command= -p \(pid) > '\(answer.path).part'; mv '\(answer.path).part' '\(answer.path)'\n",
+            "text": "want=\(expected); if [ -n \"$want\" ] && [ \"\(ps)\" = \"$want\" ] && kill -9 \(pid); then echo killed; "
+                + "else echo \"wanted: $want, found: \(ps)\"; fi > '\(answer.path).part'; mv '\(answer.path).part' '\(answer.path)'\n",
         ])
-        XCTAssertTrue(waitUntil(10) { FileManager.default.fileExists(atPath: answer.path) }, "ps did not answer for process \(pid)")
-        let found = try String(contentsOf: answer, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-        let fields = found.split(maxSplits: 1, whereSeparator: \.isWhitespace)
-        guard fields.count == 2, matches(String(fields[0]), fields[1].trimmingCharacters(in: .whitespaces)) else {
-            throw WalkthroughError("process \(pid) is not \(expected), so it is not killed: \(found.isEmpty ? "no such process" : found)")
+        XCTAssertTrue(waitUntil(10) { FileManager.default.fileExists(atPath: answer.path) }, "no answer about process \(pid)")
+        let result = try String(contentsOf: answer, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard result == "killed" else {
+            throw WalkthroughError("process \(pid) is not the one this test started, or could not be killed: \(result)")
         }
     }
 

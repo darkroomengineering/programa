@@ -2074,17 +2074,19 @@ final class SessionWALStore {
 /// C callback registered via `ghostty_surface_set_pty_tee_cb`. Runs on
 /// ghostty's io-reader thread before the VT parser; this must stay
 /// allocation/lock-free from ghostty's point of view. This body only hands
-/// the bytes to the preallocated ring buffer and the stream slot. Nothing else —
-/// no dlog, no DispatchQueue, no file I/O, no Swift runtime calls that can
-/// allocate or reach back into ghostty.
+/// the bytes to the preallocated ring buffer, which has no use for their
+/// offset, and the stream slot. Nothing else: no dlog, no DispatchQueue, no
+/// file I/O, no Swift runtime calls that can allocate or reach back into
+/// ghostty.
 private func sessionWALPTYTeeCallback(
     _ userdata: UnsafeMutableRawPointer?,
     _ bytes: UnsafePointer<CChar>,
-    _ len: UInt
+    _ len: UInt,
+    _ offset: UInt64
 ) {
     guard let userdata, len > 0 else { return }
     let context = Unmanaged<SessionWALStore.Context>.fromOpaque(userdata).takeUnretainedValue()
     let buf = UnsafeRawPointer(bytes).assumingMemoryBound(to: UInt8.self)
     context.ringBuffer.append(buf, Int(len))
-    programa_stream_slot_write(context.streamSlot, buf, Int(len))
+    programa_stream_slot_write(context.streamSlot, offset, buf, Int(len))
 }

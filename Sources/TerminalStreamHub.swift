@@ -3,9 +3,10 @@ import os
 
 /// Attaches raw-output journals to terminal surfaces (`terminal_stream_ring.h`).
 ///
-/// With nothing attached, the tee pays one atomic load per chunk. `attach` creates the surface's
-/// ring on first use, installs it in the tap context's slot and enables it. `detach` disables the
-/// ring and never frees it: the context frees it with the slot, after the tee is cleared.
+/// With nothing attached, the tee pays one atomic load and one atomic store per chunk. `attach`
+/// creates the surface's ring on first use, installs it in the tap context's slot and enables it.
+/// `detach` disables the ring and never frees it: the context frees it with the slot, after the
+/// tee is cleared.
 ///
 /// A journal gets a new epoch whenever its ring was disabled before the attach or the surface's
 /// tap context changed (the revive path re-registers the tee with a new context), because output
@@ -37,11 +38,7 @@ final class TerminalStreamHub {
         if let current = journal(for: surfaceID), current.uses(ring) {
             return current
         }
-        // Read the end while the ring is still disabled: nothing is written until it is
-        // enabled, so every byte this journal serves comes after `startOffset`.
-        let start = TerminalStreamJournal.ringWindow(ring).end
-        let journal = TerminalStreamJournal(ring: ring, epoch: UUID(), startOffset: start, owner: context)
-        programa_stream_ring_set_enabled(ring, true)
+        let journal = TerminalStreamJournal.begin(slot: slot, ring: ring, owner: context)
         // A journal on the surface's previous tap context is replaced; that context's tee is gone.
         journals.withLock { $0.updateValue(journal, forKey: surfaceID) }?.disable()
         return journal

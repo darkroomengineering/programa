@@ -1221,7 +1221,12 @@ fi
 
 # Generated notes use the rolling SHA observed at start; metadata/latest precede the final ref move.
 reset_state
-seed_sealed_candidate 103; seed_rolling 102; TESTFLIGHT_PUBLIC_LINK= invoke_rolling
+seed_sealed_candidate 103; seed_rolling 102
+printf '## [0.64.72]\n\n- Older fix\n' > "${TMP_DIR}/CHANGELOG.md"
+ROLLING_CHANGELOG_FILE="${TMP_DIR}/CHANGELOG.md" TESTFLIGHT_PUBLIC_LINK= invoke_rolling
+grep -Fxq "Generated notes from $(target_sha_for 102) to $(target_sha_for 103)" "$(release_dir rolling)/body" || \
+  fail "missing exact changelog section lost the generated release delta"
+! grep -Fq 'Older fix' "$(release_dir rolling)/body" || fail "rolling notes repeated a previous patch"
 grep -Fxq '## iPhone app' "$(release_dir rolling)/body" || fail "rolling notes lack the iPhone app section"
 grep -Fxq 'The iPhone beta is invite-only on TestFlight. Ask in the team channel for an invitation.' \
   "$(release_dir rolling)/body" || fail "rolling notes lack the invite-only fallback"
@@ -1265,7 +1270,19 @@ assert_asset_count rolling-candidate-107 5
 ! grep -q 'programa-windows' "$(seal_output_for rolling-candidate-107)" || fail "macOS-only seal mentions Windows assets"
 printf '%s\n' "$(target_sha_for 107)" > "${STATE_DIR}/main_sha"
 : > "${STATE_DIR}/operations.log"
-TESTFLIGHT_PUBLIC_LINK=https://testflight.apple.com/join/FakeLink invoke_rolling
+cat > "${TMP_DIR}/CHANGELOG.md" <<'NOTES'
+## [0.64.730]
+- Longer patch number
+## [0.64.73] - 2026-12-22
+- Current fix
+## [0.64.72]
+- Older fix
+NOTES
+ROLLING_CHANGELOG_FILE="${TMP_DIR}/CHANGELOG.md" TESTFLIGHT_PUBLIC_LINK=https://testflight.apple.com/join/FakeLink invoke_rolling
+grep -Fxq -- '- Current fix' "$(release_dir rolling)/body" || fail "rolling notes lack exact patch notes"
+! grep -Eq 'Longer patch number|Older fix' "$(release_dir rolling)/body" || fail "rolling notes included a different patch"
+grep -Fxq "Generated notes from $(target_sha_for 106) to $(target_sha_for 107)" "$(release_dir rolling)/body" || \
+  fail "exact patch notes displaced the generated release delta"
 grep -Fxq '## iPhone app' "$(release_dir rolling)/body" || fail "rolling notes lack the iPhone app section"
 grep -Fxq '[Join the iPhone beta on TestFlight](https://testflight.apple.com/join/FakeLink).' \
   "$(release_dir rolling)/body" || fail "rolling notes lack the public TestFlight link"

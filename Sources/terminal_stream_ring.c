@@ -13,6 +13,8 @@ struct programa_stream_ring {
     /// Offset one past the last byte the producer has started to copy. Moves
     /// before the copy; readers use it to detect a lap after their own copy.
     _Atomic uint64_t claimed;
+    /// Offset of the first byte after the last gap. Nothing below it is served.
+    _Atomic uint64_t base;
     _Atomic bool enabled;
     size_t capacity;
     size_t mask;
@@ -25,6 +27,7 @@ programa_stream_ring *programa_stream_ring_create(size_t capacity_pow2) {
     if (ring == NULL) return NULL;
     atomic_init(&ring->end, 0);
     atomic_init(&ring->claimed, 0);
+    atomic_init(&ring->base, 0);
     atomic_init(&ring->enabled, false);
     ring->capacity = capacity_pow2;
     ring->mask = capacity_pow2 - 1;
@@ -36,29 +39,48 @@ void programa_stream_ring_destroy(programa_stream_ring *ring) {
 }
 
 void programa_stream_ring_set_enabled(programa_stream_ring *ring, bool enabled) {
-    atomic_store_explicit(&ring->enabled, enabled, memory_order_release);
+    // Sequentially consistent: see the attach order in the header.
+    atomic_store_explicit(&ring->enabled, enabled, memory_order_seq_cst);
 }
 
-void programa_stream_slot_write(programa_stream_slot *slot, const uint8_t *bytes, size_t len) {
-    if (slot == NULL) return;
-    programa_stream_ring *ring = atomic_load_explicit(&slot->ring, memory_order_acquire);
-    if (ring == NULL || len == 0) return;
-    if (!atomic_load_explicit(&ring->enabled, memory_order_relaxed)) return;
+/// Leaves no offset readable: everything is below `base`, and no later chunk reaches `end`.
+static void close_ring(programa_stream_ring *ring) {
+    atomic_store_explicit(&ring->claimed, UINT64_MAX, memory_order_relaxed);
+    atomic_store_explicit(&ring->base, UINT64_MAX, memory_order_relaxed);
+    atomic_store_explicit(&ring->end, UINT64_MAX, memory_order_release);
+}
+
+void programa_stream_slot_write(programa_stream_slot *slot, uint64_t offset,
+                                const uint8_t *bytes, size_t len) {
+    if (slot == NULL || len == 0) return;
+    uint64_t next = offset + (uint64_t)len;
+    // The store comes before both loads, and all three are sequentially consistent, so an
+    // attach running right now cannot miss this chunk: see the attach order in the header.
+    atomic_store_explicit(&slot->end, next, memory_order_seq_cst);
+
+    programa_stream_ring *ring = atomic_load_explicit(&slot->ring, memory_order_seq_cst);
+    if (ring == NULL) return;
+    if (!atomic_load_explicit(&ring->enabled, memory_order_seq_cst)) return;
 
     // Single producer: `end` only ever changes here, so this load reads our own store.
-    uint64_t start = atomic_load_explicit(&ring->end, memory_order_relaxed);
-    uint64_t next = start + (uint64_t)len;
+    uint64_t end = atomic_load_explicit(&ring->end, memory_order_relaxed);
+    if (offset < end) {
+        close_ring(ring);
+        return;
+    }
 
-    // Publish the claim before touching the bytes. The release fence orders this store
-    // before the copy below, so a reader that sees any new byte also sees the claim.
+    // Publish the claim, and the new base after a gap, before touching the bytes. The
+    // release fence orders these stores before the copy below, so a reader that sees any
+    // new byte also sees the claim.
     atomic_store_explicit(&ring->claimed, next, memory_order_relaxed);
+    if (offset > end) atomic_store_explicit(&ring->base, offset, memory_order_relaxed);
     atomic_thread_fence(memory_order_release);
 
     // A chunk larger than the ring keeps only its tail; `end` still advances by the whole
     // chunk, so a reader behind it sees an overrun instead of a silent hole.
     const uint8_t *src = bytes;
     size_t count = len;
-    uint64_t at = start;
+    uint64_t at = offset;
     if (count > ring->capacity) {
         src += count - ring->capacity;
         at = next - ring->capacity;
@@ -73,15 +95,21 @@ void programa_stream_slot_write(programa_stream_slot *slot, const uint8_t *bytes
     atomic_store_explicit(&ring->end, next, memory_order_release);
 }
 
-static inline uint64_t oldest_for_end(const programa_stream_ring *ring, uint64_t end) {
-    return end > ring->capacity ? end - ring->capacity : 0;
+/// The window of held offsets for an `*end` just loaded with acquire order. A gap whose chunk
+/// is still being copied has published its base but not its end; the window is then empty at
+/// the base, where the next readable byte will be.
+static inline uint64_t oldest_for_end(const programa_stream_ring *ring, uint64_t *end) {
+    uint64_t base = atomic_load_explicit(&ring->base, memory_order_relaxed);
+    if (base > *end) *end = base;
+    uint64_t oldest = *end > ring->capacity ? *end - ring->capacity : 0;
+    return base > oldest ? base : oldest;
 }
 
 ptrdiff_t programa_stream_ring_read(programa_stream_ring *ring, uint64_t offset,
                                     uint8_t *out, size_t max, uint64_t *oldest, uint64_t *end) {
     uint64_t current_end = atomic_load_explicit(&ring->end, memory_order_acquire);
+    *oldest = oldest_for_end(ring, &current_end);
     *end = current_end;
-    *oldest = oldest_for_end(ring, current_end);
     if (offset < *oldest || offset > current_end) return -1;
     if (offset == current_end || max == 0) return 0;
 
@@ -100,7 +128,7 @@ ptrdiff_t programa_stream_ring_read(programa_stream_ring *ring, uint64_t offset,
     if (claimed > offset + ring->capacity) {
         uint64_t latest_end = atomic_load_explicit(&ring->end, memory_order_acquire);
         uint64_t claimed_oldest = claimed > ring->capacity ? claimed - ring->capacity : 0;
-        uint64_t end_oldest = oldest_for_end(ring, latest_end);
+        uint64_t end_oldest = oldest_for_end(ring, &latest_end);
         *end = latest_end;
         *oldest = claimed_oldest > end_oldest ? claimed_oldest : end_oldest;
         if (*oldest > latest_end) *oldest = latest_end;
@@ -113,7 +141,13 @@ programa_stream_slot *programa_stream_slot_create(void) {
     programa_stream_slot *slot = malloc(sizeof(programa_stream_slot));
     if (slot == NULL) return NULL;
     atomic_init(&slot->ring, NULL);
+    atomic_init(&slot->end, 0);
     return slot;
+}
+
+uint64_t programa_stream_slot_end(programa_stream_slot *slot) {
+    if (slot == NULL) return 0;
+    return atomic_load_explicit(&slot->end, memory_order_seq_cst);
 }
 
 void programa_stream_slot_destroy(programa_stream_slot *slot) {
@@ -131,5 +165,5 @@ bool programa_stream_slot_install(programa_stream_slot *slot, programa_stream_ri
     if (slot == NULL) return false;
     programa_stream_ring *expected = NULL;
     return atomic_compare_exchange_strong_explicit(
-        &slot->ring, &expected, ring, memory_order_acq_rel, memory_order_acquire);
+        &slot->ring, &expected, ring, memory_order_seq_cst, memory_order_acquire);
 }
