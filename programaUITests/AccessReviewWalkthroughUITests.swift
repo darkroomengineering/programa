@@ -289,77 +289,8 @@ final class AccessReviewWalkthroughUITests: WalkthroughUITestCase {
             XCTAssertNotEqual(saved[key] as? Bool, true, "\(key) is still granted", file: file, line: line)
         }
     }
-
-    /// Runs one action on the app from a terminal inside it, because the test runner's sandbox may not
-    /// signal it or read its preferences. The app is found by the control socket only this test uses, so
-    /// no other copy of Programa can be touched. Throws when a preference could not be read: a value nobody
-    /// could read is not the same as none, and only a value that was read can be put back.
-    private func askApp(_ action: String, _ argument: String = "", waits: Bool = true) throws -> String {
-        try fixture.write("""
-        #!/bin/sh
-        reply() { printf '%s\\n' "$1" > "$2.part"; mv "$2.part" "$2"; }
-        app=$(/usr/sbin/lsof -t -- \(socketPath.shellQuoted))
-        case "$app" in ''|*[!0-9]*) reply "error: socket owner '$app'" "$2"; exit 1 ;; esac
-        path=$(ps -ww -o comm= -p "$app")
-        case "$path" in *.app/Contents/MacOS/*) ;; *) reply "error: owner is $path" "$2"; exit 1 ;; esac
-        id=$(defaults read "${path%/Contents/MacOS/*}/Contents/Info" CFBundleIdentifier)
-        # A saved preference of the given type, "unset" for an app that has none, or an error. A failed
-        # extraction does not say why, so the key is looked for among the top-level ones first.
-        stored() {
-          saved=$(defaults export "$id" - | plutil -convert xml1 -o - -) || { echo "error: preferences of $id cannot be read"; return; }
-          case $(printf '%s\\n' "$saved" | grep -cxF "$(printf '\\t')<key>$1</key>") in
-            0) echo unset ;;
-            1)
-              keypath=$(printf '%s' "$1" | sed 's/[.]/\\\\./g')
-              printf '%s\\n' "$saved" | plutil -extract "$keypath" raw -expect "$2" -o - - 2>/dev/null ||
-                echo "error: $1 of $id is saved but cannot be read" ;;
-            *) echo "error: preferences of $id cannot be searched for $1" ;;
-          esac
-        }
-        mode() { stored socketControlMode string; }
-        access() { stored mobileChatCompanion.configuration data; }
-        # Deletes a preference that was not there before, and nothing when what is there cannot be read.
-        clear() { case "$2" in unset|error:*) ;; *) defaults delete "$id" "$1" ;; esac; }
-        case "$1" in
-          mode) reply "$(mode)" "$2" ;;
-          restore-mode)
-            if [ "$3" != unset ]; then defaults write "$id" socketControlMode -string "$3"
-            else clear socketControlMode "$(mode)"; fi
-            reply "$(mode)" "$2" ;;
-          save) defaults write "$id" mobileChatCompanion.configuration -data "$3" && reply saved "$2" ;;
-          read) reply "$(access)" "$2" ;;
-          restore-access)
-            # The app goes first, so it cannot save its own copy afterwards. That closes this terminal too.
-            trap '' HUP
-            kill -9 "$app"
-            tries=0
-            while kill -0 "$app" 2>/dev/null && [ "$tries" -lt 50 ]; do sleep 0.1; tries=$((tries + 1)); done
-            if [ "$3" != unset ]; then defaults write "$id" mobileChatCompanion.configuration -data "$3"
-            else clear mobileChatCompanion.configuration "$(access)"; fi
-            reply "$(access)" "$2" ;;
-          crash) kill -9 "$app" ;;
-        esac
-        """, to: "app.sh")
-        let terminal = try openWorkspace(fixture.root, title: "Walkthrough helper")
-        _ = try settledText(terminal)
-        let answer = fixture.url("answer-\(UUID().uuidString.prefix(8))")
-        let command = ["sh", fixture.url("app.sh").path, action, answer.path, argument].map(\.shellQuoted).joined(separator: " ")
-        _ = try socket.call("surface.send_text", ["surface_id": terminal.surface, "text": command + "\n"])
-        guard waits else { return "" }
-        guard waitUntil(15, { FileManager.default.fileExists(atPath: answer.path) }) else {
-            throw WalkthroughError("“\(action)” did not finish")
-        }
-        let text = try String(contentsOf: answer, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.hasPrefix("error:") { throw WalkthroughError("“\(action)”: \(text)") }
-        return text
-    }
 }
 
 private extension Data {
     var hex: String { map { String(format: "%02x", $0) }.joined() }
-}
-
-private extension String {
-    /// One word of a shell command, whatever is in it.
-    var shellQuoted: String { "'" + replacingOccurrences(of: "'", with: "'\\''") + "'" }
 }
