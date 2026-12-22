@@ -371,12 +371,9 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
             }
             if byKeyboard {
                 // In reading order, which is the focus order, so one pass of Tab visits them all.
-                let placed: [(control: XCUIElement, frame: CGRect)] = controls(in: panel).map { ($0, $0.frame) }
-                let ordered = placed.sorted { first, second in
-                    if abs(first.frame.midY - second.frame.midY) > 8 { return first.frame.midY < second.frame.midY }
-                    return first.frame.minX < second.frame.minX
+                for control in readingOrder(controls(in: panel)) {
+                    requireKeyboardReach(control, name(of: control), maxPresses: 30)
                 }
-                for (control, _) in ordered { requireKeyboardReach(control, name(of: control), maxPresses: 30) }
             }
             capture("setup-fit-\(index + 1)", panel)
             panel.buttons[step.footer[step.footer.count - 1]].click()
@@ -393,6 +390,21 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
             let frame = control.frame
             return !name(of: control).isEmpty || !(frame.isEmpty || scrollBars.contains { $0.contains(frame) })
         }
+    }
+
+    /// Top to bottom by row, then left to right in each row. A control belongs to a row when its
+    /// middle is within eight points of the row's topmost one.
+    private func readingOrder(_ controls: [XCUIElement]) -> [XCUIElement] {
+        let placed: [(control: XCUIElement, frame: CGRect)] = controls.map { ($0, $0.frame) }
+        var rows: [[(control: XCUIElement, frame: CGRect)]] = []
+        for item in placed.sorted(by: { $0.frame.midY < $1.frame.midY }) {
+            if let top = rows.last?.first, item.frame.midY - top.frame.midY <= 8 {
+                rows[rows.count - 1].append(item)
+            } else {
+                rows.append([item])
+            }
+        }
+        return rows.flatMap { row in row.sorted { $0.frame.minX < $1.frame.minX }.map(\.control) }
     }
 
     /// A button by its spoken name; an alert's buttons carry theirs as a title.
