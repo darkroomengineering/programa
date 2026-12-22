@@ -152,9 +152,10 @@ final class GlobalChatAnswerDraftTests: XCTestCase {
 
     /// Runs `body` with a live approval in a real workspace the phone can reach. `before` runs before the agent reports it.
     private func withApproval(
+        _ text: String = "Permission to run: ls -la",
         before: (TerminalSurface) -> Void = { _ in },
-        _ body: (_ promptID: UUID, _ surface: TerminalSurface) -> Void
-    ) throws {
+        _ body: (_ promptID: UUID, _ surface: TerminalSurface) async -> Void
+    ) async throws {
         let original = AppDelegate.shared
         let app = AppDelegate()
         AppDelegate.shared = app
@@ -181,14 +182,14 @@ final class GlobalChatAnswerDraftTests: XCTestCase {
         )
         let access = GlobalWorkspaceAccess.shared
         access.notePrompt(
-            workspace: workspace, surfaceID: panelID, kind: "permission", session: session, text: "Permission to run: ls -la"
+            workspace: workspace, surfaceID: panelID, kind: "permission", session: session, text: text
         )
         let shown = access.snapshot().flatMap(\.surfaces).first { $0.id == panelID }?.prompt
-        body(try XCTUnwrap(shown, "the phone must be shown the approval").id, surface)
+        await body(try XCTUnwrap(shown, "the phone must be shown the approval").id, surface)
     }
 
-    func testAllowAndDenyLeaveTheApprovalOpenWhileThePersonTypesAtIt() throws {
-        try withApproval { promptID, surface in
+    func testAllowAndDenyLeaveTheApprovalOpenWhileThePersonTypesAtIt() async throws {
+        try await withApproval { promptID, surface in
             let now = ProcessInfo.processInfo.systemUptime
             surface.noteDraftEvent(.typed(at: now))
             surface.noteDraftEvent(.typed(at: now))
@@ -201,12 +202,52 @@ final class GlobalChatAnswerDraftTests: XCTestCase {
         }
     }
 
-    func testAllowAndDenyAnswerAnApprovalDrawnOverEarlierText() throws {
+    func testAllowAndDenyAnswerAnApprovalDrawnOverEarlierText() async throws {
         for allow in [true, false] {
-            try withApproval(before: { $0.noteDraftEvent(.typed(at: ProcessInfo.processInfo.systemUptime)) }) { promptID, _ in
+            try await withApproval(before: { $0.noteDraftEvent(.typed(at: ProcessInfo.processInfo.systemUptime)) }) { promptID, _ in
                 XCTAssertTrue(GlobalWorkspaceAccess.shared.answer(promptID: promptID, allow: allow), "allow: \(allow)")
                 XCTAssertFalse(GlobalWorkspaceAccess.shared.isLive(promptID: promptID), "allow: \(allow)")
             }
+        }
+    }
+
+    /// What the phone sends for one key, with the approval it answers or none.
+    private func press(_ key: LiveTerminalKey, at surface: TerminalSurface, promptID: UUID?) async -> WorkspaceResponse {
+        await CompanionWorkspaceService.shared.handle(
+            .input(workspaceID: surface.tabId, surfaceID: surface.id, input: .key(key), id: UUID(), promptID: promptID),
+            canView: { true }, canControl: { true }, canUseGlobalChat: { false }
+        )
+    }
+
+    /// The hook hides the path, so the phone offers Allow (Enter) in the terminal instead of Allow.
+    func testAllowInTheTerminalLeavesTheApprovalOpenWhileThePersonTypesAtIt() async throws {
+        try await withApproval("Permission to run: cat <path> …") { promptID, surface in
+            let now = ProcessInfo.processInfo.systemUptime
+            surface.noteDraftEvent(.typed(at: now))
+            surface.noteDraftEvent(.typed(at: now))
+            guard case .failure(.stale) = await press(.enter, at: surface, promptID: promptID) else {
+                return XCTFail("Enter reached the approval the person types at")
+            }
+            XCTAssertTrue(GlobalWorkspaceAccess.shared.isLive(promptID: promptID))
+            // A delivered Enter submits the draft, so one that is still there was sent nothing.
+            XCTAssertTrue(surface.draftGate.isDrafting, "the person's text is still theirs")
+
+            surface.noteDraftEvent(.cleared)
+            guard case .inputDelivered = await press(.enter, at: surface, promptID: promptID) else {
+                return XCTFail("Enter must answer the approval once the person's text is gone")
+            }
+        }
+    }
+
+    func testTypingInTheLiveTerminalIsNotHeldByThePersonsText() async throws {
+        try await withApproval { _, surface in
+            let now = ProcessInfo.processInfo.systemUptime
+            surface.noteDraftEvent(.typed(at: now))
+            surface.noteDraftEvent(.typed(at: now))
+            guard case .inputDelivered = await press(.enter, at: surface, promptID: nil) else {
+                return XCTFail("a key that names no prompt is live typing")
+            }
+            XCTAssertFalse(surface.draftGate.isDrafting)
         }
     }
 }
