@@ -142,32 +142,44 @@ mac_step() {
 start_agent() {
   local mode="$1" argument line
   shift
-  rm -f "$RECORD" "$RECORD.pid" "$RECORD.result"
+  # A stand-in that is still there would read the command.
+  stop_agent || return 1
+  rm -f "$RECORD" "$RECORD.ready" "$RECORD.result"
   line="'$AGENT' $mode '$RECORD'"
   for argument in "$@"; do line+=" '$argument'"; done
   mac_step run "$line" || return 1
   for _ in {1..30}; do
-    [[ -s "$RECORD.pid" ]] && return 0
+    [[ -s "$RECORD.ready" ]] && return 0
     sleep 1
   done
   echo "The agent did not report ($(cat "$RECORD.result" 2>/dev/null || echo "no result"))." >&2
   return 1
 }
 
+# Ends the agent, if there is one. Fails while it still runs, and leaves its .pid so nothing else starts.
 stop_agent() {
+  local agent_pid
   [[ -s "$RECORD.pid" ]] || return 0
-  if [[ ! -s "$RECORD.result" ]]; then kill -TERM "$(cat "$RECORD.pid")" 2>/dev/null || true; fi
-  agent_ended "" || true
-  rm -f "$RECORD.pid"
+  agent_pid="$(cat "$RECORD.pid")"
+  if [[ ! -s "$RECORD.result" ]]; then kill -TERM "$agent_pid" 2>/dev/null || true; fi
+  for _ in {1..20}; do
+    if [[ -s "$RECORD.result" ]] || ! kill -0 "$agent_pid" 2>/dev/null; then
+      rm -f "$RECORD.pid"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "The agent (process $agent_pid) did not stop." >&2
+  return 1
 }
 
-# Waits for the agent's result; with a value, it has to be that one.
+# Waits for the agent's result, which has to be the given one.
 agent_ended() {
   for _ in {1..20}; do
     [[ -s "$RECORD.result" ]] && break
     sleep 1
   done
-  [[ -z "$1" || "$(cat "$RECORD.result" 2>/dev/null)" == "$1" ]] && return 0
+  [[ "$(cat "$RECORD.result" 2>/dev/null)" == "$1" ]] && return 0
   echo "The agent ended with \"$(cat "$RECORD.result" 2>/dev/null)\", not \"$1\"." >&2
   return 1
 }
@@ -343,7 +355,7 @@ check() {
   local name="$1" verdict=pass
   shift
   "$@" || { verdict=FAIL; FAILED=1; }
-  stop_agent
+  stop_agent || { verdict=FAIL; FAILED=1; }
   echo "$verdict: $name" | tee -a "$UPLOAD_DIR/result.txt"
 }
 

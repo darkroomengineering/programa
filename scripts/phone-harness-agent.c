@@ -9,12 +9,13 @@
 //   claude work <record>                    works on a turn
 //
 // It reports each state through the real `programa claude-hook`, in the order Claude Code fires its
-// hooks. Every byte the terminal sends it goes to <record> as it arrives, and its process id to
-// <record>.pid once the state is reported. What ended it goes to <record>.result: "allowed", "denied",
-// "picked N", "escape" or "stopped" (SIGTERM). A key its menu has no use for is recorded and ignored.
+// hooks. Its process id goes to <record>.pid at once and to <record>.ready once the state is reported. Every
+// byte the terminal sends it goes to <record> as it arrives. What ended it goes to <record>.result: "allowed",
+// "denied", "picked N", "escape" or "stopped" (SIGTERM). A key its menu has no use for is recorded and ignored,
+// and so is everything inside a bracketed paste.
 
-#include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -61,6 +62,45 @@ static void write_file(const char *record, const char *suffix, const char *text)
     fclose(file);
 }
 
+// Reads one byte and records it. 1 when there is one, 0 when none came within `wait` milliseconds (-1: no
+// limit), -1 when the terminal is gone or SIGTERM came.
+static int next_byte(int keys, int wait, unsigned char *byte) {
+    struct pollfd terminal = {.fd = STDIN_FILENO, .events = POLLIN};
+    int ready;
+    // In slices, so a SIGTERM that lands just before the wait still ends it.
+    do ready = poll(&terminal, 1, wait < 0 ? 500 : wait);
+    while (ready == 0 && wait < 0 && !stopped);
+    if (stopped || ready < 0) return -1;
+    if (ready == 0) return 0;
+    if (read(STDIN_FILENO, byte, 1) != 1) return -1;
+    if (write(keys, byte, 1) != 1) perror("claude: record");
+    return 1;
+}
+
+// Reads one key. An escape sequence is no key: it sets *key to 0, and the paste markers also set *pasting.
+// An ESC with nothing right behind it is the Esc key. Returns what next_byte does.
+static int next_key(int keys, int *pasting, unsigned char *key) {
+    int status = next_byte(keys, -1, key);
+    if (status != 1 || *key != 0x1b) return status;
+    unsigned char byte;
+    status = next_byte(keys, 50, &byte);
+    if (status != 1) return status < 0 ? status : 1;
+    *key = 0;
+    if (byte != '[') return 1;
+    char sequence[16];
+    size_t length = 0;
+    // Parameters, then one final byte from @ to ~.
+    while ((status = next_byte(keys, 50, &byte)) == 1) {
+        if (length < sizeof sequence - 1) sequence[length++] = (char)byte;
+        if (byte >= 0x40 && byte <= 0x7e) break;
+    }
+    if (status < 0) return status;
+    sequence[length] = 0;
+    if (!strcmp(sequence, "200~")) *pasting = 1;
+    if (!strcmp(sequence, "201~")) *pasting = 0;
+    return 1;
+}
+
 int main(int argc, char **argv) {
     const char *mode = argc > 1 ? argv[1] : "";
     int arguments = !strcmp(mode, "ask") ? 3 : !strcmp(mode, "bash") || !strcmp(mode, "edit") ? 1 : 0;
@@ -86,9 +126,10 @@ int main(int argc, char **argv) {
     raw.c_lflag &= ~(tcflag_t)(ICANON | ECHO);
     raw.c_iflag &= ~(tcflag_t)ICRNL;
     tcsetattr(STDIN_FILENO, TCSANOW, &raw);
-    // No SA_RESTART: SIGTERM has to end the read below.
+    // SIGTERM has to end the wait for a key.
     struct sigaction action = {.sa_handler = stop};
     sigaction(SIGTERM, &action, NULL);
+    write_file(record, ".pid", pid);
     // Bracketed paste, which Claude Code turns on too: a pasted message keeps its line breaks.
     printf("\033[?2004h");
 
@@ -124,20 +165,16 @@ int main(int argc, char **argv) {
     }
     fflush(stdout);
     if (failed) snprintf(result, sizeof result, "hook failed");
-    else write_file(record, ".pid", pid);
+    else write_file(record, ".ready", pid);
 
+    int pasting = 0;
     while (!*result) {
         unsigned char key;
-        ssize_t count = read(STDIN_FILENO, &key, 1);
-        if (stopped || (count < 0 && errno == EINTR)) {
-            snprintf(result, sizeof result, "stopped");
+        if (next_key(keys, &pasting, &key) != 1) {
+            snprintf(result, sizeof result, stopped ? "stopped" : "no terminal");
             break;
         }
-        if (count != 1) {
-            snprintf(result, sizeof result, "no terminal");
-            break;
-        }
-        if (write(keys, &key, 1) != 1) perror("claude: record");
+        if (pasting || !key) continue;
         int asks = !strcmp(mode, "bash") || !strcmp(mode, "edit");
         // Return takes the highlighted first choice.
         if (asks && (key == '1' || key == '\r')) snprintf(result, sizeof result, "allowed");
