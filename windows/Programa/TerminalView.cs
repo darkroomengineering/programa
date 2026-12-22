@@ -73,7 +73,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
     private bool _exitRaised;
     /// <summary>Codepoints <see cref="InputKeyDown"/> already sent in win32-input-mode, oldest first. The text box
     /// reports the same characters later, often after the key is up or the next one is down, so each stays
-    /// here until <see cref="CommitInput"/> drops its copy.</summary>
+    /// here until its copy is dropped, or until <see cref="SettleKeyEchoes"/> finds that none is coming.</summary>
     private readonly Queue<uint> _win32PendingEchoes = new();
     private ulong _paintedGeneration;
     private ulong _programStatusGeneration;
@@ -144,7 +144,11 @@ public sealed partial class TerminalView : UserControl, IDisposable
         _input.KeyDown += InputKeyDown;
         _input.KeyUp += InputKeyUp;
         _input.GotFocus += (_, _) => SetFocused(true);
-        _input.LostFocus += (_, _) => SetFocused(false);
+        _input.LostFocus += (_, _) =>
+        {
+            SettleKeyEchoes();
+            SetFocused(false);
+        };
         _root.Children.Add(_input);
 
         _retry.Content = Localizer.Get("TerminalRetry");
@@ -254,7 +258,8 @@ public sealed partial class TerminalView : UserControl, IDisposable
     /// <summary>Raised exactly once, the first time a terminal snapshot is painted.</summary>
     internal event Action? FirstSnapshotReady;
 
-    public void FocusTerminal() => _input.Focus(FocusState.Programmatic);
+    /// <summary>Puts keyboard focus in the terminal. False when WinUI refused it.</summary>
+    public bool FocusTerminal() => _input.Focus(FocusState.Programmatic);
 
     /// <summary>The shell's process id, or 0 before it starts.</summary>
     internal uint ShellPid => _session is null ? 0 : NativeTerminal.ShellPid(_session);
@@ -1173,9 +1178,19 @@ public sealed partial class TerminalView : UserControl, IDisposable
         NativeTerminal.Write(_session, typed);
     }
 
+    /// <summary>Takes what the text box already holds before the next key event is handled, then forgets the keys it did
+    /// not report. Windows queues a key's character ahead of the next key event, and the text box puts it in its text at
+    /// once; only TextChanged comes late. So a character missing from the text by now is not coming.</summary>
+    private void SettleKeyEchoes()
+    {
+        if (_composing) return;
+        if (string.IsNullOrEmpty(_input.Text)) WithoutKeyEchoes(string.Empty, _win32PendingEchoes);
+        else CommitInput();
+    }
+
     /// <summary>The text box's text without the leading characters that keys already sent. Copies arrive in key order,
     /// so a match also forgets the older keys in <paramref name="pending"/>: the text box never reported those. Text left
-    /// over belongs to no key, and forgets them all.</summary>
+    /// over belongs to no key, and forgets them all, as does an empty text box at a key event.</summary>
     internal static string WithoutKeyEchoes(string text, Queue<uint> pending)
     {
         var start = 0;
@@ -1184,7 +1199,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
             while (pending.Dequeue() != (uint)rune.Value) { }
             start += rune.Utf16SequenceLength;
         }
-        if (start < text.Length) pending.Clear();
+        if (text.Length == 0 || start < text.Length) pending.Clear();
         return text[start..];
     }
 
@@ -1204,6 +1219,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
         }
         if ((mode & NativeTerminal.ModeWin32Input) != 0)
         {
+            SettleKeyEchoes();
             // AltGr (Ctrl+Alt) lets the text box deliver the composed layout character via CommitInput.
             if (ctrl && alt) return;
             var scanCode = args.KeyStatus.ScanCode != 0 ? (ushort)args.KeyStatus.ScanCode : KeyboardLayout.ScanCode(args.Key);
@@ -1246,6 +1262,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
         if (args.Handled || _session is null || _composing || InCopyMode) return;
         var mode = NativeTerminal.Mode(_session);
         if ((mode & NativeTerminal.ModeWin32Input) == 0) return;
+        SettleKeyEchoes();
         var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down);
         var alt = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(CoreVirtualKeyStates.Down);
         var shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down);

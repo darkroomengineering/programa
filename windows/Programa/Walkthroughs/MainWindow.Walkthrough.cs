@@ -33,7 +33,8 @@ public sealed partial class MainWindow
         _walkthroughHandover = handover;
     }
 
-    /// <summary>What the first launch left. Its fixture folder is deleted at the end, so it must be one a walkthrough made.</summary>
+    /// <summary>What the first launch left. Its fixture folder is deleted at the end, so it must be the one that launch
+    /// made: the folder's owner file names the data folder both launches share, which no other run uses.</summary>
     private static WalkthroughHandover WalkthroughTakeOver(Walkthrough.Request request)
     {
         var handover = JsonSerializer.Deserialize<WalkthroughHandover>(File.ReadAllText(WalkthroughHandoverPath(request)))
@@ -41,10 +42,22 @@ public sealed partial class MainWindow
         if (Path.GetDirectoryName(handover.Fixtures) != Path.TrimEndingDirectorySeparator(Path.GetTempPath()) ||
             !Path.GetFileName(handover.Fixtures).StartsWith(WalkthroughFixturePrefix, StringComparison.Ordinal))
             throw new InvalidDataException($"{handover.Fixtures} is not a walkthrough's fixture folder");
+        var owner = Path.Combine(handover.Fixtures, WalkthroughOwnerFile);
+        if (!File.Exists(owner) || File.ReadAllText(owner) != request.DataFolder)
+            throw new InvalidDataException($"{handover.Fixtures} does not belong to the run in {request.DataFolder}");
         return handover;
     }
 
+    /// <summary>A new fixture folder that says which run it belongs to.</summary>
+    private static string WalkthroughMakeFixtures(Walkthrough.Request request)
+    {
+        var folder = Directory.CreateTempSubdirectory(WalkthroughFixturePrefix).FullName;
+        File.WriteAllText(Path.Combine(folder, WalkthroughOwnerFile), request.DataFolder);
+        return folder;
+    }
+
     private const string WalkthroughFixturePrefix = "programa-walkthrough-";
+    private const string WalkthroughOwnerFile = "walkthrough-owner.txt";
 
     private async Task RunWalkthroughAsync(Walkthrough.Request request)
     {
@@ -54,7 +67,7 @@ public sealed partial class MainWindow
         try
         {
             if (request.WalkthroughRestarted) _walkthroughHandover = WalkthroughTakeOver(request);
-            _walkthroughFixtures = _walkthroughHandover?.Fixtures ?? Directory.CreateTempSubdirectory(WalkthroughFixturePrefix).FullName;
+            _walkthroughFixtures = _walkthroughHandover?.Fixtures ?? WalkthroughMakeFixtures(request);
             // Claude's own session store is never read: the scenes that need one write it here.
             AgentSessions.ClaudeProjects = Directory.CreateDirectory(Path.Combine(_walkthroughFixtures, "claude-projects")).FullName;
             run.Begin("setup");
