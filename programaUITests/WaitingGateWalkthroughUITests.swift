@@ -134,9 +134,14 @@ final class WaitingGateWalkthroughUITests: XCTestCase {
         return found["mission_parent_workspace_id"] as? String
     }
 
+    /// The terminal's text once it has stopped changing.
     private func terminalText(_ place: Place) throws -> String {
+        let deadline = Date().addingTimeInterval(20)
         var last = "", stable = 0
         while stable < 5 {
+            guard Date() < deadline else {
+                throw GateSocket.Failure(description: "the terminal kept changing for 20 seconds, latest text:\n\(last)")
+            }
             RunLoop.current.run(until: Date().addingTimeInterval(0.3))
             let next = try socket.call("surface.read_text", ["surface_id": place.surface])["text"] as? String ?? ""
             stable = next == last ? stable + 1 : 0
@@ -192,7 +197,7 @@ final class WaitingGateWalkthroughUITests: XCTestCase {
 
 /// Line-delimited JSON over the app's control socket.
 private final class GateSocket {
-    private struct Failure: Error, CustomStringConvertible { let description: String }
+    struct Failure: Error, CustomStringConvertible { let description: String }
 
     private var descriptor: Int32 = -1
     private var buffer = Data()
