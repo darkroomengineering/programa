@@ -115,6 +115,13 @@ struct SettingsAutomationPane: View {
                             RoundedRectangle(cornerRadius: 6)
                                 .stroke(Color(nsColor: .separatorColor), lineWidth: 0.5)
                         )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9)
+                                .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 3)
+                                .padding(-3)
+                                .opacity(trustedDirectoriesEditorFocused ? 1 : 0)
+                                .allowsHitTesting(false)
+                        )
                         .focused($trustedDirectoriesEditorFocused)
                         .accessibilityLabel(SettingsItem.trustedDirectories.title())
                         .onChange(of: trustedDirectoriesEditorFocused) { _, isFocused in
