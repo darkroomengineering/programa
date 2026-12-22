@@ -489,6 +489,7 @@ struct SessionWorkspaceSnapshot: Codable, Sendable {
     var id: UUID? = nil
     var referenceID: UUID? = nil
     var worktreeParentWorkspaceId: UUID? = nil
+    var missionParentWorkspaceId: UUID? = nil
 }
 
 extension SessionWorkspaceSnapshot {
@@ -496,7 +497,7 @@ extension SessionWorkspaceSnapshot {
         case processTitle, customTitle, customDescription, customColor, isPinned
         case currentDirectory, focusedPanelId, layout, panels, statusEntries, logEntries
         case progress, gitBranch, worktreeRole, worktreeBranch, id, referenceID
-        case worktreeParentWorkspaceId
+        case worktreeParentWorkspaceId, missionParentWorkspaceId
         // The fields snapshots saved before `worktreeRole`. Still written, derived from the role,
         // so a build that predates `worktreeRole` restores folders from a newer snapshot.
         case worktreeFolderId, worktreeFolderRepoRoot, isWorktreeFolder, isWorktreeFolderCollapsed
@@ -531,6 +532,7 @@ extension SessionWorkspaceSnapshot {
         id = try container.decodeIfPresent(UUID.self, forKey: .id)
         referenceID = try container.decodeIfPresent(UUID.self, forKey: .referenceID)
         worktreeParentWorkspaceId = try container.decodeIfPresent(UUID.self, forKey: .worktreeParentWorkspaceId)
+        missionParentWorkspaceId = try container.decodeIfPresent(UUID.self, forKey: .missionParentWorkspaceId)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -561,6 +563,7 @@ extension SessionWorkspaceSnapshot {
         try container.encodeIfPresent(id, forKey: .id)
         try container.encodeIfPresent(referenceID, forKey: .referenceID)
         try container.encodeIfPresent(worktreeParentWorkspaceId, forKey: .worktreeParentWorkspaceId)
+        try container.encodeIfPresent(missionParentWorkspaceId, forKey: .missionParentWorkspaceId)
     }
 }
 

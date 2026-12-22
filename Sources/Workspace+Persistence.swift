@@ -69,7 +69,8 @@ extension Workspace {
             worktreeBranch: worktreeBranch,
             id: id,
             referenceID: referenceID,
-            worktreeParentWorkspaceId: worktreeParentWorkspaceId
+            worktreeParentWorkspaceId: worktreeParentWorkspaceId,
+            missionParentWorkspaceId: missionParentWorkspaceId
         )
     }
 
@@ -156,6 +157,7 @@ extension Workspace {
         }
         worktreeBranch = normalizedSidebarBranchName(snapshot.worktreeBranch)
         worktreeParentWorkspaceId = nil
+        missionParentWorkspaceId = nil
 
         // Status entries and agent PIDs are ephemeral runtime state tied to running
         // processes (e.g. claude_code "Running"). Don't restore them across app

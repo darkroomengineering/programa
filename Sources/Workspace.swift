@@ -24,6 +24,14 @@ final class Workspace: Identifiable, ObservableObject {
     /// Transient parent used for helpers that run in their own nested workspace. Agent
     /// relationships intentionally do not persist: restored workspaces return to the top level.
     @Published var agentParentWorkspaceId: UUID?
+    /// The workspace this one is grouped under by `workspace.set_parent`, such as a mission's lead.
+    /// Only a place in the sidebar: it carries no worktree cleanup and no helper supervision.
+    @Published var missionParentWorkspaceId: UUID?
+    /// The workspace this row nests under in the sidebar. A mission group is only set while the
+    /// workspace is nested no other way, so its live link outranks a helper link whose parent closed.
+    var sidebarParentWorkspaceId: UUID? {
+        missionParentWorkspaceId ?? worktreeParentWorkspaceId ?? agentParentWorkspaceId
+    }
     /// Transient title for a helper workspace. Manual names take priority, while shell/process
     /// titles remain available underneath it if the helper relationship is later cleared.
     @Published var automaticAgentTitle: String? = nil {
@@ -244,6 +252,7 @@ final class Workspace: Identifiable, ObservableObject {
             sidebarObservationSignal($isPinned),
             sidebarObservationSignal($customColor),
             sidebarObservationSignal($agentParentWorkspaceId),
+            sidebarObservationSignal($missionParentWorkspaceId),
         ]
 
         return Publishers.MergeMany(publishers).eraseToAnyPublisher()
