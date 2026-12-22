@@ -296,6 +296,20 @@ struct PendingReviewRow: View {
     }
 }
 
+extension View {
+    /// Makes a plain Button exactly one Tab stop, with or without Full Keyboard Access, that
+    /// activates on Space. `.focusable()` alone puts a stop around the Button that takes focus but
+    /// ignores Space, and Full Keyboard Access adds the Button inside it as a second stop.
+    func singleKeyboardStop(onActivate: @escaping () -> Void) -> some View {
+        focusable(false)
+            .focusable()
+            .onKeyPress(.space, phases: .down) { _ in
+                onActivate()
+                return .handled
+            }
+    }
+}
+
 private struct PendingReviewDefaultActionModifier: ViewModifier {
     let isActive: Bool
 

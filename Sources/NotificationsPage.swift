@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Tagged focus identifier across sections of the local attention list so pending reviews,
-/// terminal notifications, and companion items reconcile keyboard focus without ID collisions.
+/// Tagged focus identifier across sections of the local attention list so approval gates, pending
+/// reviews, terminal notifications, and companion items reconcile keyboard focus without ID collisions.
 nonisolated enum AttentionFocusID: Hashable, Sendable {
+    case approvalGate(UUID)
     case pendingReview(String)
     case notification(UUID)
 }
@@ -26,6 +27,7 @@ struct NotificationsPage: View {
     @Binding var selection: SidebarSelection
     @FocusState private var focusedItemId: AttentionFocusID?
     @State private var unreadOnly = false
+    @ObservedObject private var waitingGates = WaitingGates.shared
     @ObservedObject private var pendingReviewStore = PendingReviewStore.shared
     @ObservedObject private var keyboardShortcutSettingsObserver = KeyboardShortcutSettingsObserver.shared
 
@@ -34,11 +36,19 @@ struct NotificationsPage: View {
             header
             Divider()
 
-            if visibleNotifications.isEmpty && pendingReviewStore.items.isEmpty && pendingReviewStore.lastNotice == nil {
+            if waitingGates.rows.isEmpty && visibleNotifications.isEmpty
+                && pendingReviewStore.items.isEmpty && pendingReviewStore.lastNotice == nil {
                 emptyState
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
+                        WaitingGateSection(gates: waitingGates, compact: false, focusedItemId: $focusedItemId)
+
+                        if !waitingGates.rows.isEmpty && !(pendingReviewStore.items.isEmpty && visibleNotifications.isEmpty) {
+                            Divider()
+                                .padding(.vertical, 4)
+                        }
+
                         PendingReviewSection(
                             store: pendingReviewStore,
                             compact: false,
@@ -91,6 +101,7 @@ struct NotificationsPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
+            waitingGates.refresh()
             pendingReviewStore.refreshProjection(fetchMissingReadiness: true)
             reconcileFocus(initialize: true)
         }
@@ -99,6 +110,7 @@ struct NotificationsPage: View {
         }
         .onChange(of: selection) {
             if selection == .notifications {
+                waitingGates.refresh()
                 pendingReviewStore.refreshProjection(fetchMissingReadiness: true)
             }
             reconcileFocus(initialize: true)
@@ -110,7 +122,8 @@ struct NotificationsPage: View {
     }
 
     private var visibleFocusIds: [AttentionFocusID] {
-        pendingReviewStore.items.map { .pendingReview($0.id) }
+        waitingGates.rows.map { .approvalGate($0.id) }
+            + pendingReviewStore.items.map { .pendingReview($0.id) }
             + visibleNotifications.map { .notification($0.id) }
     }
 

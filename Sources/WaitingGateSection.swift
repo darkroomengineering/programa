@@ -1,0 +1,297 @@
+import SwiftUI
+
+/// "Waiting for You": the approval gates that need a decision, at the top of `NotificationsPage`
+/// and the notifications popover.
+struct WaitingGateSection: View {
+    @ObservedObject var gates: WaitingGates
+    let compact: Bool
+    /// The list's own row focus when it has one, so a settled row hands focus to the next.
+    var focusedItemId: FocusState<AttentionFocusID?>.Binding?
+    var onOpen: () -> Void = {}
+
+    @FocusState private var localFocus: AttentionFocusID?
+
+    var body: some View {
+        if !gates.rows.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text(String(localized: "waitingGate.section.title", defaultValue: "Waiting for You"))
+                        .font(compact ? .subheadline.weight(.semibold) : .headline)
+                        .foregroundColor(.primary)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("\(gates.rows.count)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(.secondary)
+                        .accessibilityHidden(true)
+                }
+                ForEach(gates.rows) { row in
+                    WaitingGateRow(
+                        row: row,
+                        gates: gates,
+                        compact: compact,
+                        focus: focusedItemId ?? $localFocus,
+                        onOpen: onOpen
+                    )
+                }
+            }
+            .onChange(of: gates.rows.map(\.id)) { _, ids in
+                // Moves on only from a row that left; a new gate never takes focus.
+                guard focusedItemId == nil, case .approvalGate(let id) = localFocus, !ids.contains(id) else { return }
+                localFocus = ids.first.map { .approvalGate($0) }
+            }
+        }
+    }
+}
+
+private struct WaitingGateRow: View {
+    let row: WaitingGate
+    let gates: WaitingGates
+    let compact: Bool
+    let focus: FocusState<AttentionFocusID?>.Binding
+    let onOpen: () -> Void
+
+    @State private var isExpanded = false
+    @State private var isHovering = false
+    /// Set by this row's own button, so a draft left open elsewhere never takes focus.
+    @State private var startedFeedback = false
+    @FocusState private var isWriting: Bool
+
+    private var focusID: AttentionFocusID { .approvalGate(row.id) }
+    private var isFocused: Bool { focus.wrappedValue == focusID }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            openButton
+            summary
+            switch row.phase {
+            case .waiting: decisions(enabled: true)
+            case .settling: decisions(enabled: false)
+            case .composing(let draft): composer(draft)
+            case .ended(let ending, let feedback): outcome(ending, feedback)
+            }
+        }
+        .padding(compact ? 10 : 12)
+        .background(
+            RoundedRectangle(cornerRadius: compact ? 8 : 10)
+                .fill(Color(nsColor: .controlBackgroundColor))
+                .overlay(
+                    RoundedRectangle(cornerRadius: compact ? 8 : 10)
+                        .strokeBorder(programaAccentColor(), lineWidth: (isHovering || isFocused) ? 1.5 : 0)
+                )
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("WaitingGate.\(row.id.uuidString)")
+    }
+
+    // MARK: - Gate
+
+    /// The row's focus target, so Return on a focused row goes to the workspace and never decides.
+    private var openButton: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(verbatim: row.gate.title)
+                        .font(compact ? .subheadline.weight(.semibold) : .headline)
+                        .foregroundColor(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Text(openTitle)
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(programaAccentColor())
+                }
+                HStack(spacing: 10) {
+                    Text(verbatim: row.place.workspaceTitle)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    HStack(spacing: 4) {
+                        Image(systemName: verdictIcon)
+                            .foregroundColor(verdictColor)
+                        Text(WaitingGates.verdict(row.gate.proofVerdict))
+                            .foregroundColor(.primary)
+                    }
+                    .fixedSize()
+                    if let prLabel = row.gate.prLabel {
+                        Text(verbatim: prLabel)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .font(.caption)
+            }
+            .frame(maxWidth: .infinity, minHeight: compact ? 36 : 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .singleKeyboardStop(onActivate: open)
+        .focused(focus, equals: focusID)
+        .keyboardShortcut(isFocused ? .defaultAction : nil)
+        .onHover { isHovering = $0 }
+        .accessibilityIdentifier("WaitingGateOpen.\(row.id.uuidString)")
+        .accessibilityLabel(
+            [row.gate.title, row.place.workspaceTitle, WaitingGates.verdict(row.gate.proofVerdict), row.gate.prLabel]
+                .compactMap { $0 }.joined(separator: ", ")
+        )
+        .accessibilityHint(openTitle)
+        .accessibilityAction { open() }
+    }
+
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: row.gate.summary)
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .lineLimit(isExpanded ? nil : 3)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                // The whole text, also while the row shows only its start.
+                .accessibilityLabel(row.gate.summary)
+            if mayBeCut {
+                action(
+                    isExpanded
+                        ? String(localized: "notifications.showLess", defaultValue: "Show less")
+                        : String(localized: "notifications.showMore", defaultValue: "Show full message"),
+                    id: "More"
+                ) { isExpanded.toggle() }
+                    .buttonStyle(.link)
+            }
+        }
+    }
+
+    /// Whether three lines at the popover's narrowest could cut the summary short. Bytes stand in
+    /// for width: a Japanese character is about two columns wide and three bytes long.
+    private var mayBeCut: Bool {
+        row.gate.summary.utf8.count > 160 || row.gate.summary.split(separator: "\n", omittingEmptySubsequences: false).count > 3
+    }
+
+    // MARK: - Decisions
+
+    private func decisions(enabled: Bool) -> some View {
+        HStack(spacing: 8) {
+            action(String(localized: "waitingGate.action.approve", defaultValue: "Approve"), id: "Approve") {
+                keepFocusInRow()
+                gates.approve(row.id)
+            }
+            action(String(localized: "waitingGate.action.requestChanges", defaultValue: "Request Changes…"), id: "RequestChanges") {
+                startedFeedback = true
+                gates.beginFeedback(row.id)
+            }
+            action(String(localized: "waitingGate.action.hold", defaultValue: "Hold"), id: "Hold") {
+                keepFocusInRow()
+                gates.hold(row.id)
+            }
+        }
+        .buttonStyle(.bordered)
+        .disabled(!enabled)
+    }
+
+    private func composer(_ draft: String) -> some View {
+        let label = String(localized: "waitingGate.feedback.label", defaultValue: "What should change?")
+        let problem = WaitingGate.problem(with: draft)
+        return VStack(alignment: .leading, spacing: 6) {
+            TextField(
+                label,
+                text: Binding(get: { draft }, set: { gates.editFeedback(row.id, $0) }),
+                axis: .vertical
+            )
+            .lineLimit(2...6)
+            .textFieldStyle(.roundedBorder)
+            .focused($isWriting)
+            .onSubmit(send)
+            .accessibilityLabel(label)
+            .accessibilityIdentifier("WaitingGateFeedback.\(row.id.uuidString)")
+            .onAppear {
+                if startedFeedback { isWriting = true }
+                startedFeedback = false
+            }
+            if problem == .tooLong {
+                Text(String(localized: "waitingGate.feedback.tooLong", defaultValue: "Too long to send whole. Shorten it."))
+                    .font(.caption)
+                    .foregroundColor(.primary)
+            }
+            HStack(spacing: 8) {
+                action(String(localized: "waitingGate.feedback.send", defaultValue: "Send Feedback"), id: "Send", perform: send)
+                    .disabled(problem != nil)
+                action(String(localized: "waitingGate.feedback.cancel", defaultValue: "Cancel"), id: "Cancel") {
+                    keepFocusInRow()
+                    gates.cancelFeedback(row.id)
+                }
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+
+    private func outcome(_ ending: WaitingGate.Ending, _ feedback: String?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(WaitingGates.message(for: ending), systemImage: "info.circle")
+                .font(.caption.weight(.medium))
+                .foregroundColor(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("WaitingGateOutcome.\(row.id.uuidString)")
+            if let feedback {
+                Text(verbatim: feedback)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            action(String(localized: "waitingGate.action.dismiss", defaultValue: "Dismiss"), id: "Dismiss") {
+                keepFocusInRow()
+                gates.dismiss(row.id)
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+
+    // MARK: - Actions
+
+    private func action(_ title: String, id: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            Text(title).frame(minHeight: compact ? nil : 32)
+        }
+        .controlSize(compact ? .small : .regular)
+        .singleKeyboardStop(onActivate: perform)
+        .accessibilityIdentifier("WaitingGate\(id).\(row.id.uuidString)")
+        .accessibilityAction(.default, perform)
+    }
+
+    private func open() {
+        AppDelegate.shared?.openNotification(
+            tabId: row.place.workspaceID, surfaceId: row.place.surfaceID, notificationId: nil
+        )
+        onOpen()
+    }
+
+    private func send() {
+        guard case .composing(let draft) = row.phase, WaitingGate.problem(with: draft) == nil else { return }
+        keepFocusInRow()
+        gates.sendFeedback(row.id)
+    }
+
+    /// The pressed control is about to go; the row holds focus so the list can pass it on.
+    private func keepFocusInRow() {
+        focus.wrappedValue = focusID
+    }
+
+    private var openTitle: String {
+        String(localized: "waitingGate.action.open", defaultValue: "Go to Workspace")
+    }
+
+    private var verdictIcon: String {
+        switch row.gate.proofVerdict {
+        case .pass: "checkmark.circle.fill"
+        case .fail: "xmark.circle.fill"
+        case .cannotTell: "questionmark.circle"
+        }
+    }
+
+    private var verdictColor: Color {
+        switch row.gate.proofVerdict {
+        case .pass: .green
+        case .fail: .red
+        case .cannotTell: .secondary
+        }
+    }
+}

@@ -1846,6 +1846,7 @@ class TabManager: ObservableObject {
         // #167 workspace_lifecycle "closed" event -- single funnel point for both UI-driven and
         // socket-driven (workspace.close) closure.
         PendingReviewStore.shared.workspaceClosed(closedWorkspaceId)
+        WaitingGates.shared.refresh()
         WorkspaceCIFailureTrigger.shared.workspaceClosed(closedWorkspaceId)
         SocketEventBroadcaster.shared.publishWorkspaceLifecycle(kind: "closed", workspaceId: closedWorkspaceId, title: closedWorkspaceTitle)
     }

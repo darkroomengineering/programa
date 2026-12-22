@@ -331,6 +331,8 @@
 		D8C600000000000000000002 /* PendingReviewModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C600000000000000000001 /* PendingReviewModels.swift */; };
 		D8C600000000000000000004 /* PendingReviewStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C600000000000000000003 /* PendingReviewStore.swift */; };
 		D8C600000000000000000006 /* PendingReviewRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C600000000000000000005 /* PendingReviewRow.swift */; };
+		D8C70000000000000000000A /* WaitingGateSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C700000000000000000009 /* WaitingGateSection.swift */; };
+		D8C700000000000000000008 /* WaitingGates.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C700000000000000000007 /* WaitingGates.swift */; };
 		D8C700000000000000000004 /* TerminalController+WorkspaceParent.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C700000000000000000003 /* TerminalController+WorkspaceParent.swift */; };
 		D8C700000000000000000002 /* TabManager+MissionGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C700000000000000000001 /* TabManager+MissionGroup.swift */; };
 		A3C4CE000000000000000002 /* ReviewCheckpointStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3C4CE000000000000000001 /* ReviewCheckpointStore.swift */; };
@@ -560,6 +562,7 @@
 					D8B400000000000000000004 /* ReviewMergeReadinessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B400000000000000000003 /* ReviewMergeReadinessTests.swift */; };
 					A76100000000000000000004 /* RunSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A76100000000000000000003 /* RunSnapshotTests.swift */; };
 					D8C600000000000000000008 /* PendingReviewAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C600000000000000000007 /* PendingReviewAttentionTests.swift */; };
+					D8C70000000000000000000C /* WaitingGatesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C70000000000000000000B /* WaitingGatesTests.swift */; };
 					D8C700000000000000000006 /* MissionGroupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C700000000000000000005 /* MissionGroupTests.swift */; };
 					A3C4CE000000000000000004 /* ReviewCheckpointStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3C4CE000000000000000003 /* ReviewCheckpointStoreTests.swift */; };
 		DA7A10CA710E000000000003 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = DA7A10CA710E000000000001 /* Localizable.xcstrings */; };
@@ -1055,6 +1058,8 @@
 		D8C600000000000000000001 /* PendingReviewModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingReviewModels.swift; sourceTree = "<group>"; };
 		D8C600000000000000000003 /* PendingReviewStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingReviewStore.swift; sourceTree = "<group>"; };
 		D8C600000000000000000005 /* PendingReviewRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingReviewRow.swift; sourceTree = "<group>"; };
+		D8C700000000000000000009 /* WaitingGateSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaitingGateSection.swift; sourceTree = "<group>"; };
+		D8C700000000000000000007 /* WaitingGates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaitingGates.swift; sourceTree = "<group>"; };
 		D8C700000000000000000003 /* TerminalController+WorkspaceParent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalController+WorkspaceParent.swift"; sourceTree = "<group>"; };
 		D8C700000000000000000001 /* TabManager+MissionGroup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TabManager+MissionGroup.swift"; sourceTree = "<group>"; };
 		A3C4CE000000000000000001 /* ReviewCheckpointStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewCheckpointStore.swift; sourceTree = "<group>"; };
@@ -1276,6 +1281,7 @@
 				D8B400000000000000000003 /* ReviewMergeReadinessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewMergeReadinessTests.swift; sourceTree = "<group>"; };
 				A76100000000000000000003 /* RunSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunSnapshotTests.swift; sourceTree = "<group>"; };
 				D8C600000000000000000007 /* PendingReviewAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingReviewAttentionTests.swift; sourceTree = "<group>"; };
+				D8C70000000000000000000B /* WaitingGatesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaitingGatesTests.swift; sourceTree = "<group>"; };
 				D8C700000000000000000005 /* MissionGroupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MissionGroupTests.swift; sourceTree = "<group>"; };
 				A3C4CE000000000000000003 /* ReviewCheckpointStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewCheckpointStoreTests.swift; sourceTree = "<group>"; };
 		DA7A10CA710E000000000001 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
@@ -1841,6 +1847,8 @@
 				D8C600000000000000000001 /* PendingReviewModels.swift */,
 				D8C600000000000000000003 /* PendingReviewStore.swift */,
 				D8C600000000000000000005 /* PendingReviewRow.swift */,
+				D8C700000000000000000009 /* WaitingGateSection.swift */,
+				D8C700000000000000000007 /* WaitingGates.swift */,
 				D8C700000000000000000003 /* TerminalController+WorkspaceParent.swift */,
 				D8C700000000000000000001 /* TabManager+MissionGroup.swift */,
 				A3C4CE000000000000000001 /* ReviewCheckpointStore.swift */,
@@ -2063,6 +2071,7 @@
 					D8B400000000000000000003 /* ReviewMergeReadinessTests.swift */,
 					A76100000000000000000003 /* RunSnapshotTests.swift */,
 					D8C600000000000000000007 /* PendingReviewAttentionTests.swift */,
+					D8C70000000000000000000B /* WaitingGatesTests.swift */,
 					D8C700000000000000000005 /* MissionGroupTests.swift */,
 					A1D00000000000000000000A /* PaneHandoffFormatterTests.swift */,
 					830B00000000000000000006 /* PaneLaunchdSpawnerTests.swift */,
@@ -2647,6 +2656,8 @@
 				D8C600000000000000000002 /* PendingReviewModels.swift in Sources */,
 				D8C600000000000000000004 /* PendingReviewStore.swift in Sources */,
 				D8C600000000000000000006 /* PendingReviewRow.swift in Sources */,
+				D8C70000000000000000000A /* WaitingGateSection.swift in Sources */,
+				D8C700000000000000000008 /* WaitingGates.swift in Sources */,
 				D8C700000000000000000004 /* TerminalController+WorkspaceParent.swift in Sources */,
 				D8C700000000000000000002 /* TabManager+MissionGroup.swift in Sources */,
 				A3C4CE000000000000000002 /* ReviewCheckpointStore.swift in Sources */,
@@ -2757,6 +2768,7 @@
 					D8B400000000000000000004 /* ReviewMergeReadinessTests.swift in Sources */,
 					A76100000000000000000004 /* RunSnapshotTests.swift in Sources */,
 					D8C600000000000000000008 /* PendingReviewAttentionTests.swift in Sources */,
+					D8C70000000000000000000C /* WaitingGatesTests.swift in Sources */,
 					D8C700000000000000000006 /* MissionGroupTests.swift in Sources */,
 					A1D00000000000000000000B /* PaneHandoffFormatterTests.swift in Sources */,
 					830B00000000000000000005 /* PaneLaunchdSpawnerTests.swift in Sources */,

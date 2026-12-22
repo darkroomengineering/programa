@@ -242,6 +242,10 @@ final class WorkspaceApprovalGateStore: @unchecked Sendable {
     static let shared = WorkspaceApprovalGateStore()
     static let maxEntries = 200
     static let maxReceiptsPerGate = 32
+    /// Feedback past this many UTF-8 bytes is cut before it is typed into the terminal.
+    nonisolated static let maxDeliveredFeedbackBytes = 3400
+    /// Posted by a store, on whichever thread changed it, after any gate opens or settles.
+    nonisolated static let didChangeNotification = Notification.Name("WorkspaceApprovalGateStoreDidChange")
 
     private let lock = NSLock()
     private let ioLock = NSLock()
@@ -618,7 +622,7 @@ final class WorkspaceApprovalGateStore: @unchecked Sendable {
 
     nonisolated static func formatChangesRequestedMessage(title: String, feedback: String) -> String {
         let cleanTitle = sanitizeForSurfaceDelivery(title, maxBytes: 256)
-        let cleanFeedback = sanitizeForSurfaceDelivery(feedback, maxBytes: 3400)
+        let cleanFeedback = sanitizeForSurfaceDelivery(feedback, maxBytes: maxDeliveredFeedbackBytes)
         return "Changes requested on approval gate \"\(cleanTitle)\": \(cleanFeedback)"
     }
 
@@ -801,6 +805,7 @@ final class WorkspaceApprovalGateStore: @unchecked Sendable {
     }
 
     private func notifyMutation() {
+        NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
         if let onMutation {
             onMutation()
         } else if self === Self.shared {
