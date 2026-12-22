@@ -93,8 +93,11 @@ struct SettingsPane {
         let row = lines.filter {
             $0.frame.maxX <= node.frame.minX + 1 && $0.frame.minY < node.frame.maxY + 6 && $0.frame.maxY > node.frame.minY - 6
         }.min { $0.frame.minY < $1.frame.minY }
+        // macOS text views have no enabled attribute (reading it fails with -25205, attribute unsupported),
+        // and XCUITest reports what is missing as disabled.
+        let isEnabled = node.isEnabled || node.elementType == .textView
         return Control(type: node.elementType, name: own ?? row?.text ?? "", hasOwnName: own != nil,
-                       value: node.value.map { "\($0)" } ?? "", frame: node.frame, isEnabled: node.isEnabled,
+                       value: node.value.map { "\($0)" } ?? "", frame: node.frame, isEnabled: isEnabled,
                        radioGroup: radioGroup, index: index)
     }
 
