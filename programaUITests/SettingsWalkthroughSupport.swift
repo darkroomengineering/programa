@@ -38,7 +38,7 @@ struct SettingsPane {
     let scrollerIndex: Int
 
     private static let controlTypes: Set<XCUIElement.ElementType> = [
-        .button, .checkBox, .switch, .toggle, .popUpButton, .menuButton, .radioButton, .textField, .secureTextField,
+        .button, .checkBox, .switch, .toggle, .popUpButton, .menuButton, .radioButton, .textField, .secureTextField, .searchField,
         .textView, .slider, .colorWell, .link, .stepper, .comboBox, .segmentedControl, .disclosureTriangle,
     ]
 

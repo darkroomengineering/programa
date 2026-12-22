@@ -177,6 +177,7 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
         }
         var held: (stop: String, key: String, frame: CGRect, top: CGFloat, picture: XCUIScreenshot)?
         var repeats = 0
+        var earlier = (top: try readPane(window).top, picture: window.screenshot())
         while stops.count < maxStops, pressesOutside < 10 {
             // Tab types a tab in a text area; Control-Tab leaves it.
             app.typeKey(.tab, modifierFlags: stops.last?.control.type == .textView ? .control : [])
@@ -185,15 +186,22 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
             pane = focus.pane
             let picture = window.screenshot()
             let elements = focus.focused.map { "type \($0.elementType.rawValue) “\($0.spokenText)” \($0.frame)" }
-            presses.append("\(presses.count + 1): \(focus.stop?.control.summary ?? "outside the pane") [\(elements.joined(separator: ", "))]")
-            if let before = held, before.key != focus.stop?.key {
+            // SwiftUI never reports focus on a radio group, so the ring that appears on it is looked for.
+            let stop = focus.stop ?? (abs(pane.top - earlier.top) >= 1 ? nil : zip(pane.keys, pane.controls).first { _, control in
+                control.radioGroup != nil && control.radioGroup != stops.last?.control.radioGroup && pane.shows(control.frame)
+                    && looksDifferent(control.frame, earlier.picture, picture, in: window)
+            }.map { (key: $0.0, control: $0.1) })
+            earlier = (pane.top, picture)
+            presses.append("\(presses.count + 1): \(stop?.control.summary ?? "outside the pane") "
+                + (focus.stop == nil && stop != nil ? "[seen on screen, not reported]" : "[\(elements.joined(separator: ", "))]"))
+            if let before = held, before.key != stop?.key {
                 // A pane that scrolled looks different for another reason, so only a still one is compared.
                 if abs(pane.top - before.top) < 1, !looksDifferent(before.frame, before.picture, picture, in: window) {
                     note("nothing shows that focus is on \(before.stop)", before.picture)
                 }
                 held = nil
             }
-            guard let (key, control) = focus.stop else {
+            guard let (key, control) = stop else {
                 if !stops.isEmpty { break }
                 pressesOutside += 1
                 continue
