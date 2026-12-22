@@ -35,6 +35,24 @@ public sealed class KeyEncodingTests
         Assert.AreEqual("\x1b[1;5A", Encode(VirtualKey.Up, ctrl: true, kitty: true));
         Assert.AreEqual("", Encode(VirtualKey.A, kitty: true));
     }
+
+    [TestMethod]
+    public void TextBoxCopiesOfKeysAlreadySentAreDropped()
+    {
+        var pending = new Queue<uint>(['k', 'e', 'y']);
+        // The text box reports late: two keys at once, then the third.
+        Assert.AreEqual("", TerminalView.WithoutKeyEchoes("ke", pending));
+        Assert.AreEqual("", TerminalView.WithoutKeyEchoes("y", pending));
+        // Text no key sent goes through whole.
+        Assert.AreEqual("hello", TerminalView.WithoutKeyEchoes("hello", pending));
+        pending.Enqueue('n');
+        Assert.AreEqual("é", TerminalView.WithoutKeyEchoes("né", pending));
+        // A key the text box never reported does not double the next one.
+        pending.Enqueue('a');
+        pending.Enqueue('b');
+        Assert.AreEqual("", TerminalView.WithoutKeyEchoes("b", pending));
+        Assert.AreEqual(0, pending.Count);
+    }
 }
 
 [TestClass]
