@@ -396,6 +396,31 @@ final class BrowseeTrustTests: XCTestCase {
         }
     }
 
+    /// Resume on a pane whose shell died opens a new pane for the same agent. The user asked to
+    /// resume it, not to trust it, so Browsee is still told the agent's first pane.
+    @MainActor
+    func testAgentResumedFromADeadPaneKeepsItsFirstPaneID() throws {
+        try withAutoResume(false) { target in
+            let manager = TabManager()
+            let workspace = try XCTUnwrap(manager.selectedWorkspace)
+            defer { workspace.teardownAllPanels() }
+            let origin = try XCTUnwrap(workspace.focusedPanelId)
+
+            var dead = origin
+            for _ in 0..<2 {
+                AgentResumeStore.shared.restore(target, panelId: dead)
+                workspace.interruptedAgentPanels[dead] = .paneDead
+                workspace.handleInterruptedAgentAction(.resume, panelId: dead)
+
+                let resumed = try XCTUnwrap(workspace.focusedPanelId)
+                addTeardownBlock { @MainActor in AgentResumeStore.shared.forget(panelId: resumed) }
+                XCTAssertNotEqual(resumed, dead)
+                XCTAssertEqual(BrowseeTrustOrigins.shared.reported(forPanelId: resumed), origin)
+                dead = resumed
+            }
+        }
+    }
+
     /// The workspace's session snapshot with an agent running in its terminal, as the next launch
     /// reads it from disk.
     @MainActor
