@@ -150,6 +150,93 @@ final class WaitingGatesTests: XCTestCase {
         return try await rowHeight(summary: summary, width: width, compact: compact, in: gates) > nothingMore + 8
     }
 
+    /// Draws the section the way the popover does, in a window that takes the keyboard without going
+    /// on screen: far outside every display and fully transparent.
+    private func drawForKeyboard(_ gates: WaitingGates) async throws -> NSWindow {
+        let host = NSHostingView(
+            rootView: ScrollView {
+                LazyVStack(alignment: .leading) { WaitingGateSection(gates: gates, compact: true) }.padding(12)
+            }
+            .frame(width: 440, height: 480)
+        )
+        host.safeAreaRegions = []
+        let window = KeyboardWindow(
+            contentRect: NSRect(x: -20_000, y: -20_000, width: 440, height: 480),
+            styleMask: .borderless, backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        window.makeFirstResponder(host)
+        try await Task.sleep(for: .milliseconds(300))
+        return window
+    }
+
+    private func tab(_ window: NSWindow, times: Int = 1) async throws {
+        for _ in 0..<times {
+            window.selectNextKeyView(nil)
+            try await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    private func type(_ text: String, in window: NSWindow) async throws {
+        for character in text.map(String.init) {
+            for kind in [NSEvent.EventType.keyDown, .keyUp] {
+                window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+                    with: kind, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: character,
+                    charactersIgnoringModifiers: character, isARepeat: false,
+                    keyCode: [" ": 49, "\r": 36, "h": 4, "i": 34][character] ?? 0
+                )))
+            }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    // MARK: - Keyboard
+
+    func testRequestChangesFromTheKeyboardPutsTheKeyboardInTheFeedbackField() async throws {
+        let gates = try makeGates(delivery: .skippedBusyOrNotWaiting)
+        let first = try openGate("First")
+        let second = try openGate("Second")
+        let third = try openGate("Third")
+        try await wait("the gates") { gates.rows.count == 3 }
+        let window = try await drawForKeyboard(gates)
+        defer { window.orderOut(nil) }
+
+        // The row, then Approve.
+        try await tab(window, times: 2)
+        try await type(" ", in: window)
+        try await wait("the first gate is approved") { gates.rows.map(\.id) == [second, third] }
+        try await Task.sleep(for: .milliseconds(300))
+
+        // Focus is on the second row; then Approve, then Request Changes.
+        try await tab(window, times: 2)
+        try await type(" ", in: window)
+        XCTAssertEqual(gates.rows.first?.phase, .composing(draft: ""))
+        try await wait("the field takes the keyboard, not \(String(describing: window.firstResponder))") {
+            window.firstResponder is NSTextView
+        }
+        try await type("hi", in: window)
+        XCTAssertEqual(gates.rows.first?.phase, .composing(draft: "hi"))
+
+        try await type("\r", in: window)
+        try await wait("the feedback is sent") {
+            gates.rows.first?.phase == .ended(.notDelivered(.skippedBusyOrNotWaiting), feedback: "hi")
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        // Focus is back on the second row; then Dismiss.
+        try await tab(window)
+        try await type(" ", in: window)
+        try await wait("the second gate is dismissed") { gates.rows.map(\.id) == [third] }
+        XCTAssertEqual(store.gate(id: first)?.state, .approved(note: nil))
+        XCTAssertEqual(store.gate(id: second)?.state, .changesRequested(feedback: "hi"))
+        XCTAssertEqual(store.gate(id: third)?.state, .pending, "a key reached another gate")
+    }
+
     // MARK: - What is listed
 
     func testListsPendingGatesOfOpenWorkspacesLongestWaitingFirstAsTheyChange() async throws {
@@ -540,4 +627,11 @@ final class WaitingGatesTests: XCTestCase {
         }
         XCTAssertEqual(deliveries.all, [])
     }
+}
+
+/// Takes the keyboard as a key window does, without ever being one on screen.
+private final class KeyboardWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
+    override var canBecomeKey: Bool { true }
 }
