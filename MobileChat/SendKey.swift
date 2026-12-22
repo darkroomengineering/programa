@@ -10,6 +10,8 @@ nonisolated enum SendKeyEdit: Equatable, Sendable {
     /// The key was pressed. This is the draft to send, without the line break.
     case send(String)
 
+    // SHORTCUT: SwiftUI reports text, not keys. ceiling: pasting or dictating exactly one line break at the end
+    // also sends. upgrade: read the key in a UITextView if a draft is ever sent that way by surprise.
     init(before: String, after: String) {
         guard after == before + "\n" else {
             self = .text
