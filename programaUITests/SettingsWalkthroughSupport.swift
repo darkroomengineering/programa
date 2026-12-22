@@ -177,15 +177,16 @@ extension WalkthroughUITestCase {
     }
 
     /// Reads the pane and where focus is in it. Tab can scroll the pane, so both are read until the pane
-    /// has not moved between them.
-    func readFocus(_ window: XCUIElement) throws -> (pane: SettingsPane, stop: (key: String, control: SettingsPane.Control)?) {
+    /// has not moved between them. `focused` lists every element that says it has focus, for the record.
+    func readFocus(_ window: XCUIElement) throws -> (pane: SettingsPane, stop: (key: String, control: SettingsPane.Control)?,
+                                                     focused: [XCUIElementSnapshot]) {
         var pane = try readPane(window)
         for _ in 0..<8 {
             let focused = keyboardFocus(in: pane, of: window)
             let after = try readPane(window)
             let moved = abs(after.top - pane.top) >= 1
             pane = after
-            if !moved { return (pane, pane.focusStop(focused)) }
+            if !moved { return (pane, pane.focusStop(focused), focused) }
         }
         throw WalkthroughError("the pane kept moving after Tab")
     }

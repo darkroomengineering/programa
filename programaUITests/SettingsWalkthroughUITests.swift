@@ -167,6 +167,14 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
         var pane: SettingsPane
         var pressesOutside = 0
         var found: [String] = []
+        var presses: [String] = []
+        func note(_ problem: String, _ picture: XCUIScreenshot) {
+            found.append("\(category): \(problem)")
+            let attachment = XCTAttachment(screenshot: picture)
+            attachment.name = "\(category), Tab \(presses.count): \(problem)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
         var held: (stop: String, key: String, frame: CGRect, top: CGFloat, picture: XCUIScreenshot)?
         var repeats = 0
         while stops.count < maxStops, pressesOutside < 10 {
@@ -176,10 +184,12 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
             let focus = try readFocus(window)
             pane = focus.pane
             let picture = window.screenshot()
+            let elements = focus.focused.map { "type \($0.elementType.rawValue) “\($0.spokenText)” \($0.frame)" }
+            presses.append("\(presses.count + 1): \(focus.stop?.control.summary ?? "outside the pane") [\(elements.joined(separator: ", "))]")
             if let before = held, before.key != focus.stop?.key {
                 // A pane that scrolled looks different for another reason, so only a still one is compared.
                 if abs(pane.top - before.top) < 1, !looksDifferent(before.frame, before.picture, picture, in: window) {
-                    found.append("\(category): nothing shows that focus is on \(before.stop)")
+                    note("nothing shows that focus is on \(before.stop)", before.picture)
                 }
                 held = nil
             }
@@ -189,7 +199,7 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
                 continue
             }
             if stops.last?.key == key {
-                if repeats == 0 { found.append("\(category): Tab stops more than once at \(control.summary)") }
+                if repeats == 0 { note("Tab stops more than once at \(control.summary)", picture) }
                 repeats += 1
                 if repeats < 4 { continue } else { break }
             }
@@ -197,8 +207,7 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
             if stops.contains(where: { $0.key == key }) { break }
             stops.append((control, key, control.frame.midY - pane.top))
             if !control.frame.intersects(pane.viewport) {
-                found.append("\(category): focus is out of sight on \(control.summary)")
-                capture("\(category)-focus-out-of-sight", window)
+                note("focus is out of sight on \(control.summary)", picture)
             } else if pane.shows(control.frame) {
                 held = (control.summary, key, control.frame, pane.top, picture)
             }
@@ -206,6 +215,7 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
         }
         capture("\(category)-last-focus", window)
         attach(stops.map { "\(Int($0.y)) \($0.control.summary)" }.joined(separator: "\n"), named: "focus order: \(category)")
+        attach(presses.joined(separator: "\n"), named: "every Tab: \(category)")
         // The hierarchy lists what has focus, wherever it is.
         if stops.isEmpty { attachHierarchy("no focus in \(category)") }
 
