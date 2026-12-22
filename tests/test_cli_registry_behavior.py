@@ -1529,6 +1529,8 @@ def main() -> int:
                 "sudo pacman -S foo", "arp -a 00:1a:2b:3c:4d:5e", "ssh -p 2222 host ls",
                 'git commit -m "arregla la sesión y añade más caché"', 'git commit -m "通知の表示を直す"',
                 'git commit -m "исправить sync"',
+                # Built to make the `sudo` rule try every split of `==`: it must finish.
+                "sudo" + " -a==b" * 100,
             ]:
                 sent = approval("Bash", {"command": command})
                 check(sent.get("body") == f"Permission to run: {command}"
@@ -1567,6 +1569,13 @@ def main() -> int:
                 ("claude --resume 550e8400-e29b-41d4-a716-446655440000", "550e8400"),
                 ("curl https://example.com/hook/12345678-1234-4123-8123-123456789012", "123456789012"),
                 ("echo abcdefab-cdef-abcd-abcd-abcdefabcdef", "abcdefabcdef"),
+                ("echo ABCDEFAB-CDEF-ABCD-ABCD-ABCDEFABCDEF", "ABCDEFABCDEF"),
+                ("echo id_12345678_1234_4123_8123_123456789012", "123456789012"),
+                ("echo ghp_" + "12345678-1234-4123-8123-123456789012", "123456789012"),
+                ("echo 1234 5678 9abc 12345678-1234-4123-8123-123456789012", "123456789012"),
+                # What is joined to a UUID can be the rest of the key.
+                ("echo sk-" + "12345678-1234-4123-8123-123456789012-abc123", "abc123"),
+                ("curl https://host/hook/12345678-1234-4123-8123-123456789012/Ab3xK9q", "Ab3xK9q"),
                 ("psql -c \"CREATE USER app WITH PASSWORD 'hunter2'\"", "hunter2"),
                 ("mysql -e \"CREATE USER app IDENTIFIED BY 'hunter2'\"", "hunter2"),
                 ("curl -sSu admin:hunter2 https://api.example.com", "hunter2"),
@@ -1604,6 +1613,7 @@ def main() -> int:
             for command in [
                 "mv \u05d0.txt \u05d1.txt", "cat \u0645\u0644\u0641.txt", "curl https://g\u0456thub.com",
                 "cat \u0430pp.swift", "cat \u03bfutput.log", "cat pw.txt | sudo -S make install",
+                "sudo" + " -a==b" * 100 + " -S make install",
             ]:
                 body = approval_body(command)
                 check(body.startswith("Permission to run: ") and body.endswith("…"),
