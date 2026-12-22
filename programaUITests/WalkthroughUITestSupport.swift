@@ -248,6 +248,26 @@ class WalkthroughUITestCase: XCTestCase {
         }
     }
 
+    // MARK: Window size
+
+    /// Drags the main window's bottom-right corner once, by the difference to `width`. The app's
+    /// minimum window size still applies.
+    func dragMainWindow(toWidth width: CGFloat) {
+        let window = app.windows.firstMatch
+        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
+        corner.press(forDuration: 0.2, thenDragTo: corner.withOffset(CGVector(dx: width - window.frame.width, dy: 0)))
+    }
+
+    /// Leaves the main window `width` points wide. macOS can reopen the app at the size an earlier
+    /// test left. The first press may only close an open popover, so the drag is repeated.
+    func setMainWindowWidth(_ width: CGFloat) {
+        let window = app.windows.firstMatch
+        for _ in 0..<3 where window.exists && abs(window.frame.width - width) > 4 {
+            dragMainWindow(toWidth: width)
+        }
+        if window.exists { attach("window width \(window.frame.width), wanted \(width)", named: "window width") }
+    }
+
     // MARK: Evidence
 
     /// Keeps a screenshot of the main window (or `element`) in the result bundle.

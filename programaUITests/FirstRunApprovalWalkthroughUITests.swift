@@ -124,8 +124,10 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
         try selectWorkspace(home)
         let window = app.windows.firstMatch
         let wide = window.frame.width
-        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
-        corner.press(forDuration: 0.2, thenDragTo: corner.withOffset(CGVector(dx: -(wide - 560), dy: 0)))
+        addTeardownBlock { [self] in
+            if app.state == .runningForeground { setMainWindowWidth(wide) }
+        }
+        dragMainWindow(toWidth: 560)
         attach("window width \(wide) -> \(window.frame.width)", named: "narrow window")
         XCTAssertLessThan(window.frame.width, wide, "the window did not narrow")
         app.typeKey("i", modifierFlags: .command)
