@@ -128,7 +128,9 @@ shortcuts — CLI and command palette only, by design (not an oversight).
 **Resume Agent Session** in the command palette types the focused terminal's last agent
 session resume command (`claude --resume <id>`, `codex resume <id>` or `opencode --session <id>`)
 at its shell prompt. It has no keyboard shortcut; `programa resume` does the same from the
-command line. See
+command line. When an agent stops unexpectedly, the notice over its terminal has two palette
+equivalents: **Resume Agent Session**, and **Dismiss Stopped Agent Notice** while the shell is
+still running. If the whole pane was killed, Close Tab (`⌘ W`) closes it. See
 [workspace-interface.md](workspace-interface.md#resume-an-agent-session).
 
 ## Action ids and chord syntax

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -13,6 +14,50 @@ namespace Programa;
 public sealed partial class MainWindow
 {
     private string? _walkthroughFixtures;
+    private WalkthroughHandover? _walkthroughHandover;
+
+    /// <summary>A workspace a scene set up on a repository: its ids, the repository and its commit when the app quit.</summary>
+    private sealed record WalkthroughPlace(string WorkspaceId, string SurfaceId, string Path, string Revision);
+
+    /// <summary>What a scene's first launch leaves its second one, beside the session the app saved by itself: the fixture
+    /// folder still on disk, what to expect in it, and the text a person would paste again.</summary>
+    private sealed record WalkthroughHandover(string Fixtures, WalkthroughPlace[] Places, string? Clipboard = null);
+
+    private static string WalkthroughHandoverPath(Walkthrough.Request request) => Path.Combine(request.DataFolder, "handover.json");
+
+    /// <summary>Ends a scene's first launch: the app then quits, saving its session, and `&lt;scene&gt;-restarted` goes on from it.</summary>
+    private void WalkthroughHandOver(WalkthroughRun run, WalkthroughHandover handover)
+    {
+        Directory.CreateDirectory(run.Request.DataFolder);
+        File.WriteAllText(WalkthroughHandoverPath(run.Request), JsonSerializer.Serialize(handover));
+        _walkthroughHandover = handover;
+    }
+
+    /// <summary>What the first launch left. Its fixture folder is deleted at the end, so it must be the one that launch
+    /// made: the folder's owner file names the data folder both launches share, which no other run uses.</summary>
+    private static WalkthroughHandover WalkthroughTakeOver(Walkthrough.Request request)
+    {
+        var handover = JsonSerializer.Deserialize<WalkthroughHandover>(File.ReadAllText(WalkthroughHandoverPath(request)))
+            ?? throw new InvalidDataException("the first launch left no handover");
+        if (Path.GetDirectoryName(handover.Fixtures) != Path.TrimEndingDirectorySeparator(Path.GetTempPath()) ||
+            !Path.GetFileName(handover.Fixtures).StartsWith(WalkthroughFixturePrefix, StringComparison.Ordinal))
+            throw new InvalidDataException($"{handover.Fixtures} is not a walkthrough's fixture folder");
+        var owner = Path.Combine(handover.Fixtures, WalkthroughOwnerFile);
+        if (!File.Exists(owner) || File.ReadAllText(owner) != request.DataFolder)
+            throw new InvalidDataException($"{handover.Fixtures} does not belong to the run in {request.DataFolder}");
+        return handover;
+    }
+
+    /// <summary>A new fixture folder that says which run it belongs to.</summary>
+    private static string WalkthroughMakeFixtures(Walkthrough.Request request)
+    {
+        var folder = Directory.CreateTempSubdirectory(WalkthroughFixturePrefix).FullName;
+        File.WriteAllText(Path.Combine(folder, WalkthroughOwnerFile), request.DataFolder);
+        return folder;
+    }
+
+    private const string WalkthroughFixturePrefix = "programa-walkthrough-";
+    private const string WalkthroughOwnerFile = "walkthrough-owner.txt";
 
     private async Task RunWalkthroughAsync(Walkthrough.Request request)
     {
@@ -21,7 +66,10 @@ public sealed partial class MainWindow
         Exception? crash = null;
         try
         {
-            _walkthroughFixtures = Directory.CreateTempSubdirectory("programa-walkthrough-").FullName;
+            if (request.WalkthroughRestarted) _walkthroughHandover = WalkthroughTakeOver(request);
+            _walkthroughFixtures = _walkthroughHandover?.Fixtures ?? WalkthroughMakeFixtures(request);
+            // Claude's own session store is never read: the scenes that need one write it here.
+            AgentSessions.ClaudeProjects = Directory.CreateDirectory(Path.Combine(_walkthroughFixtures, "claude-projects")).FullName;
             run.Begin("setup");
             run.Assert("first terminal started", await WalkthroughRun.Until(() => _terminals.Values.FirstOrDefault()?.HasSnapshot == true, 20000));
             run.Note("window: " + await run.Resize(1320, 860));
@@ -31,7 +79,9 @@ public sealed partial class MainWindow
             await (request.Scene switch
             {
                 "review-findings" => ReviewFindingsScene(run),
-                "run-inspector" => RunInspectorScene(run),
+                "review-findings-restarted" => ReviewFindingsRestartedScene(run, _walkthroughHandover!),
+                "run-inspector" => RunInspectorScene(run, () => RunInspectorSteps(run)),
+                "run-inspector-restarted" => RunInspectorScene(run, () => RunInspectorRestartedSteps(run, _walkthroughHandover!)),
                 "first-run-approvals" => FirstRunApprovalsScene(run),
                 _ => MissionProgressScene(run),
             });
@@ -45,6 +95,15 @@ public sealed partial class MainWindow
         try { run.WriteReport(crash); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { LaunchLog.Write($"walkthrough report not written: {error.Message}"); }
         LaunchLog.Write($"walkthrough {request.Scene}: {(crash is null && run.Failures == 0 ? "passed" : $"{run.Failures} miss(es){(crash is null ? "" : ", crashed")}")}");
+        if (!request.WalkthroughRestarted && _walkthroughHandover is not null)
+        {
+            // Quit as a person does: it saves the session the second launch opens. The fixtures stay for it.
+            // The process may end with its last window, so the result is set first.
+            Environment.ExitCode = crash is null && run.Failures == 0 ? 0 : 1;
+            WindowRegistry.Quit();
+            await Task.Delay(1000);
+            Environment.Exit(Environment.ExitCode);
+        }
         // Shells first, so the temp repositories they sit in can go.
         foreach (var terminal in _terminals.Values.ToList()) terminal.Close();
         await Task.Delay(500);
@@ -158,6 +217,22 @@ public sealed partial class MainWindow
     {
         var after = WalkthroughScreen(terminal);
         run.Assert(what, after.Length > 0 && (after.EndsWith(before, StringComparison.Ordinal) || before.EndsWith(after, StringComparison.Ordinal)), before, after);
+    }
+
+    /// <summary>The Review panel the app restored in the selected workspace, once it has read its project. Checks it is the
+    /// only one there and still reviews this workspace's terminal and repository.</summary>
+    private async Task<ReviewPanel?> WalkthroughRestoredReview(WalkthroughRun run, WalkthroughPlace place)
+    {
+        List<ReviewPanel> Shown() => (SelectedWorkspace()?.Panes ?? []).SelectMany(pane => pane.Surfaces)
+            .Select(surface => _panels.GetValueOrDefault(surface.Id)).OfType<ReviewPanel>().ToList();
+        await WalkthroughRun.Until(() => Shown() is [{ IsLoaded: true, Snapshot: not null }], 20000);
+        var panels = Shown();
+        if (!run.Assert("one Review panel comes back, with its project read", panels is [{ IsLoaded: true, Snapshot: not null }], "a loaded review panel",
+            panels.Count == 0 ? "none" : string.Join(", ", panels.Select(item => $"loaded={item.IsLoaded}, read={item.Snapshot is not null}, error={item.Error}")))) return null;
+        run.Equal("it reviews the terminal it was opened from", place.SurfaceId, panels[0].SourceSurfaceId);
+        run.Equal("it reads that terminal's repository", place.Path, panels[0].Snapshot!.Root);
+        run.Equal("the terminal is back in that repository", place.Path, _terminals.GetValueOrDefault(place.SurfaceId)?.WorkingDirectory);
+        return panels[0];
     }
 
     private static bool WalkthroughInside(DependencyObject? node, DependencyObject container) => WalkthroughRun.Inside(node, container);

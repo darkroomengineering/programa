@@ -2453,6 +2453,12 @@ final class GhosttySurfaceScrollView: NSView {
             reassertTerminalSurfaceFocus(reason: "applyFirstResponder.alreadyFirstResponder")
             return
         }
+        if AppDelegate.shared?.notificationsPopoverHoldsKeyboardFocus(window.firstResponder) == true {
+#if DEBUG
+            dlog("find.applyFirstResponder SKIP surface=\(surfaceShort) reason=notificationsPopoverFocused")
+#endif
+            return
+        }
         // Don't steal focus from a search overlay on another surface in this window.
         if let fr = window.firstResponder, isSearchOverlayOrDescendant(fr) {
 #if DEBUG

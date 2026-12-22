@@ -67,12 +67,13 @@ New-Item -ItemType Directory -Path $NativeRoot | Out-Null
 $PreviousRustFlags = $env:RUSTFLAGS
 $env:RUSTFLAGS = if ([string]::IsNullOrWhiteSpace($PreviousRustFlags)) { '-C target-feature=+crt-static' } else { "$PreviousRustFlags -C target-feature=+crt-static" }
 
-# Names only the walkthrough build compiles (windows/Programa/Walkthroughs and its PROGRAMA_WALKTHROUGHS hooks): two
-# type and method names from the metadata string heap (UTF-8) and the flag from the user-string heap (UTF-16).
+# Names only the walkthrough build compiles (windows/Programa/Walkthroughs and its PROGRAMA_WALKTHROUGHS hooks): type,
+# method and property names from the metadata string heap (UTF-8) and the flag from the user-string heap (UTF-16).
 # Single-file bundles store programa.dll uncompressed, so the bytes are searchable in the published exe.
 $WalkthroughMarkers = @(
     [pscustomobject]@{ Name = 'WalkthroughRun'; Bytes = [System.Text.Encoding]::UTF8.GetBytes('WalkthroughRun') },
     [pscustomobject]@{ Name = 'RunWalkthroughAsync'; Bytes = [System.Text.Encoding]::UTF8.GetBytes('RunWalkthroughAsync') },
+    [pscustomobject]@{ Name = 'WalkthroughRestarted'; Bytes = [System.Text.Encoding]::UTF8.GetBytes('WalkthroughRestarted') },
     [pscustomobject]@{ Name = '--walkthrough'; Bytes = [System.Text.Encoding]::Unicode.GetBytes('--walkthrough') }
 )
 

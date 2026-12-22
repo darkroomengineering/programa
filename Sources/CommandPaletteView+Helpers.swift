@@ -745,11 +745,13 @@ extension CommandPaletteView {
             snapshot.setBool(CommandPaletteContextKeys.panelHasUnread, hasUnread)
 
             if panelIsTerminal {
+                let notice = workspace.interruptedAgentBannerState(panelId: panelId)
                 snapshot.setBool(
                     CommandPaletteContextKeys.panelCanResumeAgent,
-                    workspace.panelCanTypeAgentResume(panelId: panelId)
+                    (notice == .paneDead || workspace.panelCanTypeAgentResume(panelId: panelId))
                         && AgentResumeStore.shared.target(panelId: panelId).map(AgentResumeCommand.canResume) == true
                 )
+                snapshot.setBool(CommandPaletteContextKeys.panelHasStoppedAgentNotice, notice == .shellAlive)
                 let availableTargets = terminalOpenTargets ?? TerminalDirectoryOpenTarget.availableTargets()
                 for target in TerminalDirectoryOpenTarget.commandPaletteShortcutTargets {
                     snapshot.setBool(

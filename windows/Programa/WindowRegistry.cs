@@ -33,6 +33,9 @@ internal static class WindowRegistry
     {
         if (smoke)
         {
+#if PROGRAMA_WALKTHROUGHS
+            if (Walkthrough.Current is { WalkthroughRestarted: true }) { OpenSavedWindows(smoke: true); return; }
+#endif
             OpenWindow(smoke: true);
             return;
         }
@@ -42,14 +45,8 @@ internal static class WindowRegistry
         TerminalHost.Start();
         Notifications.ToastClicked += surfaceId => _dispatcher.TryEnqueue(() => JumpTo(surfaceId));
         Notifications.RegisterToasts();
-        // Before anything can overwrite it, the session goes into the history (snapshot.list); an
-        // unreadable one falls back to the newest archive that restores, as on macOS.
-        SessionHistory.Rotate();
-        var hadSession = File.Exists(SessionStore.DefaultPath);
-        var saved = SessionStore.Load() ?? (hadSession ? SessionHistory.NewestRestorable() : null);
         AgentResumeLaunchGate.RestoreStarted();
-        OpenWindow(restore: saved);
-        foreach (var other in saved?.OtherWindows ?? []) OpenWindow(false, other);
+        OpenSavedWindows(smoke: false);
         TerminalHost.Retain(Open.SelectMany(window => window.SurfaceIds()));
         Current = Open.FirstOrDefault();
         AgentResumeLaunchGate.RestoreCompleted(_dispatcher, () => Open.Any(window => !window.ContentLoaded), () => Current?.InputSurfaceId);
@@ -88,6 +85,18 @@ internal static class WindowRegistry
         Every(TimeSpan.FromSeconds(30), UsageWarnings.PollInterval, () => _ = UsageWarnings.PollAsync(
             () => Notifications.CanShowToasts,
             (title, body) => _dispatcher.TryEnqueue(() => Notifications.ShowAppToast(title, body))));
+    }
+
+    /// <summary>Opens the windows the session saved, or one fresh window when there is none.</summary>
+    private static void OpenSavedWindows(bool smoke)
+    {
+        // Before anything can overwrite it, the session goes into the history (snapshot.list); an
+        // unreadable one falls back to the newest archive that restores, as on macOS.
+        SessionHistory.Rotate();
+        var hadSession = File.Exists(SessionStore.DefaultPath);
+        var saved = SessionStore.Load() ?? (hadSession ? SessionHistory.NewestRestorable() : null);
+        OpenWindow(smoke, saved);
+        foreach (var other in saved?.OtherWindows ?? []) OpenWindow(smoke, other);
     }
 
     /// <summary>A programa:// link from Windows (DeepLinks): a settings link brings the last focused window
