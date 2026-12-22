@@ -96,6 +96,10 @@ private struct WaitingGateRow: View {
         .accessibilityIdentifier("WaitingGate.\(row.id.uuidString)")
     }
 
+    /// `.secondary` has less than 4.5:1 contrast on the card in light mode, but the most of the two
+    /// with Increase Contrast on.
+    private var quietText: Color { contrast == .increased ? .secondary : .primary.opacity(0.7) }
+
     private var border: (color: Color, width: CGFloat) {
         if isFocused { return (programaAccentColor(), 2) }
         if isHovering { return (programaAccentColor(), 1.5) }
@@ -122,7 +126,7 @@ private struct WaitingGateRow: View {
                 }
                 HStack(spacing: 10) {
                     Text(verbatim: row.workspaceTitle)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(quietText)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     HStack(spacing: 4) {
@@ -134,7 +138,7 @@ private struct WaitingGateRow: View {
                     .fixedSize()
                     if let prLabel = row.prLabel {
                         Text(verbatim: prLabel)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(quietText)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -165,7 +169,7 @@ private struct WaitingGateRow: View {
         VStack(alignment: .leading, spacing: 2) {
             AgentText(text: row.summary, showsAll: row.showsWholeSummary, isCut: $summaryIsCut)
                 .font(.subheadline)
-                .foregroundColor(.secondary)
+                .foregroundColor(quietText)
                 .textSelection(.enabled)
                 // The whole text, also while the row shows only its start.
                 .accessibilityLabel(row.summary)
@@ -251,7 +255,7 @@ private struct WaitingGateRow: View {
             if let feedback {
                 Text(verbatim: feedback)
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(quietText)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
