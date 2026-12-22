@@ -146,7 +146,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(mode, "menu") && key == 0x1b) snprintf(result, sizeof result, "escape");
     }
 
-    printf("\033[?2004l\nclaude: %s\n", result);
+    // Erases its menu, as Claude Code does. The app reads a menu left on the screen as an open prompt.
+    printf("\033[?2004l\033[H\033[Jclaude: %s\n", result);
     fflush(stdout);
     tcsetattr(STDIN_FILENO, TCSANOW, &original);
     if (*tool) hook("post-tool-use", tool);
