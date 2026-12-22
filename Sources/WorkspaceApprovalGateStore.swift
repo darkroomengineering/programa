@@ -473,7 +473,11 @@ final class WorkspaceApprovalGateStore: @unchecked Sendable {
                     deliveryStatus = .skippedInvalidInput
                     deliveredMessage = nil
                 } else {
-                    deliveryStatus = surfaceDeliverer(updatedGate.workspaceID, surfaceID, message)
+                    // A gate opened before a relaunch names the ids its terminal had then.
+                    let liveIds = RestoredSessionIdAliases.shared
+                    deliveryStatus = surfaceDeliverer(
+                        liveIds.resolve(updatedGate.workspaceID), liveIds.resolve(surfaceID), message
+                    )
                     deliveredMessage = (deliveryStatus == .delivered) ? message : nil
                 }
             }
@@ -618,7 +622,8 @@ final class WorkspaceApprovalGateStore: @unchecked Sendable {
         return "Changes requested on approval gate \"\(cleanTitle)\": \(cleanFeedback)"
     }
 
-    private nonisolated static func defaultIsPrivateWorkspace(_ workspaceID: UUID) -> Bool {
+    private nonisolated static func defaultIsPrivateWorkspace(_ gateWorkspaceID: UUID) -> Bool {
+        let workspaceID = RestoredSessionIdAliases.shared.resolve(gateWorkspaceID)
         if Thread.isMainThread {
             return MainActor.assumeIsolated {
                 GlobalWorkspaceAccess.shared.isPrivate(workspaceID: workspaceID)
