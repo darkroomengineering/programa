@@ -209,6 +209,7 @@ final class RunInspectorWalkthroughUITests: WalkthroughUITestCase {
         let repo = try fixture.makeRepository("alpha", marker: "alpha")
         try launchApp(arguments: arguments)
         let source = try openWorkspace(repo, title: "Run inspector")
+        setMainWindowWidth(900) // the app's first-launch width, whatever size an earlier test left
         let opened = try socket.call("review.open", ["surface_id": source.surface, "mode": "branch", "base_branch": "main", "focus": true])
         XCTAssertEqual(opened["opened"] as? Bool, true, "review.open: \(opened)")
         expandInspector()
