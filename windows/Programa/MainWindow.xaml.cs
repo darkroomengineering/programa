@@ -393,7 +393,9 @@ public sealed partial class MainWindow : Window
         tabs.TabDragStarting += OnTabDragStarting;
         tabs.SelectionChanged += (_, _) =>
         {
-            if (tabs.SelectedItem is TabViewItem { Tag: SurfaceTag tag } && SurfaceElement(tag.SurfaceId) is { } shown)
+            // A rebuilt TabView reports its selection again as it loads. Border takes its child out and puts it back even
+            // when it is the same one, and focus in the terminal then moves on to the sidebar.
+            if (tabs.SelectedItem is TabViewItem { Tag: SurfaceTag tag } && SurfaceElement(tag.SurfaceId) is { } shown && !ReferenceEquals(host.Child, shown))
                 host.Child = shown;
         };
         tabs.SelectionChanged += OnTabSelectionChanged;
