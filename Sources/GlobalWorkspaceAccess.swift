@@ -52,7 +52,7 @@ final class GlobalWorkspaceAccess {
         }
     }
 
-    fileprivate struct ProcessIdentity: Equatable {
+    struct ProcessIdentity: Equatable {
         let pid: pid_t
         let group: UInt32
         let terminal: UInt32
@@ -325,8 +325,9 @@ final class GlobalWorkspaceAccess {
               let session = hookSession(for: target, presence: workspace.panelAgentPresence[panel.id]),
               let provider = provider(for: session.provider), session.sessionId?.isEmpty == false,
               let pid = session.pid, pid > 1, let handle = panel.surface.surface,
-              let childPID = SessionWALStore.resolveSurfaceIdentity(surface: handle).childPID,
-              let process = foregroundProcess(pid: pid, terminalChild: childPID, provider: provider) else { return nil }
+              let process = Self.foregroundAgent(
+                  pid: pid, terminal: SessionWALStore.resolveSurfaceIdentity(surface: handle), provider: provider
+              ) else { return nil }
         return AgentBinding(session: session, process: process)
     }
 
@@ -838,21 +839,17 @@ final class GlobalWorkspaceAccess {
               let sessionID = session.sessionId, !sessionID.isEmpty,
               let pid = session.pid, pid > 1,
               let handle = panel.surface.surface,
-              let childPID = SessionWALStore.resolveSurfaceIdentity(surface: handle).childPID,
-              let process = foregroundProcess(pid: pid, terminalChild: childPID, provider: provider),
+              let process = Self.foregroundAgent(
+                  pid: pid, terminal: SessionWALStore.resolveSurfaceIdentity(surface: handle), provider: provider
+              ),
               let viewport = TerminalController.shared.readTerminalText(terminalPanel: panel) else { return nil }
         return RunnableAgent(session: session, process: process, fingerprint: TerminalController.v2TextFingerprint(viewport))
     }
 
-    private func foregroundProcess(pid: pid_t, terminalChild: pid_t, provider: GlobalChatProvider) -> ProcessIdentity? {
-        var agent = proc_bsdinfo()
-        var child = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &agent, size) == size,
-              proc_pidinfo(terminalChild, PROC_PIDTBSDINFO, 0, &child, size) == size,
-              agent.pbi_pgid > 1, agent.pbi_pgid == agent.e_tpgid,
-              agent.pbi_pgid == child.e_tpgid, agent.e_tdev == child.e_tdev,
-              agent.e_tdev != UInt32.max, agent.pbi_uid == getuid() else { return nil }
+    private static func foregroundAgent(
+        pid: pid_t, terminal: (childPID: Int32?, ptyPath: String?), provider: GlobalChatProvider
+    ) -> ProcessIdentity? {
+        guard let process = foregroundProcess(pid: pid, terminal: terminal) else { return nil }
         var path = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
         let count = path.withUnsafeMutableBytes {
             proc_pidpath(pid, $0.baseAddress, UInt32($0.count))
@@ -867,7 +864,22 @@ final class GlobalWorkspaceAccess {
             name == "claude" || (url.deletingLastPathComponent().path.hasSuffix("/claude/versions") &&
                 name.split(separator: ".").count == 3 && name.split(separator: ".").allSatisfy { Int($0) != nil })
         }
-        guard matches else { return nil }
+        return matches ? process : nil
+    }
+
+    /// The process `pid` when it is in the foreground group of `terminal`, the one that reads what is typed there.
+    nonisolated static func foregroundProcess(
+        pid: pid_t, terminal: (childPID: Int32?, ptyPath: String?)
+    ) -> ProcessIdentity? {
+        var agent = proc_bsdinfo()
+        var child = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard let terminalChild = terminal.childPID,
+              proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &agent, size) == size,
+              proc_pidinfo(terminalChild, PROC_PIDTBSDINFO, 0, &child, size) == size,
+              agent.pbi_pgid > 1, agent.pbi_pgid == agent.e_tpgid,
+              agent.pbi_pgid == child.e_tpgid, agent.e_tdev == child.e_tdev,
+              agent.e_tdev != UInt32.max, agent.pbi_uid == getuid() else { return nil }
         return ProcessIdentity(
             pid: pid, group: agent.pbi_pgid, terminal: agent.e_tdev,
             startedSeconds: agent.pbi_start_tvsec, startedMicroseconds: agent.pbi_start_tvusec
