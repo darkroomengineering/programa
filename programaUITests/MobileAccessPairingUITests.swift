@@ -183,7 +183,7 @@ final class MobileAccessPairingUITests: XCTestCase {
     private func checkEverythingIsOff() {
         for title in ["View Workspaces", "Control Workspaces", "Share Global Chat", "Allow Browsee Control"] {
             guard let toggle = toggle(beside: title) else { continue }
-            XCTAssertFalse(isOn(toggle), "A fresh pairing starts with \"\(title)\" on")
+            XCTAssertEqual(isOn(toggle), false, "A fresh pairing must start with \"\(title)\" off, not \(state(toggle))")
         }
     }
 
@@ -211,14 +211,24 @@ final class MobileAccessPairingUITests: XCTestCase {
         return toggle
     }
 
-    private func isOn(_ toggle: XCUIElement) -> Bool { ["1", "true"].contains("\(toggle.value ?? "")") }
+    /// Nil when the switch reports neither on nor off, so an unreadable switch passes no check.
+    private func isOn(_ toggle: XCUIElement) -> Bool? {
+        switch state(toggle) {
+        case "1", "true": true
+        case "0", "false": false
+        default: nil
+        }
+    }
+
+    private func state(_ toggle: XCUIElement) -> String { toggle.value.map { "\($0)" } ?? "missing" }
 
     private func turn(_ title: String, on: Bool) {
         guard let toggle = toggle(beside: title) else { return }
         waitUntil(timeout: 10) { toggle.isEnabled }
-        if isOn(toggle) != on { toggle.click() }
+        guard let isOnNow = isOn(toggle) else { return XCTFail("\"\(title)\" is neither on nor off: \(state(toggle))") }
+        if isOnNow != on { toggle.click() }
         waitUntil(timeout: 5) { isOn(toggle) == on }
-        XCTAssertEqual(isOn(toggle), on, "\"\(title)\" has the value \(toggle.value ?? "missing")")
+        XCTAssertEqual(isOn(toggle), on, "\"\(title)\" has the value \(state(toggle))")
     }
 
     private func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) {
