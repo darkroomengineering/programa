@@ -116,7 +116,17 @@ public sealed partial class MainWindow
         run.Equal("the gate still waits", "pending", Gates.Value.Gate(rename)?.State.WireKind);
         run.Assert("focus stays in the feedback box", run.Focused is TextBox, "the feedback box", WalkthroughRun.Name(run.Focused));
         await run.Capture("feedback", panel);
-        await run.Type("Keep charge as an alias");
+        // Each change is a row that moved: the gate below then ignores the pointer for a moment.
+        var moves = 0;
+        void Moved() => moves++;
+        Waiting.Value.Changed += Moved;
+        await run.Type("K");
+        run.Assert("the rows below wait when the warning goes", await WalkthroughRun.Until(() => moves > 0, 3000));
+        moves = 0;
+        await run.Type("eep charge");
+        run.Equal("typing on the same line moves nothing", "0", moves.ToString());
+        Waiting.Value.Changed -= Moved;
+        await run.Type(" as an alias");
         await run.Press(VirtualKey.Enter);
         run.Equal("Enter requests the changes", "changes_requested", Gates.Value.Gate(rename)?.State.WireKind);
         run.Equal("with the words the person wrote", "Keep charge as an alias", Gates.Value.Gate(rename)?.State.RequestedFeedback);
