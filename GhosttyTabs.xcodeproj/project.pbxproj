@@ -520,11 +520,16 @@
 			9BDA9D232369E291C44A74A9 /* RunInspectorWalkthroughUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA50B52375D63C1D3D1AB32D /* RunInspectorWalkthroughUITests.swift */; };
 			37368332508EF7A85AB73937 /* FirstRunApprovalWalkthroughUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 024484A0C0386AD161CCEBA3 /* FirstRunApprovalWalkthroughUITests.swift */; };
 			89E782C0C1561D98D125DCA9 /* PendingReviewWalkthroughUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85A3B2262D228E66FD42CA75 /* PendingReviewWalkthroughUITests.swift */; };
+			748DA25D84BF84ABCF20C40D /* SettingsWalkthroughSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42FE22A3FF770817BBCEC333 /* SettingsWalkthroughSupport.swift */; };
+			BD681F3AFB8BB25B32007ABE /* SettingsWalkthroughUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5066893ECA16858A48292E5 /* SettingsWalkthroughUITests.swift */; };
+			31F58699477DC9E8BFC55F52 /* AccessReviewWalkthroughUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCFFE63F97F2655932D20A0A /* AccessReviewWalkthroughUITests.swift */; };
+			72581D66EE0AE89DD861B2A3 /* DisplayAccommodationsWalkthroughUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F847540E5443F22FDB1A37C2 /* DisplayAccommodationsWalkthroughUITests.swift */; };
 			8FDCD1B092C39F128656C0A4 /* MissionProgressWalkthroughUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C54C06B0BBA8FDCFA0030727 /* MissionProgressWalkthroughUITests.swift */; };
 			B8F266246A1A3D9A45BD840F /* SidebarHelpMenuUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8F266256A1A3D9A45BD840F /* SidebarHelpMenuUITests.swift */; };
 			B8F266266A1A3D9A45BD840F /* DisplayResolutionRegressionUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8F266276A1A3D9A45BD840F /* DisplayResolutionRegressionUITests.swift */; };
 			C2577000A1B2C3D4E5F60718 /* TerminalCmdClickUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2577001A1B2C3D4E5F60718 /* TerminalCmdClickUITests.swift */; };
 			C0B4D9B0A1B2C3D4E5F60718 /* UpdatePillUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0B4D9B1A1B2C3D4E5F60718 /* UpdatePillUITests.swift */; };
+		PHNE00000000000000000001 /* MobileAccessPairingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PHNE00000000000000000002 /* MobileAccessPairingUITests.swift */; };
 			E6FA9084A1B2C3D4E5F60718 /* WorkspaceDescriptionUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6FA9085A1B2C3D4E5F60718 /* WorkspaceDescriptionUITests.swift */; };
 					B9000014A1B2C3D4E5F60719 /* JumpToUnreadUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9000013A1B2C3D4E5F60719 /* JumpToUnreadUITests.swift */; };
 					B9000015A1B2C3D4E5F60719 /* MultiWindowNotificationsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9000016A1B2C3D4E5F60719 /* MultiWindowNotificationsUITests.swift */; };
@@ -1160,10 +1165,15 @@
 		FA50B52375D63C1D3D1AB32D /* RunInspectorWalkthroughUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunInspectorWalkthroughUITests.swift; sourceTree = "<group>"; };
 		024484A0C0386AD161CCEBA3 /* FirstRunApprovalWalkthroughUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstRunApprovalWalkthroughUITests.swift; sourceTree = "<group>"; };
 		85A3B2262D228E66FD42CA75 /* PendingReviewWalkthroughUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingReviewWalkthroughUITests.swift; sourceTree = "<group>"; };
+		42FE22A3FF770817BBCEC333 /* SettingsWalkthroughSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWalkthroughSupport.swift; sourceTree = "<group>"; };
+		D5066893ECA16858A48292E5 /* SettingsWalkthroughUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWalkthroughUITests.swift; sourceTree = "<group>"; };
+		FCFFE63F97F2655932D20A0A /* AccessReviewWalkthroughUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessReviewWalkthroughUITests.swift; sourceTree = "<group>"; };
+		F847540E5443F22FDB1A37C2 /* DisplayAccommodationsWalkthroughUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayAccommodationsWalkthroughUITests.swift; sourceTree = "<group>"; };
 		C54C06B0BBA8FDCFA0030727 /* MissionProgressWalkthroughUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MissionProgressWalkthroughUITests.swift; sourceTree = "<group>"; };
 		B8F266256A1A3D9A45BD840F /* SidebarHelpMenuUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarHelpMenuUITests.swift; sourceTree = "<group>"; };
 		B8F266276A1A3D9A45BD840F /* DisplayResolutionRegressionUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayResolutionRegressionUITests.swift; sourceTree = "<group>"; };
 		C0B4D9B1A1B2C3D4E5F60718 /* UpdatePillUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdatePillUITests.swift; sourceTree = "<group>"; };
+		PHNE00000000000000000002 /* MobileAccessPairingUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileAccessPairingUITests.swift; sourceTree = "<group>"; };
 		E6FA9085A1B2C3D4E5F60718 /* WorkspaceDescriptionUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceDescriptionUITests.swift; sourceTree = "<group>"; };
 		A5001101 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B2E7294509CC42FE9191870E /* xterm-ghostty */ = {isa = PBXFileReference; lastKnownFileType = file; path = "ghostty/terminfo/78/xterm-ghostty"; sourceTree = "<group>"; };
@@ -2033,12 +2043,17 @@
 							FA50B52375D63C1D3D1AB32D /* RunInspectorWalkthroughUITests.swift */,
 							024484A0C0386AD161CCEBA3 /* FirstRunApprovalWalkthroughUITests.swift */,
 							85A3B2262D228E66FD42CA75 /* PendingReviewWalkthroughUITests.swift */,
+							42FE22A3FF770817BBCEC333 /* SettingsWalkthroughSupport.swift */,
+							D5066893ECA16858A48292E5 /* SettingsWalkthroughUITests.swift */,
+							FCFFE63F97F2655932D20A0A /* AccessReviewWalkthroughUITests.swift */,
+							F847540E5443F22FDB1A37C2 /* DisplayAccommodationsWalkthroughUITests.swift */,
 							C54C06B0BBA8FDCFA0030727 /* MissionProgressWalkthroughUITests.swift */,
 							B8F266256A1A3D9A45BD840F /* SidebarHelpMenuUITests.swift */,
 							B8F266276A1A3D9A45BD840F /* DisplayResolutionRegressionUITests.swift */,
 							C2577001A1B2C3D4E5F60718 /* TerminalCmdClickUITests.swift */,
 							E6FA9085A1B2C3D4E5F60718 /* WorkspaceDescriptionUITests.swift */,
 							C0B4D9B1A1B2C3D4E5F60718 /* UpdatePillUITests.swift */,
+							PHNE00000000000000000002 /* MobileAccessPairingUITests.swift */,
 						E1000001A1B2C3D4E5F60718 /* MenuKeyEquivalentRoutingUITests.swift */,
 						AA1B2C3D4E5F60719 /* BonsplitTabDragUITests.swift */,
 						UIMD00000000000000000002 /* UITestMouseDriver.swift */,
@@ -2735,12 +2750,17 @@
 							9BDA9D232369E291C44A74A9 /* RunInspectorWalkthroughUITests.swift in Sources */,
 							37368332508EF7A85AB73937 /* FirstRunApprovalWalkthroughUITests.swift in Sources */,
 							89E782C0C1561D98D125DCA9 /* PendingReviewWalkthroughUITests.swift in Sources */,
+							748DA25D84BF84ABCF20C40D /* SettingsWalkthroughSupport.swift in Sources */,
+							BD681F3AFB8BB25B32007ABE /* SettingsWalkthroughUITests.swift in Sources */,
+							31F58699477DC9E8BFC55F52 /* AccessReviewWalkthroughUITests.swift in Sources */,
+							72581D66EE0AE89DD861B2A3 /* DisplayAccommodationsWalkthroughUITests.swift in Sources */,
 							8FDCD1B092C39F128656C0A4 /* MissionProgressWalkthroughUITests.swift in Sources */,
 							B8F266246A1A3D9A45BD840F /* SidebarHelpMenuUITests.swift in Sources */,
 							B8F266266A1A3D9A45BD840F /* DisplayResolutionRegressionUITests.swift in Sources */,
 							C2577000A1B2C3D4E5F60718 /* TerminalCmdClickUITests.swift in Sources */,
 							E6FA9084A1B2C3D4E5F60718 /* WorkspaceDescriptionUITests.swift in Sources */,
 							C0B4D9B0A1B2C3D4E5F60718 /* UpdatePillUITests.swift in Sources */,
+							PHNE00000000000000000001 /* MobileAccessPairingUITests.swift in Sources */,
 						E1000000A1B2C3D4E5F60718 /* MenuKeyEquivalentRoutingUITests.swift in Sources */,
 						AA1B2C3D4E5F60718 /* BonsplitTabDragUITests.swift in Sources */,
 						UIMD00000000000000000001 /* UITestMouseDriver.swift in Sources */,

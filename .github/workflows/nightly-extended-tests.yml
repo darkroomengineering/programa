@@ -6,7 +6,8 @@ name: Extended tests
 #   - the XCUITest classes listed in scripts/nightly-ui-classes.txt
 #   - tests_v2/test_idle_cpu.py, the idle CPU budget of one focused quiet terminal
 # and, on demand only (run_launch_cpu), tests_v2/test_launch_cpu_resumed_agents.py, the launch
-# CPU and main-thread latency of a session that resumes ten agents.
+# CPU and main-thread latency of a session that resumes ten agents, and (run_phone_harness)
+# scripts/run-phone-harness.sh, which pairs the iPhone app in a simulator with the Mac app.
 # Failures here do not block merges. A failed scheduled run opens (or comments on) the
 # "Nightly failing" issue, and the next green scheduled run closes it.
 #
@@ -49,6 +50,10 @@ on:
         default: true
       run_launch_cpu:
         description: Run the launch CPU measurement with resumed agents (on demand only, about 20 minutes)
+        type: boolean
+        default: false
+      run_phone_harness:
+        description: Pair the iPhone app in a simulator with the Mac app (on demand only)
         type: boolean
         default: false
 
@@ -435,6 +440,100 @@ jobs:
           fi
           rm -f /tmp/create-virtual-display
 
+  # On demand only while it is new. It pairs over the public relays the apps ship with, so it needs
+  # the network and can fail when a relay does.
+  phone-harness:
+    needs: build-app
+    if: github.event_name == 'workflow_dispatch' && inputs.run_phone_harness
+    runs-on: macos-26
+    timeout-minutes: 110
+    env:
+      PROGRAMA_DERIVED_DATA_DIR: ${{ github.workspace }}/.ci-derived-data-phone-harness
+      PROGRAMA_PHONE_HARNESS_DIR: ${{ github.workspace }}/.ci-phone-harness
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          XCODE_APP="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$XCODE_APP" ]; then
+            echo "No Xcode 26 found under /Applications" >&2
+            exit 1
+          fi
+          XCODE_DIR="$XCODE_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$XCODE_DIR" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR="$XCODE_DIR"
+          sudo xcode-select -s "$XCODE_DIR" || true
+          xcodebuild -version
+
+      - name: Install xcodegen
+        run: command -v xcodegen >/dev/null || brew install --quiet xcodegen
+
+      - name: Build and launch the iPhone app in a simulator
+        timeout-minutes: 25
+        run: ./scripts/run-phone-harness.sh build
+
+      - name: Download build artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: programa-app-build
+          path: .
+
+      - name: Extract build artifact
+        run: |
+          set -euo pipefail
+          mkdir -p "$PROGRAMA_DERIVED_DATA_DIR"
+          tar -xzf app-build.tar.gz -C "$PROGRAMA_DERIVED_DATA_DIR"
+
+      - name: Create virtual display
+        run: |
+          set -euo pipefail
+          clang -framework Foundation -framework CoreGraphics \
+            -o /tmp/create-virtual-display scripts/create-virtual-display.m
+          /tmp/create-virtual-display &
+          VDISPLAY_PID=$!
+          echo "VDISPLAY_PID=$VDISPLAY_PID" >> "$GITHUB_ENV"
+          sleep 3
+          kill -0 "$VDISPLAY_PID"
+
+      - name: Pair the phone with the Mac and run the checks
+        timeout-minutes: 80
+        run: ./scripts/run-phone-harness.sh pair
+
+      - name: Summarize results
+        if: always()
+        run: |
+          {
+            echo "### Phone harness"
+            echo '```'
+            cat "$PROGRAMA_PHONE_HARNESS_DIR/upload/phone-build-summary.txt" 2>/dev/null || echo "the iPhone app did not build"
+            cat "$PROGRAMA_PHONE_HARNESS_DIR/upload/result.txt" 2>/dev/null || echo "pairing did not finish"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Only upload/: the result bundles beside it can hold a screenshot of the pairing code.
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: phone-harness
+          path: ${{ github.workspace }}/.ci-phone-harness/upload/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Clean up
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP"/programa-phone-harness.* "$PROGRAMA_PHONE_HARNESS_DIR"
+          if [ -n "${VDISPLAY_PID:-}" ]; then
+            kill "$VDISPLAY_PID" >/dev/null 2>&1 || true
+          fi
+          rm -f /tmp/create-virtual-display
+          xcrun simctl delete "Programa Harness" >/dev/null 2>&1 || true
+
   ui-tests:
     needs: build-app
     if: github.event_name != 'workflow_dispatch' || inputs.run_ui
@@ -613,21 +712,105 @@ jobs:
           while IFS= read -r skip; do
             SKIP_ARGS+=("-skip-testing:programaUITests/${skip#!}")
           done < <(grep '^!' "$RUNNER_TEMP/ui-classes.txt" || true)
+          # One class checks Increase Contrast and Reduce Motion, which the app reads from macOS. Only
+          # this step's bash may write that domain; the tests confirm that macOS took both.
+          # Reading a missing key fails like any other failed read, and macOS versions word it
+          # differently. So the domain is read once, and only a key that is not in it was not set.
+          export_settings() { defaults export "$1" - > "$2" && plutil -convert xml1 "$2"; }
+          DISPLAY_PLIST="$RUNNER_TEMP/display-settings.plist"
+          NOW_PLIST="$RUNNER_TEMP/settings-now.plist"
+          if ! export_settings com.apple.universalaccess "$DISPLAY_PLIST"; then
+            echo "::error::Could not read the runner's display settings, so they could not be put back after the tests"
+            exit 1
+          fi
+          # Prints the value of a key in an exported domain, or nothing for a key that is not set. Fails
+          # for a key that is there but cannot be read, because without its value it could not be put back.
+          saved_value() {
+            local value
+            case "$(grep -cxF "$(printf '\t')<key>$2</key>" "$1")" in
+              0) return 0 ;;
+              1) ;;
+              *) echo "::error::Could not look for $2 in the runner's settings" >&2; return 1 ;;
+            esac
+            if ! value="$(plutil -extract "$2" raw -o - "$1")" || [ -z "$value" ]; then
+              echo "::error::$2 is set on the runner but could not be read" >&2
+              return 1
+            fi
+            echo "$value"
+          }
+          # Prints true, false, or nothing for a key that is not set.
+          saved_display() {
+            local value
+            value="$(saved_value "$1" "$2")" || return 1
+            case "$value" in
+              '') ;;
+              true|1) echo true ;;
+              false|0) echo false ;;
+              *) echo "::error::Unexpected value for $2 in the runner's display settings: $value" >&2; return 1 ;;
+            esac
+          }
+          CONTRAST="$(saved_display "$DISPLAY_PLIST" increaseContrast)" || exit 1
+          MOTION="$(saved_display "$DISPLAY_PLIST" reduceMotion)" || exit 1
+          echo "Runner's own settings: Increase Contrast ${CONTRAST:-not set}, Reduce Motion ${MOTION:-not set}" | tee "$LOG_DIR/display-settings.log"
+          # A setting is read again after it was put back: deleting a key that is not there fails too, so
+          # only its value shows whether a later class would run with a changed setting.
+          put_back_display() {
+            local now
+            if [ -n "$2" ]; then
+              defaults write com.apple.universalaccess "$1" -bool "$2"
+            else
+              defaults delete com.apple.universalaccess "$1" 2>/dev/null
+            fi
+            if ! export_settings com.apple.universalaccess "$NOW_PLIST" || ! now="$(saved_display "$NOW_PLIST" "$1")" || [ "$now" != "$2" ]; then
+              echo "::error::Could not put $1 back to ${2:-not set}"
+              return 1
+            fi
+          }
+          restore_display() {
+            local status=0
+            put_back_display increaseContrast "$CONTRAST" || status=1
+            put_back_display reduceMotion "$MOTION" || status=1
+            return "$status"
+          }
+          # Lets tests that change saved access settings run here and nowhere else.
+          export TEST_RUNNER_PROGRAMA_UI_DISPOSABLE_RUNNER=1
           # Keyboard walkthroughs Tab through every control, which needs Full Keyboard Access.
           # Other classes keep the runner's own setting.
-          KBD_MODE="$(defaults read -g AppleKeyboardUIMode 2>/dev/null || true)"
+          GLOBAL_PLIST="$RUNNER_TEMP/global-settings.plist"
+          if ! export_settings -g "$GLOBAL_PLIST"; then
+            echo "::error::Could not read the runner's keyboard setting, so it could not be put back after the tests"
+            exit 1
+          fi
+          KBD_MODE="$(saved_value "$GLOBAL_PLIST" AppleKeyboardUIMode)" || exit 1
+          case "$KBD_MODE" in
+            *[!0-9]*) echo "::error::Unexpected value for AppleKeyboardUIMode on the runner: $KBD_MODE"; exit 1 ;;
+          esac
           restore_kbd() {
-            if [ -n "$KBD_MODE" ]; then defaults write -g AppleKeyboardUIMode -int "$KBD_MODE"; else defaults delete -g AppleKeyboardUIMode 2>/dev/null || true; fi
+            local now
+            if [ -n "$KBD_MODE" ]; then defaults write -g AppleKeyboardUIMode -int "$KBD_MODE"; else defaults delete -g AppleKeyboardUIMode 2>/dev/null; fi
+            if ! export_settings -g "$NOW_PLIST" || ! now="$(saved_value "$NOW_PLIST" AppleKeyboardUIMode)" || [ "$now" != "$KBD_MODE" ]; then
+              echo "::error::Could not put the runner's keyboard setting back to ${KBD_MODE:-not set}"
+              return 1
+            fi
           }
-          # A cancelled or failed step must not leave the setting on for the next job.
-          trap restore_kbd EXIT
+          # A cancelled or failed step must not leave a setting on for the next job.
+          trap 'restore_kbd || true; restore_display || true' EXIT
           while IFS= read -r class; do
             pkill -x "Programa DEV" 2>/dev/null || true
             echo "== $class =="
             safe="${class//\//_}"
             case "$class" in
               *WalkthroughUITests*) defaults write -g AppleKeyboardUIMode -int 2 ;;
-              *) restore_kbd ;;
+              *) restore_kbd || fail=1 ;;
+            esac
+            unset TEST_RUNNER_PROGRAMA_UI_DISPLAY_ACCOMMODATIONS
+            case "$class" in
+              DisplayAccommodationsWalkthroughUITests*)
+                defaults write com.apple.universalaccess increaseContrast -bool true
+                defaults write com.apple.universalaccess reduceMotion -bool true
+                export TEST_RUNNER_PROGRAMA_UI_DISPLAY_ACCOMMODATIONS=1
+                ;;
+              *) restore_display || fail=1 ;;
             esac
             if xcodebuild -project GhosttyTabs.xcodeproj -scheme programa -configuration Debug \
               -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
@@ -647,6 +830,8 @@ jobs:
             grep -E "^Test [Cc]ase .* (passed|failed)" "$LOG_DIR/$safe.log" | sed 's/^/    /' >> "$RESULTS" || true
             tail -5 "$LOG_DIR/$safe.log"
           done < <(grep -v '^!' "$RUNNER_TEMP/ui-classes.txt")
+          restore_kbd || fail=1
+          restore_display || fail=1
           exit "$fail"
 
       - name: Summarize results

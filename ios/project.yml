@@ -52,3 +52,21 @@ targets:
           - CFBundleURLName: com.darkroom.programa.iphone
             CFBundleURLSchemes:
               - programa
+    scheme:
+      testTargets:
+        - ProgramaUITests
+  # Runs in the simulator only (scripts/run-phone-harness.sh); an archive never builds it.
+  ProgramaUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - ProgramaUITests
+    dependencies:
+      - target: Programa
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.darkroom.programa.iphone.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1"
