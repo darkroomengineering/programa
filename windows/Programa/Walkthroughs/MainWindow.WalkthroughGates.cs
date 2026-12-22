@@ -116,7 +116,7 @@ public sealed partial class MainWindow
         await run.Press(VirtualKey.Enter);
         run.Equal("Enter requests the changes", "changes_requested", Gates.Value.Gate(rename)?.State.WireKind);
         run.Equal("with the words the person wrote", "Keep charge as an alias", Gates.Value.Gate(rename)?.State.RequestedFeedback);
-        var undelivered = string.Format(Localizer.Get("GateNotDelivered"), Localizer.Get("GateNotDeliveredNoTerminal"));
+        var undelivered = Localizer.Get("GateNotDeliveredNoTerminal");
         run.Contains("the row says the feedback was not delivered", undelivered, run.Text(panel));
         run.Assert("focus is on that row", OnRow("Rename the charge API"), "the Rename the charge API row", WalkthroughRun.Name(run.Focused));
         run.Contains("a screen reader hears it", undelivered, WalkthroughRun.Name(run.Focused));

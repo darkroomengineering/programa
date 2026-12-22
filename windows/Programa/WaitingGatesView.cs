@@ -97,15 +97,14 @@ internal sealed partial class WaitingGatesView : StackPanel
     /// <summary>What a notice row says, or null while the gate waits.</summary>
     private static string? NoticeWords(WaitingGateStage stage) => stage switch
     {
-        WaitingGateStage.NotDelivered { Reason: var reason } => string.Format(Localizer.Get("GateNotDelivered"), Localizer.Get(reason switch
+        WaitingGateStage.NotDelivered { Reason: var reason } => Localizer.Get(reason switch
         {
             ApprovalGateDelivery.SkippedNoSurface => "GateNotDeliveredNoTerminal",
             ApprovalGateDelivery.SkippedPrivateWorkspace => "GateNotDeliveredPrivate",
             ApprovalGateDelivery.SkippedAuthPrompt => "GateNotDeliveredSignIn",
-            ApprovalGateDelivery.SkippedInvalidInput => "GateNotDeliveredText",
             ApprovalGateDelivery.SkippedBusyOrNotWaiting => "GateNotDeliveredBusy",
             _ => "GateNotDeliveredFailed",
-        })),
+        }),
         WaitingGateStage.SettledElsewhere { State: var state } => Localizer.Get(state switch
         {
             ApprovalGateState.Approved => "GateAlreadyApproved",

@@ -600,13 +600,11 @@
   <data name="GateProofPassed" xml:space="preserve"><value>検証: 合格</value></data>
   <data name="GateProofFailed" xml:space="preserve"><value>検証: 不合格</value></data>
   <data name="GateProofCannotTell" xml:space="preserve"><value>検証: 判定不能</value></data>
-  <data name="GateNotDelivered" xml:space="preserve"><value>変更を依頼しましたが、フィードバックは届いていません: {0}</value></data>
-  <data name="GateNotDeliveredNoTerminal" xml:space="preserve"><value>依頼にターミナルが指定されていません。</value></data>
-  <data name="GateNotDeliveredPrivate" xml:space="preserve"><value>ワークスペースがプライベートです。</value></data>
-  <data name="GateNotDeliveredSignIn" xml:space="preserve"><value>ターミナルがサインインを求めています。</value></data>
-  <data name="GateNotDeliveredText" xml:space="preserve"><value>ターミナルがこのテキストを受け付けません。</value></data>
-  <data name="GateNotDeliveredBusy" xml:space="preserve"><value>ターミナルが処理中か、返答を待っていません。</value></data>
-  <data name="GateNotDeliveredFailed" xml:space="preserve"><value>ターミナルが受け取りませんでした。</value></data>
+  <data name="GateNotDeliveredNoTerminal" xml:space="preserve"><value>変更の依頼は記録されましたが、フィードバックはエージェントに届いていません。このリクエストにはターミナルがありません。</value></data>
+  <data name="GateNotDeliveredPrivate" xml:space="preserve"><value>変更の依頼は記録されましたが、フィードバックはエージェントに届いていません。ワークスペースが非公開です。</value></data>
+  <data name="GateNotDeliveredSignIn" xml:space="preserve"><value>変更の依頼は記録されましたが、フィードバックはエージェントに届いていません。ターミナルがパスワードまたはサインインを求めています。</value></data>
+  <data name="GateNotDeliveredBusy" xml:space="preserve"><value>変更の依頼は記録されましたが、フィードバックはエージェントに届いていません。エージェントは作業中か、入力を待っていません。</value></data>
+  <data name="GateNotDeliveredFailed" xml:space="preserve"><value>変更の依頼は記録されましたが、フィードバックはエージェントに届いていません。ターミナルへの入力に失敗しました。</value></data>
   <data name="GateAlreadyApproved" xml:space="preserve"><value>別の場所ですでに承認されました。</value></data>
   <data name="GateAlreadyChangesRequested" xml:space="preserve"><value>別の場所ですでに変更が依頼されました。</value></data>
   <data name="GateAlreadyHeld" xml:space="preserve"><value>別の場所ですでに保留にされました。</value></data>

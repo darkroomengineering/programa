@@ -600,13 +600,11 @@
   <data name="GateProofPassed" xml:space="preserve"><value>Proof passed</value></data>
   <data name="GateProofFailed" xml:space="preserve"><value>Proof failed</value></data>
   <data name="GateProofCannotTell" xml:space="preserve"><value>Proof can't tell</value></data>
-  <data name="GateNotDelivered" xml:space="preserve"><value>Changes requested, but your feedback was not delivered: {0}</value></data>
-  <data name="GateNotDeliveredNoTerminal" xml:space="preserve"><value>the request names no terminal.</value></data>
-  <data name="GateNotDeliveredPrivate" xml:space="preserve"><value>the workspace is private.</value></data>
-  <data name="GateNotDeliveredSignIn" xml:space="preserve"><value>the terminal is asking for a sign-in.</value></data>
-  <data name="GateNotDeliveredText" xml:space="preserve"><value>the terminal cannot take this text.</value></data>
-  <data name="GateNotDeliveredBusy" xml:space="preserve"><value>the terminal is busy or not waiting for a reply.</value></data>
-  <data name="GateNotDeliveredFailed" xml:space="preserve"><value>the terminal did not take it.</value></data>
+  <data name="GateNotDeliveredNoTerminal" xml:space="preserve"><value>Changes recorded, but the agent did not get your feedback: this request has no terminal.</value></data>
+  <data name="GateNotDeliveredPrivate" xml:space="preserve"><value>Changes recorded, but the agent did not get your feedback: its workspace is private.</value></data>
+  <data name="GateNotDeliveredSignIn" xml:space="preserve"><value>Changes recorded, but the agent did not get your feedback: its terminal is asking for a password or sign-in.</value></data>
+  <data name="GateNotDeliveredBusy" xml:space="preserve"><value>Changes recorded, but the agent did not get your feedback: it is busy or not waiting for input.</value></data>
+  <data name="GateNotDeliveredFailed" xml:space="preserve"><value>Changes recorded, but the agent did not get your feedback: typing it into the terminal failed.</value></data>
   <data name="GateAlreadyApproved" xml:space="preserve"><value>Already approved elsewhere.</value></data>
   <data name="GateAlreadyChangesRequested" xml:space="preserve"><value>Changes were already requested elsewhere.</value></data>
   <data name="GateAlreadyHeld" xml:space="preserve"><value>Already put on hold elsewhere.</value></data>
