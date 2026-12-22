@@ -726,23 +726,26 @@ nonisolated enum WorkspaceCache: Sendable {
         let mapped: WorkspaceRequest? = switch command {
         case let .diff(workspaceID, surfaceID):
             .diff(workspaceID: workspaceID, surfaceID: surfaceID)
-        case let .reviewComment(workspaceID, surfaceID, filePath, startLine, endLine, text):
+        case let .reviewComment(workspaceID, surfaceID, filePath, startLine, endLine, text, worktree):
             .reviewComment(
                 workspaceID: workspaceID,
                 surfaceID: surfaceID,
                 filePath: filePath,
                 startLine: startLine,
                 endLine: endLine,
-                text: text
+                text: text,
+                worktree: worktree
             )
-        case let .reviewRemoveComment(workspaceID, surfaceID, commentID):
-            .reviewRemoveComment(workspaceID: workspaceID, surfaceID: surfaceID, commentID: commentID)
-        case let .reviewSend(workspaceID, surfaceID):
-            .reviewSend(workspaceID: workspaceID, surfaceID: surfaceID)
-        case let .askToFix(workspaceID, surfaceID, filePath):
-            .askToFix(workspaceID: workspaceID, surfaceID: surfaceID, filePath: filePath)
-        case let .revertFile(workspaceID, surfaceID, filePath, revision):
-            .revertFile(workspaceID: workspaceID, surfaceID: surfaceID, filePath: filePath, revision: revision)
+        case let .reviewRemoveComment(workspaceID, surfaceID, commentID, worktree):
+            .reviewRemoveComment(workspaceID: workspaceID, surfaceID: surfaceID, commentID: commentID, worktree: worktree)
+        case let .reviewSend(workspaceID, surfaceID, worktree):
+            .reviewSend(workspaceID: workspaceID, surfaceID: surfaceID, worktree: worktree)
+        case let .askToFix(workspaceID, surfaceID, filePath, worktree):
+            .askToFix(workspaceID: workspaceID, surfaceID: surfaceID, filePath: filePath, worktree: worktree)
+        case let .revertFile(workspaceID, surfaceID, filePath, revision, worktree):
+            .revertFile(
+                workspaceID: workspaceID, surfaceID: surfaceID, filePath: filePath, revision: revision, worktree: worktree
+            )
         default:
             nil
         }

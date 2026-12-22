@@ -21,16 +21,23 @@ final class PhoneReviewCommentTests: XCTestCase {
         let repository: URL
 
         func perform(
-            _ action: GlobalChatDiffActions.Action, in other: Workspace? = nil, surfaceID otherID: UUID? = nil
+            _ action: GlobalChatDiffActions.Action, worktree: String? = nil, in other: Workspace? = nil,
+            surfaceID otherID: UUID? = nil
         ) async -> GlobalChatResponse {
             await GlobalChatDiffActions.perform(
-                action, workspaceID: (other ?? workspace).id, surfaceID: otherID ?? surfaceID, workspaces: .shared,
+                action, worktree: worktree, workspaceID: (other ?? workspace).id, surfaceID: otherID ?? surfaceID, workspaces: .shared,
                 isAuthorized: { true }, allowsTyping: { true }
             )
         }
 
         func comment(_ path: String, _ text: String) async -> GlobalChatResponse {
             await perform(.comment(path: path, startLine: 2, endLine: 2, text: text))
+        }
+
+        func diff() async -> GlobalChatResponse {
+            await GlobalChatDiffActions.diff(
+                workspaceID: workspace.id, surfaceID: surfaceID, workspaces: .shared, isAuthorized: { true }
+            )
         }
 
         /// The comments the phone shows beside the terminal's diff.
@@ -195,7 +202,7 @@ final class PhoneReviewCommentTests: XCTestCase {
     }
 
     /// The phone's view of the diff, held between git's answer and the moment it is used.
-    private func whileADiffWaits(_ fixture: Fixture, _ body: () async throws -> Void) async throws {
+    private func whileADiffWaits(_ fixture: Fixture, _ body: () async throws -> Void) async throws -> GlobalChatResponse {
         let (answered, answer) = AsyncStream<Void>.makeStream()
         let (released, release) = AsyncStream<Void>.makeStream()
         let workspaceID = fixture.workspace.id
@@ -216,17 +223,18 @@ final class PhoneReviewCommentTests: XCTestCase {
             throw error
         }
         release.finish()
-        guard case .diff = await waiting.value else { return XCTFail("the diff that waited was refused") }
+        return await waiting.value
     }
 
     func testAnOlderDiffDoesNotReplaceANewerOne() async throws {
         try await withFixture { fixture in
             _ = await fixture.comment("a.txt", "check this line")
-            try await whileADiffWaits(fixture) {
+            let waited = try await whileADiffWaits(fixture) {
                 try configFixtureGit(["restore", "a.txt"], in: fixture.repository)
                 let newer = await fixture.shown()
                 XCTAssertEqual(newer.map(\.isStale), [true])
             }
+            guard case .diff = waited else { return XCTFail("the diff that waited was refused") }
             // The panel opens with what the kept review knows, before its own diff arrives.
             let panel = try XCTUnwrap(fixture.workspace.newReviewSplit(from: fixture.surfaceID, orientation: .horizontal))
             XCTAssertEqual(panel.comments.map(\.isStale), [true], "the older diff still had the line")
@@ -239,7 +247,8 @@ final class PhoneReviewCommentTests: XCTestCase {
             let other = try XCTUnwrap(fixture.otherRoots().first)
             _ = await fixture.comment("a.txt", "check this line")
             try configFixtureGit(["restore", "a.txt"], in: fixture.repository)
-            try await whileADiffWaits(fixture) { fixture.move(to: other) }
+            let waited = try await whileADiffWaits(fixture) { fixture.move(to: other) }
+            guard case .failure(.stale) = waited else { return XCTFail("the phone got the diff of a folder the terminal left") }
             fixture.move(to: fixture.repository)
             let panel = try XCTUnwrap(fixture.workspace.newReviewSplit(from: fixture.surfaceID, orientation: .horizontal))
             XCTAssertEqual(panel.comments.map(\.isStale), [false], "marked while the terminal was in another worktree")
@@ -282,6 +291,94 @@ final class PhoneReviewCommentTests: XCTestCase {
                 XCTAssertEqual(panel.comments.map(\.text), ["made in the second"], "\(name): sent with the other's")
                 XCTAssertTrue(fixture.workspace.closePanel(panel.id, force: true))
             }
+        }
+    }
+
+    /// What the phone shows was read in the first worktree, and the terminal is in another one when the person acts.
+    func testAnActionOnADiffOfAnotherWorktreeChangesNothing() async throws {
+        try await withFixture { fixture in
+            _ = await fixture.comment("a.txt", "made in the first")
+            guard case .diff(let first) = await fixture.diff() else { return XCTFail("no diff") }
+            let worktree = try XCTUnwrap(first.worktree)
+            XCTAssertFalse(worktree.contains("/"), "it names the folder")
+            let line = GlobalChatDiffActions.Action.comment(path: "a.txt", startLine: 2, endLine: 2, text: "late")
+
+            for other in try fixture.otherRoots() {
+                let name = other.lastPathComponent
+                fixture.move(to: other)
+                _ = await fixture.comment("a.txt", "made in the second")
+                let before = await fixture.shown()
+                guard case .diff(let second) = await fixture.diff() else { return XCTFail("\(name): no diff") }
+                XCTAssertNotEqual(second.worktree, worktree, name)
+                let revision = try XCTUnwrap(second.files.first { $0.path == "a.txt" }?.revision)
+                let actions: [GlobalChatDiffActions.Action] = [
+                    line, .removeComment(try XCTUnwrap(before.first).id), .send, .askToFix(path: "a.txt"),
+                    .revert(path: "a.txt", revision: revision),
+                ]
+                for action in actions {
+                    guard case .failure(.stale) = await fixture.perform(action, worktree: worktree) else {
+                        return XCTFail("\(name): \(action) went to the worktree the terminal is in now")
+                    }
+                }
+                let after = await fixture.shown()
+                XCTAssertEqual(after, before, name)
+                let text = try String(contentsOf: other.appendingPathComponent("a.txt"), encoding: .utf8)
+                XCTAssertEqual(text, "base\nadded\n", name)
+            }
+        }
+    }
+
+    func testAnActionOnTheTerminalsOwnDiffGoesThrough() async throws {
+        try await withFixture { fixture in
+            guard case .diff(let shown) = await fixture.diff() else { return XCTFail("no diff") }
+            let worktree = try XCTUnwrap(shown.worktree)
+            let line = GlobalChatDiffActions.Action.comment(path: "a.txt", startLine: 2, endLine: 2, text: "here")
+            guard case .diff(let commented) = await fixture.perform(line, worktree: worktree) else {
+                return XCTFail("the comment was refused")
+            }
+            XCTAssertEqual(commented.comments?.map(\.text), ["here"])
+            XCTAssertEqual(commented.worktree, worktree)
+            // Another folder of the same worktree is the same diff.
+            let nested = fixture.repository.appendingPathComponent("nested", isDirectory: true)
+            try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+            fixture.move(to: nested)
+            guard case .diff(let sent) = await fixture.perform(.send, worktree: worktree) else {
+                return XCTFail("Send Review was refused")
+            }
+            XCTAssertEqual(sent.comments, [])
+            let revision = try XCTUnwrap(sent.files.first { $0.path == "b.txt" }?.revision)
+            guard case .diff = await fixture.perform(.revert(path: "b.txt", revision: revision), worktree: worktree) else {
+                return XCTFail("the revert was refused")
+            }
+        }
+    }
+
+    func testAnActionFromAnOlderPhoneNamesNoWorktree() async throws {
+        let ids = "\"workspaceID\":\"\(UUID().uuidString)\",\"surfaceID\":\"\(UUID().uuidString)\""
+        let old = Data("{\"reviewSend\":{\(ids)}}".utf8)
+        guard case .reviewSend(_, _, nil) = try JSONDecoder().decode(WorkspaceRequest.self, from: old),
+              case .reviewSend(_, _, nil) = try JSONDecoder().decode(GlobalChatRequest.self, from: old) else {
+            return XCTFail("an older phone's request no longer reads")
+        }
+        try await withFixture { fixture in
+            guard case .diff = await fixture.comment("a.txt", "from an older phone") else {
+                return XCTFail("an older phone can no longer comment")
+            }
+        }
+    }
+
+    func testAKeptReviewGoesWithItsLastComment() async throws {
+        try await withFixture { fixture in
+            let terminal = try XCTUnwrap(fixture.workspace.terminalPanel(for: fixture.surfaceID))
+            guard case .diff(let diff) = await fixture.comment("a.txt", "one") else { return XCTFail("refused") }
+            _ = await fixture.perform(.removeComment(try XCTUnwrap(diff.comments?.first).id))
+            XCTAssertTrue(terminal.unopenedReviews.isEmpty, "after it was removed")
+            _ = await fixture.comment("a.txt", "one")
+            _ = await fixture.comment("b.txt", "two")
+            _ = await fixture.perform(.askToFix(path: "a.txt"))
+            XCTAssertEqual(terminal.unopenedReviews.count, 1, "one comment is left")
+            _ = await fixture.perform(.send)
+            XCTAssertTrue(terminal.unopenedReviews.isEmpty, "after it was sent")
         }
     }
 

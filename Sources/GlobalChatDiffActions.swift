@@ -97,7 +97,7 @@ enum GlobalChatDiffActions {
     }
 
     static func perform(
-        _ action: Action, workspaceID: UUID, surfaceID: UUID, workspaces: GlobalWorkspaceAccess,
+        _ action: Action, worktree: String? = nil, workspaceID: UUID, surfaceID: UUID, workspaces: GlobalWorkspaceAccess,
         isAuthorized: GlobalChatAuthorization, allowsTyping: @MainActor () -> Bool
     ) async -> GlobalChatResponse {
         guard await isAuthorized(),

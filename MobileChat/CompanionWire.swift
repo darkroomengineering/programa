@@ -248,15 +248,16 @@ nonisolated enum GlobalChatRequest: Codable, Sendable {
     case diff(workspaceID: UUID, surfaceID: UUID)
     /// Adds a review comment on a line of the diff, the same comment the Review panel on the Mac holds. Answered
     /// with the refreshed `.diff`. The four actions below are sent only when the snapshot's `supportsDiffActions`
-    /// is set, so a Mac that cannot decode them is never asked.
-    case reviewComment(workspaceID: UUID, surfaceID: UUID, filePath: String, startLine: Int, endLine: Int, text: String)
-    case reviewRemoveComment(workspaceID: UUID, surfaceID: UUID, commentID: UUID)
+    /// is set, so a Mac that cannot decode them is never asked. Each returns the `worktree` of the diff it was chosen
+    /// from, and the Mac refuses it as stale once the terminal is in another one. Nil from older phones.
+    case reviewComment(workspaceID: UUID, surfaceID: UUID, filePath: String, startLine: Int, endLine: Int, text: String, worktree: String? = nil)
+    case reviewRemoveComment(workspaceID: UUID, surfaceID: UUID, commentID: UUID, worktree: String? = nil)
     /// Sends every pending review comment to the agent as one message.
-    case reviewSend(workspaceID: UUID, surfaceID: UUID)
+    case reviewSend(workspaceID: UUID, surfaceID: UUID, worktree: String? = nil)
     /// Sends the agent a message naming one changed file (and the owner's comments on it), asking it to fix it.
-    case askToFix(workspaceID: UUID, surfaceID: UUID, filePath: String)
+    case askToFix(workspaceID: UUID, surfaceID: UUID, filePath: String, worktree: String? = nil)
     /// Restores one tracked file to the last commit, only while the file still has the changes `revision` names. Never touches a path outside the terminal's repository.
-    case revertFile(workspaceID: UUID, surfaceID: UUID, filePath: String, revision: String)
+    case revertFile(workspaceID: UUID, surfaceID: UUID, filePath: String, revision: String, worktree: String? = nil)
     /// Types `text` and/or presses `key` (`enter`, `escape` or `ctrl-c`) in a terminal whose agent waits for an
     /// answer. Sent only when the snapshot's `supportsInput` is set, so a Mac that cannot decode it is never asked.
     /// `promptID` binds the reply to the prompt the owner saw; the Mac refuses it once another prompt shows.

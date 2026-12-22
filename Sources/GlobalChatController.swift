@@ -251,11 +251,11 @@ final class GlobalChatController {
     }
 
     private func diffAction(
-        _ action: GlobalChatDiffActions.Action, _ workspaceID: UUID, _ surfaceID: UUID,
+        _ action: GlobalChatDiffActions.Action, _ worktree: String?, _ workspaceID: UUID, _ surfaceID: UUID,
         _ isAuthorized: @escaping GlobalChatAuthorization, _ allowsTyping: @escaping @MainActor () -> Bool
     ) async -> GlobalChatResponse {
         await GlobalChatDiffActions.perform(
-            action, workspaceID: workspaceID, surfaceID: surfaceID, workspaces: workspaces,
+            action, worktree: worktree, workspaceID: workspaceID, surfaceID: surfaceID, workspaces: workspaces,
             isAuthorized: isAuthorized, allowsTyping: allowsTyping
         )
     }
@@ -316,19 +316,19 @@ final class GlobalChatController {
             }.value
             guard await isAuthorized(), let diff else { return .failure(.unavailable) }
             return .diff(diff)
-        case let .reviewComment(workspaceID, surfaceID, filePath, startLine, endLine, text):
+        case let .reviewComment(workspaceID, surfaceID, filePath, startLine, endLine, text, worktree):
             return await diffAction(
                 .comment(path: filePath, startLine: startLine, endLine: endLine, text: text),
-                workspaceID, surfaceID, isAuthorized, allowsTyping
+                worktree, workspaceID, surfaceID, isAuthorized, allowsTyping
             )
-        case let .reviewRemoveComment(workspaceID, surfaceID, commentID):
-            return await diffAction(.removeComment(commentID), workspaceID, surfaceID, isAuthorized, allowsTyping)
-        case let .reviewSend(workspaceID, surfaceID):
-            return await diffAction(.send, workspaceID, surfaceID, isAuthorized, allowsTyping)
-        case let .askToFix(workspaceID, surfaceID, filePath):
-            return await diffAction(.askToFix(path: filePath), workspaceID, surfaceID, isAuthorized, allowsTyping)
-        case let .revertFile(workspaceID, surfaceID, filePath, revision):
-            return await diffAction(.revert(path: filePath, revision: revision), workspaceID, surfaceID, isAuthorized, allowsTyping)
+        case let .reviewRemoveComment(workspaceID, surfaceID, commentID, worktree):
+            return await diffAction(.removeComment(commentID), worktree, workspaceID, surfaceID, isAuthorized, allowsTyping)
+        case let .reviewSend(workspaceID, surfaceID, worktree):
+            return await diffAction(.send, worktree, workspaceID, surfaceID, isAuthorized, allowsTyping)
+        case let .askToFix(workspaceID, surfaceID, filePath, worktree):
+            return await diffAction(.askToFix(path: filePath), worktree, workspaceID, surfaceID, isAuthorized, allowsTyping)
+        case let .revertFile(workspaceID, surfaceID, filePath, revision, worktree):
+            return await diffAction(.revert(path: filePath, revision: revision), worktree, workspaceID, surfaceID, isAuthorized, allowsTyping)
         case let .markSeen(through, ids):
             let last = history.events.last?.id ?? 0
             guard through >= 0, through <= last,
