@@ -50,6 +50,7 @@ private struct WaitingGateRow: View {
     let focus: FocusState<AttentionFocusID?>.Binding
     let onOpen: () -> Void
 
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var isHovering = false
     /// Kept per drawn row: the popover and the page draw the same gate at different widths.
     @State private var height: CGFloat?
@@ -75,11 +76,12 @@ private struct WaitingGateRow: View {
         }
         .padding(compact ? 10 : 12)
         .background(
+            // Not `controlBackgroundColor`: in light mode that is the popover's own white.
             RoundedRectangle(cornerRadius: compact ? 8 : 10)
-                .fill(Color(nsColor: .controlBackgroundColor))
+                .fill(Color.secondary.opacity(0.1))
                 .overlay(
                     RoundedRectangle(cornerRadius: compact ? 8 : 10)
-                        .strokeBorder(programaAccentColor(), lineWidth: (isHovering || isFocused) ? 1.5 : 0)
+                        .strokeBorder(border.color, lineWidth: border.width)
                 )
         )
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { drawn in
@@ -88,6 +90,12 @@ private struct WaitingGateRow: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("WaitingGate.\(row.id.uuidString)")
+    }
+
+    private var border: (color: Color, width: CGFloat) {
+        if isFocused { return (programaAccentColor(), 2) }
+        if isHovering { return (programaAccentColor(), 1.5) }
+        return contrast == .increased ? (.secondary, 1) : (.clear, 0)
     }
 
     // MARK: - Gate
@@ -136,6 +144,8 @@ private struct WaitingGateRow: View {
         .buttonStyle(.plain)
         .singleKeyboardStop(onActivate: open)
         .focused(focus, equals: focusID)
+        // The card's border is the focus mark.
+        .focusEffectDisabled()
         .keyboardShortcut(isFocused ? .defaultAction : nil)
         .onHover { isHovering = $0 }
         .accessibilityIdentifier("WaitingGateOpen.\(row.id.uuidString)")
