@@ -124,59 +124,30 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
         let window = openSettings()
         shrinkToMinimum(window, CGSize(width: 680, height: 460))
         var problems: [String] = []
-        for category in categories { problems += try scrollThrough(category, in: window) }
+        for category in categories { problems += try checkFit(category, in: window) }
         report(problems, "Settings at its smallest size")
     }
 
-    /// Scrolls a pane from top to bottom, opening its closed groups on the way. Every control has to be
-    /// fully visible at some point, and nothing may stick out sideways, where no scrolling reaches it.
-    private func scrollThrough(_ category: String, in window: XCUIElement) throws -> [String] {
-        try selectPane(category, in: window)
-        var pane = try readPane(window)
-        var problems: [String] = []
-        if pane.controls.isEmpty { problems.append("\(category): no controls") }
+    /// Every control has to be fully visible on some page, every group has to open, and nothing may
+    /// stick out sideways, where no scrolling reaches it.
+    private func checkFit(_ category: String, in window: XCUIElement) throws -> [String] {
         var seen = Set<String>()
         var clipped = Set<String>()
-        var direction: CGFloat = -1
-
-        for page in 1...16 {
-            if let closed = pane.controls.first(where: { $0.value == "Collapsed" && pane.shows($0.frame) }) {
-                click(closed.frame, in: window)
-                XCTAssertTrue(waitUntil(5) {
-                    pane = (try? readPane(window)) ?? pane
-                    return pane.controls.contains { $0.name == closed.name && $0.value == "Expanded" }
-                }, "“\(closed.name)” did not open")
-            }
+        let pane = try scrollThrough(category, in: window) { pane, page in
             seen.formUnion(zip(pane.keys, pane.controls).filter { pane.shows($0.1.frame) }.map(\.0))
             let named = pane.controls.map { ($0.summary, $0.frame) } + pane.lines.map { ("text “\($0.text)”", $0.frame) }
             for (name, frame) in named where frame.minX < pane.viewport.minX - 1 || frame.maxX > pane.viewport.maxX + 1 {
                 clipped.insert("\(category): \(name) spans \(Int(frame.minX))-\(Int(frame.maxX)), outside \(Int(pane.viewport.minX))-\(Int(pane.viewport.maxX))")
             }
             capture("\(category)-smallest-\(page)", window)
-
-            let before = pane
-            pane = try scroll(before, by: direction, in: window)
-            // The scroll direction follows a system setting. A pane starts at its top, so if the first
-            // step does not move a pane that has more below, the other direction is down.
-            if page == 1, abs(pane.top - before.top) < 1, before.bottom > before.viewport.maxY + 1 {
-                direction = -direction
-                pane = try scroll(before, by: direction, in: window)
-            }
-            if abs(pane.top - before.top) < 1 { break }
         }
-        let missed = zip(pane.keys, pane.controls).filter { !seen.contains($0.0) }.map { "\(category): never fully visible: \($0.1.summary)" }
-        return problems + clipped.sorted() + missed
-    }
-
-    /// Scrolls a little over half the visible height, so whatever one step cuts off the next one shows.
-    private func scroll(_ pane: SettingsPane, by direction: CGFloat, in window: XCUIElement) throws -> SettingsPane {
-        let origin = window.frame.origin
-        // The left margin, clear of text areas that scroll by themselves.
-        window.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: pane.viewport.minX + 5 - origin.x, dy: pane.viewport.midY - origin.y))
-            .scroll(byDeltaX: 0, deltaY: direction * pane.viewport.height * 0.6)
-        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
-        return try readPane(window)
+        var problems = clipped.sorted()
+        if pane.controls.isEmpty { problems.append("\(category): no controls") }
+        for (key, control) in zip(pane.keys, pane.controls) {
+            if !seen.contains(key) { problems.append("\(category): never fully visible: \(control.summary)") }
+            if control.value == "Collapsed" { problems.append("\(category): never opened: \(control.summary)") }
+        }
+        return problems
     }
 
     private func checkFocusOrder(_ categories: [String]) throws {

@@ -109,6 +109,8 @@ struct SettingsPane {
             return "\(base) #\(counts[base, default: 0])"
         }
     }
+
+    func value(of key: String) -> String? { zip(keys, controls).first { $0.0 == key }?.1.value }
 }
 
 extension XCUIElementSnapshot {
@@ -152,6 +154,57 @@ extension WalkthroughUITestCase {
 
     func readPane(_ window: XCUIElement) throws -> SettingsPane {
         try XCTUnwrap(SettingsPane(window: window.snapshot()), "the Settings window has no pane")
+    }
+
+    /// Shows a pane page by page from its top to its bottom and calls `visit` on each page, with every
+    /// closed group on it opened first. Returns the pane as it is at the bottom.
+    func scrollThrough(_ category: String, in window: XCUIElement, visit: (SettingsPane, Int) throws -> Void) throws -> SettingsPane {
+        try selectPane(category, in: window)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        var pane = try readPane(window)
+        var direction: CGFloat = -1
+        for page in 1...24 {
+            pane = try openGroups(in: pane, of: window)
+            try visit(pane, page)
+            let before = pane
+            pane = try scroll(before, by: direction, in: window)
+            // The scroll direction follows a system setting. A pane starts at its top, so if the first
+            // step does not move a pane that has more below, the other direction is down.
+            if page == 1, abs(pane.top - before.top) < 1, before.bottom > before.viewport.maxY + 1 {
+                direction = -direction
+                pane = try scroll(before, by: direction, in: window)
+            }
+            if abs(pane.top - before.top) < 1 { return pane }
+        }
+        throw WalkthroughError("\(category) did not end within 24 pages")
+    }
+
+    /// Opens every closed group in view, one at a time. Each one moves what is below it, so the pane is
+    /// read again before the next click.
+    private func openGroups(in pane: SettingsPane, of window: XCUIElement) throws -> SettingsPane {
+        var pane = pane
+        while let (key, closed) = zip(pane.keys, pane.controls).first(where: { $0.1.value == "Collapsed" && pane.shows($0.1.frame) }) {
+            click(closed.frame, in: window)
+            guard waitUntil(5, { (try? readPane(window))?.value(of: key) == "Expanded" }) else {
+                attachHierarchy(closed.name)
+                throw WalkthroughError("“\(closed.name)” did not open")
+            }
+            // Opening is animated.
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+            pane = try readPane(window)
+        }
+        return pane
+    }
+
+    /// Scrolls a little over half the visible height, so whatever one step cuts off the next one shows.
+    private func scroll(_ pane: SettingsPane, by direction: CGFloat, in window: XCUIElement) throws -> SettingsPane {
+        let origin = window.frame.origin
+        // The left margin, clear of text areas that scroll by themselves.
+        window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: pane.viewport.minX + 5 - origin.x, dy: pane.viewport.midY - origin.y))
+            .scroll(byDeltaX: 0, deltaY: direction * pane.viewport.height * 0.6)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        return try readPane(window)
     }
 
     /// Clicks the middle of `frame`, given in screen points.
