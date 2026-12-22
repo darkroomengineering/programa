@@ -486,15 +486,10 @@ extension Workspace {
         // The phone may have commented on this diff already; opening the review shows those comments.
         let sourceTerminal = mode == .uncommitted ? terminalPanel(for: panelId) : nil
         let root = ReviewDiffProber.worktreeRoot(containing: directory)
-        let reviewPanel: ReviewPanel
-        if let root, let unopened = sourceTerminal?.unopenedReviews[root] {
-            unopened.prepareToOpen(directory: directory, baseBranch: baseBranch)
-            reviewPanel = unopened
-        } else {
-            reviewPanel = makeReviewPanel(
-                sourceSurfaceId: panelId, directory: directory, mode: mode, baseBranch: baseBranch
-            )
-        }
+        let unopened = root.flatMap { sourceTerminal?.unopenedReviews[$0] }
+        let reviewPanel = unopened ?? makeReviewPanel(
+            sourceSurfaceId: panelId, directory: directory, mode: mode, baseBranch: baseBranch
+        )
         panels[reviewPanel.id] = reviewPanel
         panelTitles[reviewPanel.id] = reviewPanel.displayTitle
         updatePanelDirectory(panelId: reviewPanel.id, directory: directory)
@@ -517,10 +512,14 @@ extension Workspace {
             panels.removeValue(forKey: reviewPanel.id)
             panelTitles.removeValue(forKey: reviewPanel.id)
             panelDirectories.removeValue(forKey: reviewPanel.id)
-            reviewPanel.close()
+            // The terminal still holds a review it had before.
+            if unopened == nil { reviewPanel.close() }
             return nil
         }
-        if let root { sourceTerminal?.unopenedReviews[root] = nil }
+        if let root, let unopened {
+            unopened.prepareToOpen(directory: directory, baseBranch: baseBranch)
+            sourceTerminal?.unopenedReviews[root] = nil
+        }
         // Otherwise the panel stays empty until the agent next goes idle. `review.open` applies
         // its own snapshot right after, which bumps the generation and drops this one.
         reviewPanel.refresh()
