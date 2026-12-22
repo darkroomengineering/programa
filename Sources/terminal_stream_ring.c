@@ -39,7 +39,8 @@ void programa_stream_ring_destroy(programa_stream_ring *ring) {
 }
 
 void programa_stream_ring_set_enabled(programa_stream_ring *ring, bool enabled) {
-    atomic_store_explicit(&ring->enabled, enabled, memory_order_release);
+    // Sequentially consistent: see the attach order in the header.
+    atomic_store_explicit(&ring->enabled, enabled, memory_order_seq_cst);
 }
 
 /// Leaves no offset readable: everything is below `base`, and no later chunk reaches `end`.
@@ -53,13 +54,13 @@ void programa_stream_slot_write(programa_stream_slot *slot, uint64_t offset,
                                 const uint8_t *bytes, size_t len) {
     if (slot == NULL || len == 0) return;
     uint64_t next = offset + (uint64_t)len;
-    // An attach running right now can miss both this store and this chunk. The next chunk
-    // then leaves a gap, and readers get an overrun.
-    atomic_store_explicit(&slot->end, next, memory_order_release);
+    // The store comes before both loads, and all three are sequentially consistent, so an
+    // attach running right now cannot miss this chunk: see the attach order in the header.
+    atomic_store_explicit(&slot->end, next, memory_order_seq_cst);
 
-    programa_stream_ring *ring = atomic_load_explicit(&slot->ring, memory_order_acquire);
+    programa_stream_ring *ring = atomic_load_explicit(&slot->ring, memory_order_seq_cst);
     if (ring == NULL) return;
-    if (!atomic_load_explicit(&ring->enabled, memory_order_relaxed)) return;
+    if (!atomic_load_explicit(&ring->enabled, memory_order_seq_cst)) return;
 
     // Single producer: `end` only ever changes here, so this load reads our own store.
     uint64_t end = atomic_load_explicit(&ring->end, memory_order_relaxed);
@@ -146,7 +147,7 @@ programa_stream_slot *programa_stream_slot_create(void) {
 
 uint64_t programa_stream_slot_end(programa_stream_slot *slot) {
     if (slot == NULL) return 0;
-    return atomic_load_explicit(&slot->end, memory_order_acquire);
+    return atomic_load_explicit(&slot->end, memory_order_seq_cst);
 }
 
 void programa_stream_slot_destroy(programa_stream_slot *slot) {
@@ -164,5 +165,5 @@ bool programa_stream_slot_install(programa_stream_slot *slot, programa_stream_ri
     if (slot == NULL) return false;
     programa_stream_ring *expected = NULL;
     return atomic_compare_exchange_strong_explicit(
-        &slot->ring, &expected, ring, memory_order_acq_rel, memory_order_acquire);
+        &slot->ring, &expected, ring, memory_order_seq_cst, memory_order_acquire);
 }

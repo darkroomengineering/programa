@@ -43,12 +43,12 @@ final class TerminalStreamJournal: @unchecked Sendable {
         ring: OpaquePointer,
         owner: AnyObject
     ) -> TerminalStreamJournal {
-        // Read the end while the ring is still disabled: nothing is written until it is
-        // enabled, so every byte this journal serves comes after `startOffset`.
-        let start = programa_stream_slot_end(slot)
-        let journal = TerminalStreamJournal(ring: ring, epoch: UUID(), startOffset: start, owner: owner)
+        // Enable before reading the end. A chunk that arrives in between is then in the ring or
+        // before `startOffset`; the other order can lose it without a trace
+        // (`terminal_stream_ring.h`, "Attach order").
         programa_stream_ring_set_enabled(ring, true)
-        return journal
+        let start = programa_stream_slot_end(slot)
+        return TerminalStreamJournal(ring: ring, epoch: UUID(), startOffset: start, owner: owner)
     }
 
     func uses(_ ring: OpaquePointer) -> Bool {
@@ -68,7 +68,8 @@ final class TerminalStreamJournal: @unchecked Sendable {
         return clamped(oldest: oldest, end: end)
     }
 
-    /// Until this lifetime's first write the ring still ends where an earlier one left it.
+    /// The ring can end before this lifetime starts: until the first write it ends where an earlier
+    /// lifetime left it, and a chunk that raced the attach may still be on its way into the ring.
     private func clamped(oldest: UInt64, end: UInt64) -> (oldest: UInt64, end: UInt64) {
         (max(oldest, startOffset), max(end, startOffset))
     }

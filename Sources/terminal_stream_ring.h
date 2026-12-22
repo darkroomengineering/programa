@@ -30,6 +30,15 @@
 ///   If the producer lapped the copied region during the copy, the read
 ///   reports an overrun and the copied bytes are discarded.
 ///
+/// Attach order: install the ring, enable it, then read the slot's end. A
+/// write stores the slot's end, then loads the ring and `enabled`. All of
+/// these are sequentially consistent, so for a chunk written during an attach
+/// at least one side sees the other: the write finds the ring enabled and
+/// keeps the chunk, or the attach reads an end past the chunk and starts
+/// after it. When both happen, the ring's end trails the attach's start until
+/// the chunk is copied. Reading the end before enabling could miss a chunk on
+/// both sides, and nothing would report it until more output came.
+///
 /// The reader's copy races the producer's memcpy by design; the race is
 /// detected after the fact (seqlock style: the producer publishes its claim
 /// before copying, and the reader checks the claim after copying, with
@@ -51,13 +60,16 @@ typedef struct {
 /// The ring starts disabled.
 programa_stream_ring *programa_stream_ring_create(size_t capacity_pow2);
 void programa_stream_ring_destroy(programa_stream_ring *ring);
+/// Any thread. To attach, enable first and read `programa_stream_slot_end`
+/// after (see the attach order above).
 void programa_stream_ring_set_enabled(programa_stream_ring *ring, bool enabled);
 
 /// Reader thread only. `offset` is the position of `bytes[0]` in the surface's
 /// output. A NULL slot (its allocation failed) is ignored.
-/// Wait-free: one atomic store and one atomic load; with a ring attached and
-/// enabled, a bounded memcpy, an atomic store of the claimed end before the
-/// copy and an atomic store of the new end after it.
+/// Wait-free: one atomic store and one atomic load, both sequentially
+/// consistent; with a ring attached and enabled, a bounded memcpy, an atomic
+/// store of the claimed end before the copy and an atomic store of the new end
+/// after it.
 void programa_stream_slot_write(programa_stream_slot *slot, uint64_t offset,
                                 const uint8_t *bytes, size_t len);
 
