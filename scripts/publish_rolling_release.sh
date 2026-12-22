@@ -726,12 +726,10 @@ if (hadRolling === "true") {
 }
 fs.writeFileSync(destinationPath, notes);
 NODE
-  # Every ship's patch is the CI run number, so no CHANGELOG.md section names it exactly: the
-  # newest section with the same major.minor goes above the generated notes. A missing file
-  # or section keeps the generated notes alone and never fails the release.
+  # Rolling builds share a minor version. Only prepend notes for this exact release.
   CHANGELOG_SECTION="${TEMP_DIR}/changelog-section.md"
-  if [[ -f "${CHANGELOG_FILE}" ]] && awk -v prefix="[${SELECTED_VERSION%.*}." '
-      /^## / { if (found) exit; found = index($2, prefix) == 1 }
+  if [[ -f "${CHANGELOG_FILE}" ]] && awk -v heading="[${SELECTED_VERSION}]" '
+      /^## / { if (found) exit; sub(/\r$/, ""); found = ($2 == heading) }
       found {
         sub(/[ \t\r]+$/, "")
         if ($0 == "") { blanks++; next }
