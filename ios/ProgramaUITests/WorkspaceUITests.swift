@@ -66,15 +66,9 @@ final class WorkspaceUITests: PhoneUITestCase {
         )).firstMatch
         require(field, "the reply field", in: app)
         field.tap()
-        let reply = try setting("REPLY")
-        field.typeText(reply)
-        attachScreenshot(named: "phone-reply-typed")
-        app.buttons["Send"].firstMatch.tap()
-        // A reply the Mac refuses comes back into the field.
-        let refused = app.staticTexts["Your computer didn’t accept that input. Try again."].waitForExistence(timeout: 5)
-        attachScreenshot(named: "phone-reply-sent")
-        XCTAssertFalse(refused, "The Mac refused the reply")
-        XCTAssertFalse((field.value as? String ?? "").contains(reply), "The reply is still in the field")
+        // The keyboard and the app each have a button called Send, so each is found by a query only it matches.
+        send(try setting("REPLY"), from: field, with: app.keyboards.buttons["Send"], named: "keyboard", in: app)
+        send(try setting("SECOND_REPLY"), from: field, with: app.buttons["WorkspaceReplySend"], named: "app", in: app)
         let keys = app.buttons["Show Terminal Keys"]
         if keys.waitForExistence(timeout: 10) { keys.tap() }
         for key in ["Ctrl-C", "Enter"] {
@@ -209,8 +203,11 @@ final class WorkspaceUITests: PhoneUITestCase {
         let workspace = element(app.buttons, containing: try setting("WORKSPACE"))
         require(workspace, "the shared workspace", in: app, timeout: 60)
         try waitForTheMac()
-        XCTAssertTrue(workspace.waitForNonExistence(timeout: 15), "The phone still shows the Mac's workspace")
+        let cleared = workspace.waitForNonExistence(timeout: 15)
+        let told = element(app.staticTexts, containing: "This iPhone no longer has access.").waitForExistence(timeout: 5)
         attachScreenshot(named: "phone-access-removed")
+        XCTAssertTrue(cleared, "The phone still shows the Mac's workspace")
+        XCTAssertTrue(told, "The phone doesn't say it was removed. On screen: \(visibleText(in: app))")
     }
 
     func testForgetsTheComputer() {
@@ -224,6 +221,21 @@ final class WorkspaceUITests: PhoneUITestCase {
     }
 
     // MARK: - Steps
+
+    /// Types a reply and sends it with one of the two Send buttons.
+    private func send(
+        _ reply: String, from field: XCUIElement, with button: XCUIElement, named name: String, in app: XCUIApplication
+    ) {
+        field.typeText(reply)
+        require(button, "the \(name)'s Send button", in: app)
+        attachScreenshot(named: "phone-reply-typed-\(name)")
+        button.tap()
+        // A reply the Mac refuses comes back into the field.
+        let refused = app.staticTexts["Your computer didn’t accept that input. Try again."].waitForExistence(timeout: 5)
+        attachScreenshot(named: "phone-reply-sent-\(name)")
+        XCTAssertFalse(refused, "The Mac refused the reply sent with the \(name)'s button")
+        XCTAssertFalse((field.value as? String ?? "").contains(reply), "The \(name)'s Send left the reply in the field")
+    }
 
     private func openWorkspace(in app: XCUIApplication) {
         let name = ProcessInfo.processInfo.environment["PROGRAMA_PHONE_HARNESS_WORKSPACE"] ?? ""

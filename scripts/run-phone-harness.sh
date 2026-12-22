@@ -313,8 +313,8 @@ picks_an_option() {
 
 replies_and_escapes() {
   start_agent menu || return 1
-  phone testRepliesToAMenuAndClosesItWithEscape "REPLY=hello from the phone" || return 1
-  agent_ended escape && agent_received "hello from the phone"
+  phone testRepliesToAMenuAndClosesItWithEscape "REPLY=hello from the keyboard" "SECOND_REPLY=hello from the app" || return 1
+  agent_ended escape && agent_received "hello from the keyboard" && agent_received "hello from the app"
 }
 
 type_at_the_mac() { mac_step type xyz && agent_received xyz; }
