@@ -210,7 +210,9 @@ final class WorkspaceUITests: PhoneUITestCase {
         XCTAssertTrue(told, "The phone doesn't say it was removed. On screen: \(visibleText(in: app))")
     }
 
-    func testForgetsTheComputer() {
+    func testForgetsTheComputer() throws {
+        // Fails outside the harness, before it unpairs a simulator someone uses.
+        _ = try setting("WORKSPACE")
         let app = launch()
         openSettings(in: app)
         app.buttons["Forget Computer…"].tap()
