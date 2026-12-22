@@ -7,6 +7,10 @@ enum MobileChatWire {
     static let maximumPromptBytes = 16 * 1024
     static let maximumFrameBytes = maximumResponseBytes
     static let heartbeatSeconds = 10
+    /// The code and reason the Mac closes a connection with when the phone on it isn't the paired one. It closes
+    /// every other connection with code 0 and no reason, and the phone reads that as an ordinary lost connection.
+    static let accessRemovedCode: Int64 = 1
+    static let accessRemovedReason = "programa.access-removed"
 
     /// A pushed frame is its length as four big-endian bytes, then that many bytes of JSON.
     static func frame(_ body: Data) -> Data {
@@ -19,7 +23,9 @@ enum MobileChatWire {
     }
 
     /// Whether the transport's description of an error or a closed connection says the Mac doesn't know this phone.
-    static func saysAccessRemoved(_ transportText: String) -> Bool { false }
+    static func saysAccessRemoved(_ transportText: String) -> Bool {
+        transportText.contains(accessRemovedReason)
+    }
 }
 
 nonisolated enum MobileChatRequest: Codable, Sendable {

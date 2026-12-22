@@ -15,11 +15,11 @@ Programa's native iOS and Android companion apps let you manage both **open work
 2. Scan the QR code (or paste the pairing code) in Programa on iOS or Android.
 3. Every new pairing starts with **all permissions off** so you explicitly grant only what that phone should do.
 
-While an agent works and a phone is paired, Programa stops the Mac from sleeping on its own so the phone can still reach it. The Mac can sleep again two minutes after the last agent goes idle. On iPhone, **Settings → Connected Computer** shows whether the Mac is being kept awake, can sleep, or has this turned off. To turn it off, use **Keep Mac Awake While Agents Run** in **Settings → Agents** on the Mac. A Windows PC does the same; there the setting is **Keep PC Awake While Agents Run**.
+While an agent works and a phone is paired, Programa stops the Mac from sleeping on its own so the phone can still reach it. The Mac can sleep again two minutes after the last agent goes idle, or as soon as you remove the phone. On iPhone, **Settings → Connected Computer** shows whether the Mac is being kept awake, can sleep, or has this turned off. To turn it off, use **Keep Mac Awake While Agents Run** in **Settings → Agents** on the Mac. A Windows PC does the same; there the setting is **Keep PC Awake While Agents Run**.
 
 ## Choose what to share
 
-Each switch applies to the currently paired phone. Reconnecting or quitting normally preserves your choices. **Remove Access** forgets that phone, and **Turn Off** closes the mobile connection. Pairing again starts with every switch off.
+Each switch applies to the currently paired phone. Reconnecting or quitting normally preserves your choices. **Remove Access** forgets that phone, and **Turn Off** forgets it and closes the mobile connection. An iPhone that is open when you remove it clears the workspaces, prompts and diffs it was showing right away and says it no longer has access; one that is closed does so the next time it reaches the Mac. When the Mac is only out of reach, the iPhone keeps showing what it last received. Pairing again starts with every switch off.
 
 If Programa exits unexpectedly or cannot save a configuration change, Mobile Access pauses on the next launch until you review the last saved permissions and repository folders in **Settings → Integrations → Mobile Access** and choose **Resume Mobile Access** or **Clear Permissions and Stay Offline**.
 
@@ -99,4 +99,4 @@ With your computer on its normal network and your phone on cellular:
 2. Enable **View Workspaces** only and verify open workspaces, branches, ports, diffs, and live terminal output stream cleanly while mutating controls stay read-only.
 3. Enable **Control Workspaces** and verify answering prompts, typing with the inline keyboard bar, adding/closing a pane, creating a new Terminal or Agent worktree workspace, and cloning a GitHub repository work without stealing desktop focus.
 4. Enable **Global Chat (Ultron)** to verify the second tab appears and hides cleanly again when toggled off.
-5. Revoke the phone on desktop and confirm the companion immediately clears shared content.
+5. With the companion open, choose **Remove Access** on the Mac and confirm the iPhone clears shared content right away and says it no longer has access. Pair again, close the companion, remove it, and confirm the same when you open it.

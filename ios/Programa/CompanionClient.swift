@@ -84,7 +84,12 @@ actor CompanionClient {
         let normalized = Self.normalizePairingCode(text)
         guard let code = MobileChatPairingCode.parse(normalized) else { throw CompanionIssue.malformedCode }
         let mac = PairedMac(ticket: code.ticket, name: code.macName)
-        let response = try await exchangeWithRetry(.pair(code: code.token, deviceName: deviceName), with: mac)
+        let response: MobileChatResponse
+        do {
+            response = try await exchangeWithRetry(.pair(code: code.token, deviceName: deviceName), with: mac)
+        } catch CompanionIssue.refused(.unauthorized) {
+            throw CompanionIssue.pairingRefused
+        }
         guard case .paired = response else { throw CompanionIssue.pairingRefused }
         try CompanionKeychain.set(JSONEncoder().encode(mac), account: "paired-mac")
         return mac
@@ -190,6 +195,7 @@ actor CompanionClient {
                     throw CompanionIssue.unexpectedReply
                 }
             } catch {
+                let error = Self.refusal(error, on: connection)
                 closePooledRPC()
                 if reused && attempt == 0 && !(error is CancellationError) {
                     continue
@@ -216,6 +222,12 @@ actor CompanionClient {
         }
     }
 
+    /// `error`, or the Mac's refusal when that is why it closed `connection`.
+    nonisolated static func refusal(_ error: any Error, on connection: Connection) -> any Error {
+        guard let reason = connection.closeReason(), MobileChatWire.saysAccessRemoved(reason) else { return error }
+        return CompanionIssue.refused(.unauthorized)
+    }
+
     private func transport<Value>(_ phase: String, operation: () async throws -> Value) async throws -> Value {
         do {
             return try await operation()
@@ -223,6 +235,7 @@ actor CompanionClient {
             try Task.checkCancellation()
             if error is CancellationError { throw error }
             if let issue = error as? CompanionIssue, case .credential = issue { throw issue }
+            if MobileChatWire.saysAccessRemoved(String(reflecting: error)) { throw CompanionIssue.refused(.unauthorized) }
             let kind = String(reflecting: type(of: error))
             Self.transportLog.error("Companion transport failed during \(phase, privacy: .public) (\(kind, privacy: .public))")
             throw CompanionIssue.unreachable

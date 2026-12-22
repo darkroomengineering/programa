@@ -192,9 +192,17 @@ actor MobileChatHost: MobileChatHosting {
         admissions.removeAll()
         subscriber = nil
         liveTerminal = nil
-        for connection in connections.values {
-            try? connection.close(errorCode: 0, reason: Data())
-        }
+        connections.values.forEach(end)
+    }
+
+    /// Closes a connection. A phone that isn't the paired one hears that it has no access; for the paired phone, and
+    /// for every phone when the host stops, this is an ordinary lost connection.
+    private func end(_ connection: Connection) {
+        let isRemoved = accepting && !isAuthorized(connection.remoteId().description)
+        try? connection.close(
+            errorCode: isRemoved ? MobileChatWire.accessRemovedCode : 0,
+            reason: isRemoved ? Data(MobileChatWire.accessRemovedReason.utf8) : Data()
+        )
     }
 
     static func revokePersistedDevice() throws {
@@ -218,8 +226,8 @@ actor MobileChatHost: MobileChatHosting {
     func startAccepting() {
         accepts = Task {
             while !Task.isCancelled, let incoming = await endpoint.acceptNext() {
-                guard accepting, admissions.count < 10, attempts < 16,
-                      identity.peer != nil || (invitation?.expires ?? .now) > .now else {
+                // Which phone is calling is known only after the handshake, and one that was removed must hear so.
+                guard accepting, admissions.count < 10, attempts < 16 else {
                     try? await incoming.refuse()
                     continue
                 }
@@ -235,15 +243,14 @@ actor MobileChatHost: MobileChatHosting {
         defer {
             admissions.remove(id)
             attempts -= 1
-            if let connection = connections.removeValue(forKey: id) {
-                try? connection.close(errorCode: 0, reason: Data())
-            }
+            if let connection = connections.removeValue(forKey: id) { end(connection) }
         }
+        // An unpaired phone gets this long in all, however many requests it sends.
         let deadline = Task {
             do { try await Task.sleep(for: .seconds(20)) } catch { return }
             admissions.remove(id)
             if let connection = connections[id] {
-                try? connection.close(errorCode: 0, reason: Data())
+                end(connection)
             } else {
                 try? await incoming.refuse()
             }
@@ -254,13 +261,13 @@ actor MobileChatHost: MobileChatHosting {
             guard try await handshake.alpn() == MobileChatWire.alpn else { return }
             let connection = try await handshake.connect()
             guard accepting, admissions.contains(id) else {
-                try? connection.close(errorCode: 0, reason: Data())
+                end(connection)
                 return
             }
             connections[id] = connection
             let peerID = connection.remoteId().description
-            guard accepting,
-                  identity.peer?.id == peerID || (identity.peer == nil && invitation != nil) else { return }
+            let mayPair = identity.peer == nil && (invitation?.expires ?? .now) > .now
+            guard isAuthorized(peerID) || mayPair else { return }
             try connection.setMaxConcurrentBiStreams(count: 8)
             var isFirstStream = true
             while accepting, admissions.contains(id) {
@@ -276,10 +283,8 @@ actor MobileChatHost: MobileChatHosting {
                     idleTask?.cancel()
                     return
                 }
-                if isFirstStream {
-                    isFirstStream = false
-                    deadline.cancel()
-                }
+                isFirstStream = false
+                if isAuthorized(peerID) { deadline.cancel() }
                 let payload = try await stream.recv().readToEnd(sizeLimit: UInt32(MobileChatWire.maximumRequestBytes))
                 guard accepting, admissions.contains(id) else { return }
                 let request = try JSONDecoder().decode(MobileChatRequest.self, from: payload)
@@ -297,6 +302,7 @@ actor MobileChatHost: MobileChatHosting {
                 }
                 let response = await response(for: request, peerID: peerID)
                 guard accepting, admissions.contains(id) else { return }
+                if isAuthorized(peerID) { deadline.cancel() }
                 let encoded = try JSONEncoder().encode(response)
                 let output = encoded.count <= MobileChatWire.maximumResponseBytes
                     ? encoded : try JSONEncoder().encode(MobileChatResponse.failure(.unavailable))
@@ -304,6 +310,7 @@ actor MobileChatHost: MobileChatHosting {
                 try await writer.writeAll(buf: output)
                 try await writer.finish()
                 _ = try? await writer.stopped()
+                if case .failure(.unauthorized) = response { return }
             }
         } catch {
             // Connection failures can contain dial strings and peer identifiers.

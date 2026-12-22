@@ -34,10 +34,15 @@ final class MacAwakeKeeper {
         case hold
         /// An agent often starts again within seconds, so the hold outlasts it by `releaseDelay`.
         case releaseLater
+        /// No phone is left to reach this Mac.
         case releaseNow
 
         init(hasPairedPhone: Bool, agentIsActive: @autoclosure () -> Bool) {
-            self = hasPairedPhone && agentIsActive() ? .hold : .releaseLater
+            guard hasPairedPhone else {
+                self = .releaseNow
+                return
+            }
+            self = agentIsActive() ? .hold : .releaseLater
         }
     }
 
