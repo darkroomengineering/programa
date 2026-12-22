@@ -17,13 +17,15 @@ final class NotificationsPopoverController: NSObject, NSPopoverDelegate {
 
     var isShown: Bool { popover.isShown }
 
-    var isShowingEmptyState: Bool {
-        popover.isShown && Self.isEmpty(notifications: .shared, pendingReviews: .shared)
-    }
-
-    /// Nothing to list: no notifications, no pending reviews and no pending review notice.
-    static func isEmpty(notifications: TerminalNotificationStore, pendingReviews: PendingReviewStore) -> Bool {
-        notifications.notifications.isEmpty && pendingReviews.items.isEmpty && pendingReviews.lastNotice == nil
+    /// The popover is open but plain keys would type into what is behind it, for example because
+    /// the terminal refused to give up first responder. AppKit shares one first responder between
+    /// the popover's window and the window it is anchored to, so the popover's window tells where
+    /// keys go in both. A text field opened since, such as the command palette's, keeps its typing.
+    var isShownWithoutKeyboardFocus: Bool {
+        guard popover.isShown else { return false }
+        let responder = popover.contentViewController?.view.window?.firstResponder
+        if let textView = responder as? NSTextView, textView.isEditable { return false }
+        return !holdsKeyboardFocus(responder)
     }
 
     func toggle(animated: Bool, window: NSWindow? = nil) {
@@ -66,7 +68,8 @@ final class NotificationsPopoverController: NSObject, NSPopoverDelegate {
         // The popover never becomes the app's key window: it shares key state with the main
         // window, whose first responder stays the terminal, so Tab and typing would reach the
         // terminal behind it. Its content takes first responder instead; the terminal focus
-        // repairs check `holdsKeyboardFocus` so they do not take it back while it is open.
+        // repairs check `holdsKeyboardFocus` so they do not take it back while it is open. This
+        // can be refused: plain keys are consumed while `isShownWithoutKeyboardFocus`.
         hostingController.view.window?.makeFirstResponder(hostingController.view)
     }
 
@@ -153,7 +156,7 @@ private struct NotificationsPopoverView: View {
 
             Divider()
 
-            if NotificationsPopoverController.isEmpty(notifications: notificationStore, pendingReviews: pendingReviewStore) {
+            if notificationStore.notifications.isEmpty && pendingReviewStore.items.isEmpty && pendingReviewStore.lastNotice == nil {
                 VStack(spacing: 8) {
                     Image(systemName: "bell.slash")
                         .symbolRasterSize(28)

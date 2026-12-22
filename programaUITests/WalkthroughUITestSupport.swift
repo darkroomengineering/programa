@@ -82,6 +82,7 @@ class WalkthroughUITestCase: XCTestCase {
     }
 
     /// Screen text of a terminal, once it stops changing, so later reads can prove nothing arrived.
+    /// Throws when the text stays empty or keeps changing: neither proves anything.
     func settledText(_ terminal: Terminal, timeout: TimeInterval = 10) throws -> String {
         var last = try terminalText(terminal)
         var stableSince = Date()
@@ -96,7 +97,8 @@ class WalkthroughUITestCase: XCTestCase {
                 return next
             }
         }
-        return last
+        attach(last, named: "terminal text that never settled")
+        throw WalkthroughError("terminal \(terminal.surface) had \(last.isEmpty ? "no text" : "changing text") for \(Int(timeout)) s")
     }
 
     func terminalText(_ terminal: Terminal) throws -> String {
@@ -111,7 +113,7 @@ class WalkthroughUITestCase: XCTestCase {
     /// No approval gate exists anywhere: nothing in the walkthrough granted or recorded an approval.
     func assertNoApprovalRecorded(file: StaticString = #filePath, line: UInt = #line) throws {
         let gates = try socket.call("gate.list", [:])
-        let list = gates["gates"] as? [Any] ?? []
+        let list = try XCTUnwrap(gates["gates"] as? [Any], "gate.list has no gates list: \(gates)", file: file, line: line)
         XCTAssertTrue(list.isEmpty, "an approval gate was recorded: \(gates)", file: file, line: line)
     }
 
@@ -310,6 +312,12 @@ class WalkthroughUITestCase: XCTestCase {
     }
 }
 
+struct WalkthroughError: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+
 // MARK: - Fixture files and repositories
 
 final class WalkthroughFixture {
@@ -351,20 +359,11 @@ final class WalkthroughFixture {
         process.currentDirectoryURL = directory
         process.arguments = ["-c", "user.name=Walkthrough", "-c", "user.email=walkthrough@example.invalid",
                              "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"] + args
-        let out = Pipe()
-        let err = Pipe()
-        process.standardOutput = out
-        process.standardError = err
-        try process.run()
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        let errData = err.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
-            throw NSError(domain: "WalkthroughFixture", code: Int(process.terminationStatus), userInfo: [
-                NSLocalizedDescriptionKey: "git \(args.joined(separator: " ")): \(String(decoding: errData, as: UTF8.self))",
-            ])
+        let result = try finish(process)
+        guard result.status == 0 else {
+            throw WalkthroughError("git \(args.joined(separator: " ")) exited \(result.status): \(result.stderr)")
         }
-        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// A repository whose `main` holds `src/example.swift` (26 numbered lines tagged `marker`) and
@@ -433,21 +432,38 @@ final class WalkthroughFixture {
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = args
         process.environment = ["HOME": root.path, "PATH": "/usr/bin:/bin"]
+        return try finish(process, stdin: stdin)
+    }
+
+    /// Runs `process` to its end. Both pipes are read as the child writes, so neither can fill up
+    /// and block it, and a child that outlives `timeout` is killed.
+    private func finish(_ process: Process, stdin: String? = nil, timeout: TimeInterval = 60) throws -> CommandResult {
+        final class Output { var data = Data() }
         let input = Pipe()
-        let out = Pipe()
-        let err = Pipe()
+        let pipes = (out: Pipe(), err: Pipe())
+        let outputs = (out: Output(), err: Output())
         process.standardInput = input
-        process.standardOutput = out
-        process.standardError = err
-        try process.run()
+        process.standardOutput = pipes.out
+        process.standardError = pipes.err
+        let pending = DispatchGroup()
+        pending.enter()
+        process.terminationHandler = { _ in pending.leave() }
+        do { try process.run() } catch {
+            pending.leave() // a group released while entered crashes the runner
+            throw error
+        }
+        for (pipe, output) in [(pipes.out, outputs.out), (pipes.err, outputs.err)] {
+            DispatchQueue.global().async(group: pending) { output.data = pipe.fileHandleForReading.readDataToEndOfFile() }
+        }
         if let stdin { input.fileHandleForWriting.write(Data(stdin.utf8)) }
         try input.fileHandleForWriting.close()
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        let errData = err.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        guard pending.wait(timeout: .now() + timeout) == .success else {
+            kill(process.processIdentifier, SIGKILL)
+            throw WalkthroughError("\(process.executableURL?.lastPathComponent ?? "process") \((process.arguments ?? []).joined(separator: " ")) did not finish in \(Int(timeout)) s")
+        }
         return CommandResult(status: process.terminationStatus,
-                             stdout: String(decoding: data, as: UTF8.self),
-                             stderr: String(decoding: errData, as: UTF8.self))
+                             stdout: String(decoding: outputs.out.data, as: UTF8.self),
+                             stderr: String(decoding: outputs.err.data, as: UTF8.self))
     }
 }
 
