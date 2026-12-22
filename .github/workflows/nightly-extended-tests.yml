@@ -613,6 +613,20 @@ jobs:
           while IFS= read -r skip; do
             SKIP_ARGS+=("-skip-testing:programaUITests/${skip#!}")
           done < <(grep '^!' "$RUNNER_TEMP/ui-classes.txt" || true)
+          # One class checks Increase Contrast and Reduce Motion, which the app reads from macOS. Only
+          # this step's bash may write that domain; the tests confirm that macOS took both.
+          display_setting() {
+            case "$(defaults read com.apple.universalaccess "$1" 2>/dev/null || true)" in 1) echo true ;; *) echo false ;; esac
+          }
+          set_display() {
+            defaults write com.apple.universalaccess increaseContrast -bool "$1"
+            defaults write com.apple.universalaccess reduceMotion -bool "$2"
+          }
+          CONTRAST="$(display_setting increaseContrast)"
+          MOTION="$(display_setting reduceMotion)"
+          echo "Runner's own settings: Increase Contrast $CONTRAST, Reduce Motion $MOTION" | tee "$LOG_DIR/display-settings.log"
+          # Lets tests that change saved access settings run here and nowhere else.
+          export TEST_RUNNER_PROGRAMA_UI_DISPOSABLE_RUNNER=1
           # Keyboard walkthroughs Tab through every control, which needs Full Keyboard Access.
           # Other classes keep the runner's own setting.
           KBD_MODE="$(defaults read -g AppleKeyboardUIMode 2>/dev/null || true)"
@@ -626,6 +640,13 @@ jobs:
             case "$class" in
               *WalkthroughUITests*) defaults write -g AppleKeyboardUIMode -int 2 ;;
               *) restore_kbd ;;
+            esac
+            unset TEST_RUNNER_PROGRAMA_UI_DISPLAY_ACCOMMODATIONS
+            case "$class" in
+              DisplayAccommodationsWalkthroughUITests*)
+                set_display true true
+                export TEST_RUNNER_PROGRAMA_UI_DISPLAY_ACCOMMODATIONS=1
+                ;;
             esac
             if xcodebuild -project GhosttyTabs.xcodeproj -scheme programa -configuration Debug \
               -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
@@ -642,6 +663,7 @@ jobs:
               echo "FAIL $class" >> "$RESULTS"
               fail=1
             fi
+            set_display "$CONTRAST" "$MOTION"
             grep -E "^Test [Cc]ase .* (passed|failed)" "$LOG_DIR/$safe.log" | sed 's/^/    /' >> "$RESULTS" || true
             tail -5 "$LOG_DIR/$safe.log"
           done < <(grep -v '^!' "$RUNNER_TEMP/ui-classes.txt")
