@@ -248,13 +248,11 @@ private struct WaitingGateRow: View {
     // MARK: - Actions
 
     private func action(_ title: String, id: String, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
-            Text(title).frame(minHeight: compact ? nil : 32)
-        }
-        .controlSize(compact ? .small : .regular)
-        .singleKeyboardStop(onActivate: perform)
-        .accessibilityIdentifier("WaitingGate\(id).\(row.id.uuidString)")
-        .accessibilityAction(.default, perform)
+        Button(title, action: perform)
+            .controlSize(compact ? .small : .large)
+            .singleKeyboardStop(onActivate: perform)
+            .accessibilityIdentifier("WaitingGate\(id).\(row.id.uuidString)")
+            .accessibilityAction(.default, perform)
     }
 
     private func open() {
