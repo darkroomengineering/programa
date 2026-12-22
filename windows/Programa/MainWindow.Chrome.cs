@@ -41,7 +41,7 @@ public sealed partial class MainWindow
         AppWindow.TitleBar.SetDragRectangles([new RectInt32(0, 0, left, height), new RectInt32(right, 0, Math.Max(0, width - right), height)]);
     }
 
-    /// <summary>A footer panel (Storage, Ports) is open; a projection does not refocus the terminal.</summary>
+    /// <summary>A footer panel (Storage, Ports) or the notifications panel is open; a projection does not refocus the terminal.</summary>
     private bool _footerFlyoutOpen;
 
     /// <summary>Opens a footer panel above its button. Every projection rebuilds the footer, and a flyout

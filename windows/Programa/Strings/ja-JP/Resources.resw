@@ -588,4 +588,27 @@
   <data name="AssetJxlError" xml:space="preserve"><value>Windows でこの画像をデコードできませんでした。Microsoft Store から JPEG XL 画像拡張機能をインストールしてみてください (Windows 11 24H2 以降)。</value></data>
   <data name="ExpandWorkspaceGroup" xml:space="preserve"><value>グループを展開</value></data>
   <data name="CollapseWorkspaceGroup" xml:space="preserve"><value>グループを折りたたむ</value></data>
+  <data name="WaitingGatesTitle" xml:space="preserve"><value>あなたの対応待ち</value></data>
+  <data name="GateApprove" xml:space="preserve"><value>承認</value></data>
+  <data name="GateRequestChanges" xml:space="preserve"><value>変更を依頼…</value></data>
+  <data name="GateHold" xml:space="preserve"><value>保留</value></data>
+  <data name="GateGoToWorkspace" xml:space="preserve"><value>ワークスペースへ移動</value></data>
+  <data name="GateFeedbackLabel" xml:space="preserve"><value>どこを変更しますか？</value></data>
+  <data name="GateFeedbackRequired" xml:space="preserve"><value>変更してほしい内容を入力してください。</value></data>
+  <data name="GateSendFeedback" xml:space="preserve"><value>送信</value></data>
+  <data name="GateDismiss" xml:space="preserve"><value>閉じる</value></data>
+  <data name="GateProofPassed" xml:space="preserve"><value>検証: 合格</value></data>
+  <data name="GateProofFailed" xml:space="preserve"><value>検証: 不合格</value></data>
+  <data name="GateProofCannotTell" xml:space="preserve"><value>検証: 判定不能</value></data>
+  <data name="GateNotDelivered" xml:space="preserve"><value>変更を依頼しましたが、フィードバックは届いていません: {0}</value></data>
+  <data name="GateNotDeliveredNoTerminal" xml:space="preserve"><value>依頼にターミナルが指定されていません。</value></data>
+  <data name="GateNotDeliveredPrivate" xml:space="preserve"><value>ワークスペースがプライベートです。</value></data>
+  <data name="GateNotDeliveredSignIn" xml:space="preserve"><value>ターミナルがサインインを求めています。</value></data>
+  <data name="GateNotDeliveredText" xml:space="preserve"><value>ターミナルがこのテキストを受け付けません。</value></data>
+  <data name="GateNotDeliveredBusy" xml:space="preserve"><value>ターミナルが処理中か、返答を待っていません。</value></data>
+  <data name="GateNotDeliveredFailed" xml:space="preserve"><value>ターミナルが受け取りませんでした。</value></data>
+  <data name="GateAlreadyApproved" xml:space="preserve"><value>別の場所ですでに承認されました。</value></data>
+  <data name="GateAlreadyChangesRequested" xml:space="preserve"><value>別の場所ですでに変更が依頼されました。</value></data>
+  <data name="GateAlreadyHeld" xml:space="preserve"><value>別の場所ですでに保留にされました。</value></data>
+  <data name="GateAlreadySuperseded" xml:space="preserve"><value>この依頼は新しい依頼に置き換えられたか、取り消されたため、対応は不要です。</value></data>
 </root>
