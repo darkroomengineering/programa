@@ -64,7 +64,6 @@ enum ApprovalRedactor {
         (#"\b((?:mysql\w*|mariadb\w*|mongo\w*|sqlcmd|cqlsh|ldap\w+|sshpass|redis-cli|7z\w*|altool|(?:docker|podman)\s+login|security)"#
             + #"\s(?:[^|;&]*?\s)?-[pPabw][=\s]*|\b(?:zip|unzip)\s(?:[^|;&]*?\s)?-[A-Za-z]*P\s*|\blftp\s(?:[^|;&]*?\s)?-u\s*)(?![\s-])(?:"#
             + shellWord + #"|\s)+"#, "$1<token>"),
-        (#"(?i)[0-9a-f]{8}(?:[-_][0-9a-f]{4}){3}[-_][0-9a-f]{12}"#, "<token>"),
         // Bytes or groups of hex: a1:b2:c3:…. A MAC address is six bytes, so it stays.
         (#"(?i)(?<!\w)(?:(?:[0-9a-f]{2}[: ]){7,}[0-9a-f]{2}|(?:[0-9a-f]{4,8}[: ]){3,}[0-9a-f]{4,8})(?!\w)"#, "<token>"),
         // Prefixes providers put on their keys. A JWT starts with `eyJ`, which is `{"` in base64.
@@ -72,6 +71,8 @@ enum ApprovalRedactor {
          "<token>"),
         (#"(?<![A-Za-z0-9])(?:(?:AKIA|ASIA)[A-Z0-9]{8,}|AIza[\w-]{16,}|eyJ[\w-]{6,}(?:\.[\w-]*)*)"#, "<token>"),
         (#"[\p{L}\p{N}._%+-]+(?:@|%40)[\p{L}\p{N}.-]+\.\p{L}{2,}"#, "<email>"),
+        // A rule above can stop at a joiner inside a UUID, so what is joined to a hidden part goes with it.
+        (#"(<(?:token|email)>)[-_][\w-]*"#, "$1"),
     ]
 
     // MARK: - Key-like runs
@@ -93,6 +94,8 @@ enum ApprovalRedactor {
     }
 
     private static func holdsKey(_ run: Substring) -> Bool {
+        // A UUID, which the pieces below miss when they are all digits or all letters.
+        if run.range(of: #"(?i)[0-9a-f]{8}(?:[-_][0-9a-f]{4}){3}[-_][0-9a-f]{12}"#, options: .regularExpression) != nil { return true }
         var scrambled = 0
         for piece in run.split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
             let words = self.words(in: piece)
