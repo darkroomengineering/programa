@@ -10,6 +10,7 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 - **Answer a stopped agent's notice from the keyboard (macOS):** When an agent stops unexpectedly, "Dismiss Stopped Agent Notice" in the command palette closes the notice over its terminal without typing anything. "Resume Agent Session" now works from the notice too, and opens a new terminal if the whole pane was killed.
 
 ### Fixed
+- **The Provider Usage popover shows its whole list (macOS):** It grows to fit your providers and Fleet instead of cutting off the last lines, and scrolls when the list is taller than your screen.
 - **Reviews remember the run attempt you chose (macOS):** Load the same run in a review's Run Inspector after restarting Programa and it still shows the attempt you picked.
 
 ## [0.17.0] - 2026-12-17

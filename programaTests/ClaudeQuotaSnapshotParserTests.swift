@@ -1366,7 +1366,7 @@ final class SidebarQuotaPresentationTests: XCTestCase {
         XCTAssertEqual(genuineFailure.failures.map(\.provider), [.codex])
     }
 
-    func testPopoverFittingHeightTracksVisibleContentAndCapsOversizedResults() async {
+    func testPopoverFittingHeightTracksVisibleContentAndCapsOversizedResults() async throws {
         let oneProviderHeight = await fittingHeight(
             results: [.available(snapshot(provider: .claude, windowCount: 2))]
         )
@@ -1377,14 +1377,15 @@ final class SidebarQuotaPresentationTests: XCTestCase {
             ]
         )
         let oversizedHeight = await fittingHeight(
-            results: [.available(snapshot(provider: .codex, windowCount: 30))]
+            results: [.available(snapshot(provider: .codex, windowCount: 80))]
         )
+        let screenHeight = try XCTUnwrap(NSScreen.main?.visibleFrame.height)
 
         XCTAssertLessThan(oneProviderHeight, twoProviderHeight)
         XCTAssertLessThan(oneProviderHeight, 340)
         XCTAssertLessThan(twoProviderHeight, 360)
         XCTAssertGreaterThan(oversizedHeight, twoProviderHeight)
-        XCTAssertLessThanOrEqual(oversizedHeight, 480)
+        XCTAssertLessThan(oversizedHeight, screenHeight)
     }
 
     func testPopoverShowsAListTallerThanTheOldLimitInFull() async throws {
