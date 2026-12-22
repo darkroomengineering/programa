@@ -28,6 +28,9 @@ public sealed partial class MainWindow
         var openFilesInPanels = Switch("OpenFilesInPanels", app.OpenFilesInPanels);
         var paletteAll = Switch("CommandPaletteSearchesAllSurfaces", app.CommandPaletteSearchesAllSurfaces);
         var autoResume = Switch("AutoResumeAgents", app.AutoResumeAgents);
+        var resumeAfterRestore = Switch("ResumeAgentsAfterRestore", app.ResumeAgentsAfterRestore);
+        resumeAfterRestore.IsEnabled = app.AutoResumeAgents;
+        autoResume.Toggled += (_, _) => resumeAfterRestore.IsEnabled = autoResume.IsOn;
         var reapLeftovers = Switch("ReapLeftoverAgentProcesses", app.ReapLeftoverAgentProcesses);
         var keepAwake = Switch("KeepMacAwake", app.KeepMacAwake);
         var saveScrollback = Switch("SaveScrollbackOnQuit", app.SaveScrollbackOnQuit);
@@ -193,7 +196,8 @@ public sealed partial class MainWindow
             [SettingsCategory.Shortcuts] = [shortcutPanel],
             [SettingsCategory.Agents] =
             [
-                SubHeading("SettingsSectionSessions"), Row("app.autoResumeAgents", autoResume), Row("app.reapLeftoverAgentProcesses", reapLeftovers),
+                SubHeading("SettingsSectionSessions"), Row("app.autoResumeAgents", autoResume), Row("app.resumeAgentsAfterRestore", resumeAfterRestore),
+                Row("app.reapLeftoverAgentProcesses", reapLeftovers),
                 Row("app.keepMacAwake", keepAwake),
                 Row("automation.claudeCodeIntegration", claudeIntegration), Row("automation.claudeTeamsByDefault", claudeTeams), newTerminalsNote,
                 Row("automation.agentScreenDetection", screenDetection), screenDetectionNote,
@@ -259,6 +263,7 @@ public sealed partial class MainWindow
             if (openFilesInPanels.IsOn != app.OpenFilesInPanels) changes.Add(("app", "openFilesInPanels", openFilesInPanels.IsOn));
             if (paletteAll.IsOn != app.CommandPaletteSearchesAllSurfaces) changes.Add(("app", "commandPaletteSearchesAllSurfaces", paletteAll.IsOn));
             if (autoResume.IsOn != app.AutoResumeAgents) changes.Add(("app", "autoResumeAgents", autoResume.IsOn));
+            if (resumeAfterRestore.IsOn != app.ResumeAgentsAfterRestore) changes.Add(("app", "resumeAgentsAfterRestore", resumeAfterRestore.IsOn));
             if (reapLeftovers.IsOn != app.ReapLeftoverAgentProcesses) changes.Add(("app", "reapLeftoverAgentProcesses", reapLeftovers.IsOn));
             if (keepAwake.IsOn != app.KeepMacAwake) changes.Add(("app", "keepMacAwake", keepAwake.IsOn));
             if (saveScrollback.IsOn != app.SaveScrollbackOnQuit) changes.Add(("app", "saveScrollbackOnQuit", saveScrollback.IsOn));
@@ -355,7 +360,7 @@ public sealed partial class MainWindow
     [
         ("app", "appearance"), ("app", "warnBeforeQuit"), ("app", "newWorkspacePlacement"), ("app", "confirmCloseLastPane"), ("app", "reviewPanel"),
         ("app", "openFilesInPanels"),
-        ("app", "commandPaletteSearchesAllSurfaces"), ("app", "autoResumeAgents"), ("app", "reapLeftoverAgentProcesses"), ("app", "keepMacAwake"), ("app", "saveScrollbackOnQuit"),
+        ("app", "commandPaletteSearchesAllSurfaces"), ("app", "autoResumeAgents"), ("app", "resumeAgentsAfterRestore"), ("app", "reapLeftoverAgentProcesses"), ("app", "keepMacAwake"), ("app", "saveScrollbackOnQuit"),
         ("app", "terminalTheme"), ("app", "terminalFont"), ("notifications", "sound"), ("notifications", "usageWarning"), ("sidebarAppearance", "showClaudeQuota"),
         ("worktrees", "directory"), ("worktrees", "autoRemoveMerged"), ("worktrees", "autoRemoveAfterHours"),
         ("storage", "lowDiskWarningGB"), ("storage", "autoCleanCaches"),

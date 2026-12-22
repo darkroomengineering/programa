@@ -30,10 +30,12 @@ nonisolated struct BrowseeTrustKeyClient: Sendable {
     /// Browsee answers one line, `{"ok":true,"key":…,"pane_id":…}` or `{"ok":false,"error":…}`.
     private static let maxReplyBytes = 512
 
-    func issue(paneID: String, label: String) -> Outcome {
+    func issue(paneID: String, originPaneID: String? = nil, label: String) -> Outcome {
         let deadline = ContinuousClock.now + timeout
         guard let path = endpoint() else { return .unavailable(reason: "not_running") }
-        guard let request = Self.request(paneID: paneID, label: label) else { return .unavailable(reason: "invalid_request") }
+        guard let request = Self.request(paneID: paneID, originPaneID: originPaneID, label: label) else {
+            return .unavailable(reason: "invalid_request")
+        }
         guard let fd = UnixDomainFDPassing.connect(to: path) else { return .unavailable(reason: "unreachable") }
         defer { Darwin.close(fd) }
         // Checked before writing, so a socket another process put in Browsee's place never learns the pane.
@@ -48,9 +50,12 @@ nonisolated struct BrowseeTrustKeyClient: Sendable {
         return Self.outcome(reply: reply[..<end], paneID: paneID)
     }
 
-    static func request(paneID: String, label: String) -> Data? {
-        let body = ["browsee_issue_trust_key": ["label": label, "pane_id": paneID]]
-        guard var line = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]) else { return nil }
+    /// `originPaneID` lets Browsee refuse a shell whose pane was revoked under an earlier id. A
+    /// Browsee that does not know the field ignores it.
+    static func request(paneID: String, originPaneID: String?, label: String) -> Data? {
+        var fields = ["label": label, "pane_id": paneID]
+        fields["origin_pane_id"] = originPaneID
+        guard var line = try? JSONSerialization.data(withJSONObject: ["browsee_issue_trust_key": fields], options: [.sortedKeys]) else { return nil }
         line.append(0x0A)
         return line
     }

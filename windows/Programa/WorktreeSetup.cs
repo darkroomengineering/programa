@@ -297,17 +297,55 @@ internal sealed class WorktreeSetupJob
     internal static bool IsVetted(Request request, string mainCheckout) =>
         !request.BranchExisted && request.Head is { Length: > 0 } head && Git(mainCheckout, null, "merge-base", "--is-ancestor", head, "HEAD").Code == 0;
 
-    /// <summary>`git check-ignore --stdin -z` in the new worktree: the ignored subset, or null when git could not say.</summary>
-    internal static HashSet<string>? IgnoredPaths(IReadOnlyList<string> paths, string worktreePath)
+    /// <summary>`git check-ignore --stdin -z` in the new worktree, or null when git could not say. git gives up on the
+    /// whole batch at the first path inside a submodule (exit 128, its output so far incomplete), so those paths are
+    /// found in the worktree's index, set aside, and the rest asked again.</summary>
+    internal static WorktreeFileCopier.IgnoreCheck? IgnoredPaths(IReadOnlyList<string> paths, string worktreePath)
     {
-        if (paths.Count == 0) return [];
-        var (code, output) = Git(worktreePath, string.Concat(paths.Select(path => path + "\0")), "check-ignore", "--stdin", "-z");
+        var inside = new HashSet<string>(StringComparer.Ordinal);
+        if (paths.Count == 0) return new WorktreeFileCopier.IgnoreCheck([], inside);
+        var (code, output) = CheckIgnore(paths, worktreePath);
+        if (code == 128)
+        {
+            if (SubmoduleRoots(worktreePath) is not { } roots) return null;
+            inside = paths.Where(path => IsInsideAny(path, roots)).ToHashSet(StringComparer.Ordinal);
+            if (inside.Count == 0) return null;
+            var remaining = paths.Where(path => !inside.Contains(path)).ToList();
+            (code, output) = remaining.Count == 0 ? (1, string.Empty) : CheckIgnore(remaining, worktreePath);
+        }
         return code switch
         {
-            0 => output.Split('\0', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal),
-            1 => [],
+            0 when output.EndsWith('\0') => new WorktreeFileCopier.IgnoreCheck(output.Split('\0', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal), inside),
+            1 => new WorktreeFileCopier.IgnoreCheck([], inside),
             _ => null,
         };
+    }
+
+    private static (int Code, string Output) CheckIgnore(IReadOnlyList<string> paths, string worktreePath) =>
+        Git(worktreePath, string.Concat(paths.Select(path => path + "\0")), "check-ignore", "--stdin", "-z");
+
+    private static bool IsInsideAny(string path, HashSet<string> roots)
+    {
+        for (var slash = path.IndexOf('/'); slash >= 0; slash = path.IndexOf('/', slash + 1))
+            if (roots.Contains(path[..slash])) return true;
+        return false;
+    }
+
+    /// <summary>The submodule folders (gitlinks, mode 160000) in the worktree's index, or null when it could not be read.</summary>
+    private static HashSet<string>? SubmoduleRoots(string worktreePath)
+    {
+        var (code, output) = Git(worktreePath, null, "ls-files", "--stage", "-z");
+        if (code != 0 || !output.EndsWith('\0')) return null;
+        // Windows folders ignore case, so a listed `Lib/demo` is the submodule `lib/demo`.
+        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in output.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        {
+            // <mode> <object> <stage>TAB<path>
+            var tab = entry.IndexOf('\t');
+            if (tab < 0 || tab == entry.Length - 1) return null;
+            if (entry.StartsWith("160000 ", StringComparison.Ordinal)) roots.Add(entry[(tab + 1)..]);
+        }
+        return roots;
     }
 
     /// <summary>Adds each copied file to the repository's shared info/exclude, anchored with a leading `/`, so a
@@ -457,16 +495,22 @@ internal sealed class WorktreeSetupJob
         {
             using var process = Process.Start(start);
             if (process is null) return (-1, string.Empty);
+            // Both are read while the input is written: check-ignore answers each path as it reads it.
             var error = process.StandardError.ReadToEndAsync();
+            var output = process.StandardOutput.ReadToEndAsync();
             if (input is not null)
             {
-                process.StandardInput.Write(input);
-                process.StandardInput.Close();
+                try
+                {
+                    process.StandardInput.Write(input);
+                    process.StandardInput.Close();
+                }
+                // git stopped before reading all of it; its exit code says why.
+                catch (IOException) { }
             }
-            var output = process.StandardOutput.ReadToEnd();
             process.WaitForExit();
             _ = error.Result;
-            return (process.ExitCode, output);
+            return (process.ExitCode, output.Result);
         }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { return (-1, string.Empty); }
     }

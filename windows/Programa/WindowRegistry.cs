@@ -47,10 +47,12 @@ internal static class WindowRegistry
         SessionHistory.Rotate();
         var hadSession = File.Exists(SessionStore.DefaultPath);
         var saved = SessionStore.Load() ?? (hadSession ? SessionHistory.NewestRestorable() : null);
+        AgentResumeLaunchGate.RestoreStarted();
         OpenWindow(restore: saved);
         foreach (var other in saved?.OtherWindows ?? []) OpenWindow(false, other);
         TerminalHost.Retain(Open.SelectMany(window => window.SurfaceIds()));
         Current = Open.FirstOrDefault();
+        AgentResumeLaunchGate.RestoreCompleted(_dispatcher, () => Open.Any(window => !window.ContentLoaded), () => Current?.InputSurfaceId);
         _control = new ControlServer(HandleAsync);
         _control.Start();
         DeepLinks.Listen(_dispatcher, OpenLink);
@@ -344,7 +346,9 @@ internal static class WindowRegistry
         }
         // The last window: keep the windows that closed with it (a shutdown), then stop.
         SaveAll(includeRecentlyClosed: true, clean: true);
+        AgentResumeLaunchGate.Quit();
         Companion.WillTerminate();
+        GlobalChatProviderRunner.EndProvidersForQuit();
         AwakeKeeper.Stop();
         _autosave?.Stop();
         _control?.Dispose();
@@ -378,7 +382,9 @@ internal static class WindowRegistry
     internal static void Quit()
     {
         SaveAll(clean: true);
+        AgentResumeLaunchGate.Quit();
         Companion.WillTerminate();
+        GlobalChatProviderRunner.EndProvidersForQuit();
         AwakeKeeper.Stop();
         _quitting = true;
         _autosave?.Stop();

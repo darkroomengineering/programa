@@ -375,12 +375,14 @@ final class GlobalWorkspaceAccess {
     /// Answers an agent's approval prompt with the menu's own allow-once shortcut, so the answer
     /// does not depend on where the highlight sits: `y` in Codex, `1` in Claude Code. Escape
     /// declines in both. Other agents are answered in their terminal. Allow goes through only for
-    /// an approval `GlobalChatAllowGate` lets through.
+    /// an approval `GlobalChatAllowGate` lets through. Neither key is sent while the person types
+    /// at the prompt (`GlobalChatAnswerGate`).
     func answer(promptID: UUID, allow: Bool) -> Bool {
         guard let (target, stored) = prompts.first(where: { $0.value.value.id == promptID }).map({ ($0.key, $0.value) }),
               let (workspace, panel) = resolve(target),
               let prompt = shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id]),
-              prompt.kind == .permission else { return false }
+              prompt.kind == .permission,
+              !GlobalChatAnswerGate.refuses(panel.surface.draftGate) else { return false }
         if allow, !GlobalChatAllowGate.allows(prompt) { return false }
         let sent: Bool
         let keys: [String]
@@ -410,13 +412,15 @@ final class GlobalWorkspaceAccess {
     /// agent (Claude Code or Codex) is still the terminal's foreground process, and no sign-in is
     /// open, so it can't reach a shell, an approval menu or a login prompt. The press closes the
     /// prompt gate, so each question takes one pick. A digit past the question's option count is
-    /// refused, since the agent would ignore it and keep waiting.
+    /// refused, since the agent would ignore it and keep waiting, and so is any digit while the
+    /// person types at the question (`GlobalChatAnswerGate`).
     func pick(promptID: UUID, number: Int) -> Bool {
         guard (1...9).contains(number),
               let (target, stored) = prompts.first(where: { $0.value.value.id == promptID }).map({ ($0.key, $0.value) }),
               number <= stored.value.optionCount ?? 9,
               let (workspace, panel) = resolve(target),
               shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])?.kind == .question,
+              !GlobalChatAnswerGate.refuses(panel.surface.draftGate),
               agentBinding(workspaceID: target.workspaceID, surfaceID: target.surfaceID)?.session == stored.session,
               panel.surface.activePromptHold()?.kind != .auth,
               panel.programStatus.root?.kind != .auth else { return false }
@@ -928,5 +932,16 @@ enum GlobalChatAllowGate {
     static func previewCutOff(requested: UUID?, shown: GlobalChatPrompt?) -> Bool {
         guard let requested, let shown, shown.id == requested else { return true }
         return !allows(shown)
+    }
+}
+
+/// Whether the phone's Allow, Deny or pick must wait because the person at the Mac is typing at the prompt. The
+/// answer is one key, so it would land in their text (a menu's own text row takes any character) and close the
+/// card while the agent still waits. A draft under a showing prompt was typed before it and the menu is drawn
+/// over it, so it takes no keys and does not hold the answer.
+enum GlobalChatAnswerGate {
+    static func refuses(_ gate: PersonDraftGate) -> Bool {
+        if case .drafting = gate { return true }
+        return false
     }
 }
