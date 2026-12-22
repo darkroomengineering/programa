@@ -70,11 +70,9 @@ class TabManager: ObservableObject {
     static let hiddenWorkspaceGitMetadataRefreshInterval: TimeInterval = 300
     @Published var selectedTabId: UUID? {
         willSet {
-            if let newValue,
-               let child = tabs.first(where: { $0.id == newValue }),
-               let parentId = child.worktreeParentWorkspaceId,
-               let parent = tabs.first(where: { $0.id == parentId && $0.worktreeRole.isCollapsedFolder }) {
-                parent.worktreeRole = parent.worktreeRole.settingCollapsed(false)
+            let hidingFolders = newValue.map(sidebarAncestors)?.filter { $0.worktreeRole.isCollapsedFolder } ?? []
+            if !hidingFolders.isEmpty {
+                for folder in hidingFolders { folder.worktreeRole = folder.worktreeRole.settingCollapsed(false) }
                 tabs = Array(tabs)
             }
 #if DEBUG
@@ -1320,19 +1318,14 @@ class TabManager: ObservableObject {
         tabs = selectedPinned + remainingPinned + selectedUnpinned + remainingUnpinned
     }
 
-    /// The sidebar nests a workspace under its worktree parent, else its agent parent.
-    private func hierarchyParentId(of workspace: Workspace) -> UUID? {
-        workspace.worktreeParentWorkspaceId ?? workspace.agentParentWorkspaceId
-    }
-
     /// ⌘1-9, Move Up/Down and drop planning index `tabs`, so `tabs` must match the sidebar:
     /// every child directly after its parent (depth-first, siblings in their current order).
     /// Reorders of a parent therefore carry its children. Call after setting a parent id on a
     /// workspace that is already in `tabs`.
     func canonicalizeHierarchyOrderIfNeeded() {
-        guard tabs.contains(where: { hierarchyParentId(of: $0) != nil }) else { return }
+        guard tabs.contains(where: { $0.sidebarParentWorkspaceId != nil }) else { return }
         let entries = tabs.map {
-            SidebarWorkspaceHierarchyEntry(id: $0.id, parentId: hierarchyParentId(of: $0), isFolder: false, isCollapsed: false)
+            SidebarWorkspaceHierarchyEntry(id: $0.id, parentId: $0.sidebarParentWorkspaceId, isFolder: false, isCollapsed: false)
         }
         let orderedIds = SidebarWorkspaceHierarchy.visibleWorkspaceIds(entries)
         guard orderedIds.count == tabs.count, orderedIds != tabs.map(\.id) else { return }
@@ -1349,7 +1342,7 @@ class TabManager: ObservableObject {
               let index = tabs.firstIndex(where: { $0.id == tabId }) else { return false }
         let presentIds = Set(tabs.map(\.id))
         func parent(_ workspace: Workspace) -> UUID? {
-            hierarchyParentId(of: workspace).flatMap { presentIds.contains($0) ? $0 : nil }
+            workspace.sidebarParentWorkspaceId.flatMap { presentIds.contains($0) ? $0 : nil }
         }
         let workspace = tabs[index]
         let siblingIndices = tabs.indices.filter {
@@ -1430,7 +1423,7 @@ class TabManager: ObservableObject {
               tabs.contains(where: { $0.id == workspace.id }) else { return }
         if collapsed,
            let selectedTabId,
-           worktreeChildren(of: workspace).contains(where: { $0.id == selectedTabId }) {
+           sidebarAncestors(of: selectedTabId).contains(where: { $0 === workspace }) {
             selectWorkspace(workspace)
         }
         workspace.worktreeRole = workspace.worktreeRole.settingCollapsed(collapsed)
@@ -1813,6 +1806,7 @@ class TabManager: ObservableObject {
         guard tabs.contains(where: { $0.id == workspace.id }) else { return }
         guard tabs.count > 1 else { return }
         detachWorktreeFolderRelationships(for: workspace)
+        leaveMissionGroup(workspace)
         clearWorkspaceGitProbes(workspaceId: workspace.id)
         sidebarSelectedWorkspaceIds.remove(workspace.id)
 
@@ -1852,6 +1846,7 @@ class TabManager: ObservableObject {
         // #167 workspace_lifecycle "closed" event -- single funnel point for both UI-driven and
         // socket-driven (workspace.close) closure.
         PendingReviewStore.shared.workspaceClosed(closedWorkspaceId)
+        WaitingGates.shared.refresh()
         WorkspaceCIFailureTrigger.shared.workspaceClosed(closedWorkspaceId)
         SocketEventBroadcaster.shared.publishWorkspaceLifecycle(kind: "closed", workspaceId: closedWorkspaceId, title: closedWorkspaceTitle)
     }
@@ -1862,6 +1857,7 @@ class TabManager: ObservableObject {
     func detachWorkspace(tabId: UUID) -> Workspace? {
         guard let index = tabs.firstIndex(where: { $0.id == tabId }) else { return nil }
         detachWorktreeFolderRelationships(for: tabs[index])
+        leaveMissionGroup(tabs[index])
         clearWorkspaceGitProbes(workspaceId: tabId)
         sidebarSelectedWorkspaceIds.remove(tabId)
 

@@ -3749,6 +3749,22 @@ final class RestoredSessionIdAliasesTests: XCTestCase {
         XCTAssertEqual(aliases.shellIds(forPanelId: panel), shellIds)
     }
 
+    func testIdsFromBothRelaunchesReachAShellThatOutlivedThem() {
+        let aliases = RestoredSessionIdAliases()
+        let spawned = RestoredSessionIdAliases.ShellIds(surfaceId: UUID(), workspaceId: UUID())
+        let betweenRelaunches = RestoredSessionIdAliases.ShellIds(surfaceId: UUID(), workspaceId: UUID())
+        let panel = UUID(), workspace = UUID()
+
+        aliases.registerReattach(spawned, panelId: panel, workspaceId: workspace)
+        aliases.registerPreviousSession(betweenRelaunches, panelId: panel, workspaceId: workspace)
+
+        for ids in [spawned, betweenRelaunches] {
+            XCTAssertEqual(aliases.resolve(ids.surfaceId), panel)
+            XCTAssertEqual(ids.workspaceId.map(aliases.resolve), workspace)
+        }
+        XCTAssertEqual(aliases.shellIds(forPanelId: panel), spawned, "the next snapshot still saves the shell's own ids")
+    }
+
     func testWorkspaceStaysUnaliasedWhenItIsStillLive() {
         let aliases = RestoredSessionIdAliases()
         let oldSurface = UUID(), liveWorkspace = UUID(), panel = UUID()

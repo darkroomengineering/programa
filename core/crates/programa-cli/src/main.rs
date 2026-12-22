@@ -46,6 +46,8 @@ Commands:
   select-workspace <ID>
   close-workspace [--workspace ID]
   rename-workspace <TITLE> [--workspace ID]
+  workspace-parent --workspace ID (--parent ID | --clear)
+                                        Group a workspace under another in the sidebar, or ungroup it
   focus-surface <ID>
   close-surface [--surface ID]
   send [--surface ID] [--force] [--answer-prompt] <TEXT>
@@ -231,6 +233,7 @@ enum Command {
     SelectWorkspace,
     CloseWorkspace,
     RenameWorkspace,
+    WorkspaceParent,
     FocusSurface,
     CloseSurface,
     Send,
@@ -344,7 +347,7 @@ enum Command {
 }
 
 impl Command {
-    const ALL: [Command; 120] = [
+    const ALL: [Command; 121] = [
         Command::Ping,
         Command::Identify,
         Command::Tree,
@@ -355,6 +358,7 @@ impl Command {
         Command::SelectWorkspace,
         Command::CloseWorkspace,
         Command::RenameWorkspace,
+        Command::WorkspaceParent,
         Command::FocusSurface,
         Command::CloseSurface,
         Command::Send,
@@ -483,6 +487,7 @@ impl Command {
             Command::SelectWorkspace => "select-workspace",
             Command::CloseWorkspace => "close-workspace",
             Command::RenameWorkspace => "rename-workspace",
+            Command::WorkspaceParent => "workspace-parent",
             Command::FocusSurface => "focus-surface",
             Command::CloseSurface => "close-surface",
             Command::Send => "send",
@@ -608,6 +613,7 @@ impl Command {
             Command::SelectWorkspace => "workspace.select",
             Command::CloseWorkspace => "workspace.close",
             Command::RenameWorkspace => "workspace.rename",
+            Command::WorkspaceParent => "workspace.set_parent",
             Command::FocusSurface => "surface.focus",
             Command::CloseSurface => "surface.close",
             Command::Send => "surface.send_text",
@@ -1938,6 +1944,31 @@ fn build_params(
             put(&mut params, "workspace_id", workspace(&opts));
             put(&mut params, "title", Some(opts.positionals.join(" ")));
         }
+        Command::WorkspaceParent => {
+            let opts = parse_opts(command, args, &["--workspace", "--parent"], &["--clear"])?;
+            no_positionals(command, &opts)?;
+            // Both ids are explicit: no fallback to the environment or focus.
+            let id = |flag| {
+                opts.value(flag)
+                    .filter(|id| mission::is_workspace_id(id))
+                    .ok_or_else(|| {
+                        UsageError(format!(
+                            "workspace-parent: {flag} must be a workspace id from list-workspaces"
+                        ))
+                    })
+            };
+            put(&mut params, "workspace_id", Some(id("--workspace")?));
+            let parent = match (opts.values.contains_key("--parent"), opts.has("--clear")) {
+                (true, false) => Value::String(id("--parent")?),
+                (false, true) => Value::Null,
+                _ => {
+                    return Err(UsageError(
+                        "workspace-parent: pass either --parent <ID> or --clear".into(),
+                    ))
+                }
+            };
+            params.insert("parent_workspace_id".to_owned(), parent);
+        }
         Command::FocusSurface => {
             let opts = parse_opts(command, args, &[], &[])?;
             let id = one_positional(command, &opts, "surface ID")?;
@@ -2902,6 +2933,7 @@ fn render(command: Command, result: &Value) -> String {
         Command::SelectWorkspace
         | Command::CloseWorkspace
         | Command::RenameWorkspace
+        | Command::WorkspaceParent
         | Command::FocusSurface
         | Command::CloseSurface
         | Command::Send

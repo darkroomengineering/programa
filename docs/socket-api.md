@@ -316,6 +316,7 @@ Workspaces:
 - close_workspace -> `workspace.close`
 - `workspace.next`, `workspace.previous`, `workspace.last` (params: `surface_id`, `tab_id`, `window_id`, `workspace_id`)
 - `workspace.reorder` (params: `workspace_id` (required), `index`, `before_workspace_id`, `after_workspace_id`, `surface_id`, `tab_id`, `window_id`)
+- `workspace.set_parent` (params: `workspace_id` (required), `parent_workspace_id` (required, a workspace or `null`)). See "workspace.set_parent" below.
 - `workspace.equalize_splits` (params: `orientation`, `surface_id`, `tab_id`, `window_id`, `workspace_id`)
 - `workspace.action` (params: `action`, plus `title`, `description` or `color` for the actions that take them, and `surface_id`, `tab_id`, `window_id`, `workspace_id`). `action` is required, though the contract omits it: `pin`, `unpin`, `rename` (`title`), `clear_name`, `set_description` (`description`), `clear_description`, `move_up`, `move_down`, `move_top`, `close_others`, `close_above`, `close_below`, `mark_read`, `mark_unread`, `set_color` (`color`), `clear_color`.
 
@@ -1348,24 +1349,52 @@ is off, or `not_running`, `not_browsee` or `no_reply`. The key is meant for brow
 `--trust-key-fd` pipe, so `programa rpc` refuses this method. That refusal is a guardrail, not a
 guarantee: any process in the terminal can send this request on the socket itself.
 
+## `workspace.set_parent`
+
+Groups a workspace under another one in the sidebar, for example the workspaces of one mission.
+`workspace_id` is the workspace to move and `parent_workspace_id` the one to nest it under. The
+`parent_workspace_id` key is required: `null` returns the workspace to the top level, and leaves
+one that is not grouped as it is. It returns `{ok, workspace_id, parent_workspace_id}` with both
+ids as UUIDs (`parent_workspace_id` is `null` after ungrouping). Focus and selection never change.
+A collapsed worktree folder named as the parent opens when it would hide the selected workspace or
+has no nested workspace yet, and otherwise stays collapsed.
+
+`not_found` means either workspace does not exist. `invalid_params` means a missing or malformed
+param, or a group the sidebar cannot show: a workspace as its own parent, a parent that is itself
+nested, a workspace that has nested workspaces of its own, one already nested as a worktree or an
+agent helper, or two workspaces in different windows. Naming a new parent for a grouped workspace
+moves it.
+
+A group is only a place in the sidebar. A grouped workspace keeps its title, status and close
+behavior, and gets no worktree or helper behavior. Closing the parent, or moving either workspace
+to another window, returns the grouped workspaces to the top level. The group is saved with the
+session. On macOS `workspace.list`, `workspace.current` and `system.tree` report it as
+`mission_parent_workspace_id`, next to `worktree_parent_workspace_id` and
+`agent_parent_workspace_id`.
+
 ## `gate.*`
 
 Structured milestone approval gates: an agent pauses at a milestone with its verification results
 attached, and the owner approves, asks for changes, or holds. None of the three methods changes
 focus or selection.
 
-`gate.open` takes `workspace_id`, `title` (at most 256 characters) and `summary` (4000), plus
+`gate.open` takes `workspace_id`, `title` (at most 256 characters and 1024 UTF-8 bytes) and
+`summary` (4000 characters and 16384 UTF-8 bytes), plus
 optional `surface_id` (the agent's terminal), `diff_summary` (4000), `pr_label` (128),
 `supersede_pending` and `receipts`. `supersede_pending` first marks the workspace's pending gates
 superseded (only those of `surface_id` when it is given). `receipts` holds at most 32 objects:
 `kind` (`build`, `test`, `browsee`, `ax`, `ci` or `command`) and `summary` (2000) are required;
 `command` (1000), `artifact_path` (1024), `exit_code`, `verdict` (`pass`, `fail` or `cannot_tell`),
 `recorded_at` (ISO 8601, no fractions of a second) and `id` are optional. Without a `verdict`, an
-`exit_code` of 0 passes, any other code fails, and no code cannot tell. It returns `{ok, gate_id,
-gate}`.
+`exit_code` of 0 passes, any other code fails, and no code cannot tell. A `verdict` of `pass`
+with an `exit_code` other than 0 is stored as `fail`. It returns `{ok, gate_id, gate}`.
 
 A gate's `proof_verdict` is always rolled up from its receipts and fails closed: none, or any
-that cannot tell, is `cannot_tell`; any `fail` is `fail`; all `pass` is `pass`.
+that cannot tell, is `cannot_tell`; any `fail` is `fail`; all `pass` is `pass`. The agent writes its own receipts, so the app shows
+the verdict as reported proof.
+
+The app lists pending gates under Waiting for You in Notifications, the one that has waited longest
+first.
 
 `gate.list` takes `workspace_id`, `surface_id`, `state` (`pending`, `approved`,
 `changes_requested`, `held` or `superseded`) and `limit` (1 to 200, default 50), and returns
@@ -1374,14 +1403,17 @@ that cannot tell, is `cannot_tell`; any `fail` is `fail`; all `pass` is `pass`.
 `gate.resolve` takes `gate_id`, `outcome` (`approve`, `changes_requested`, `hold` or `supersede`),
 `resolved_by` (`companion`, `terminal`, `autopilot` or `system`, default `terminal`), and per
 outcome `note` (2000, `approve`), `deliver` (`approve`) and `feedback` (4000, required and
-non-blank for `changes_requested`). A settled gate never reopens: resolving it again fails with
+non-blank for `changes_requested`). A gate settled with the app's own Waiting for You buttons
+reads `resolved_by: desktop`; `gate.resolve` refuses that value with `invalid_params`. A settled gate never reopens: resolving it again fails with
 `conflict` and `data.state`; an unknown id is `not_found`. `changes_requested`, and `approve`
 with `deliver`, type a message into the gate's terminal as the agent's next message, and the
 reply's `delivery_status` says what happened: `delivered` (with `delivered_message`),
 `not_requested`, `skipped_no_surface`, `skipped_private_workspace`, `skipped_auth_prompt` (a
 sign-in is up), `skipped_busy_or_not_waiting` (a question or approval is up, the agent is
 working, or text is typed there), `skipped_invalid_input` or `skipped_delivery_failed`. The gate
-settles in every case. Each settled gate is recorded, with who settled it, in the decision
+settles in every case. After Programa relaunches, a restored agent has to report through a hook
+once before anything can be typed to it: feedback given before that is recorded but not delivered
+(`skipped_busy_or_not_waiting`), and the Waiting for You row says so. Each settled gate is recorded, with who settled it, in the decision
 history that Ultra's Needs You history reads; private workspaces are not recorded, and their
 gates are not written to disk.
 

@@ -7638,6 +7638,62 @@
       },
       "threading": "off_main"
     },
+    "workspace.set_parent": {
+      "auth_required": true,
+      "debug_only": false,
+      "description": "Group a workspace under another one in the sidebar, or ungroup it with a null parent. Never changes focus or selection.",
+      "errors": [
+        "invalid_params",
+        "not_found",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2WorkspaceSetParent",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "parent_workspace_id": {
+            "format": "workspace:N",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent_workspace_id",
+          "workspace_id"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "parent_workspace_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "parent_workspace_id",
+          "workspace_id"
+        ],
+        "type": "object"
+      },
+      "threading": "main"
+    },
     "workspace.set_progress": {
       "auth_required": true,
       "debug_only": false,

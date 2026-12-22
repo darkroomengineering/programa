@@ -5,6 +5,9 @@ import Foundation
 extension TerminalController {
     private nonisolated static let gateMaxTitleChars = 256
     private nonisolated static let gateMaxSummaryChars = 4000
+    /// One character can hold any number of combining marks, so characters alone bound nothing.
+    private nonisolated static let gateMaxTitleBytes = 1024
+    private nonisolated static let gateMaxSummaryBytes = 16384
     private nonisolated static let gateMaxDiffSummaryChars = 4000
     private nonisolated static let gateMaxPRLabelChars = 128
     private nonisolated static let gateMaxNoteChars = 2000
@@ -58,6 +61,14 @@ extension TerminalController {
             )
         }
 
+        guard title.utf8.count <= Self.gateMaxTitleBytes else {
+            return .err(
+                code: "invalid_params",
+                message: "title exceeds maximum length of \(Self.gateMaxTitleBytes) UTF-8 bytes",
+                data: nil
+            )
+        }
+
         guard let summary = v2String(params, "summary") else {
             return .err(code: "invalid_params", message: "summary is required and must be non-empty", data: nil)
         }
@@ -65,6 +76,13 @@ extension TerminalController {
             return .err(
                 code: "invalid_params",
                 message: "summary exceeds maximum length of \(Self.gateMaxSummaryChars) characters",
+                data: nil
+            )
+        }
+        guard summary.utf8.count <= Self.gateMaxSummaryBytes else {
+            return .err(
+                code: "invalid_params",
+                message: "summary exceeds maximum length of \(Self.gateMaxSummaryBytes) UTF-8 bytes",
                 data: nil
             )
         }
@@ -268,7 +286,9 @@ extension TerminalController {
         let resolvedBy: GlobalChatResolvedDecision.Resolver
         if v2HasNonNullParam(params, "resolved_by") {
             guard let rawResolver = v2String(params, "resolved_by")?.lowercased(),
-                  let parsedResolver = GlobalChatResolvedDecision.Resolver(rawValue: rawResolver) else {
+                  let parsedResolver = GlobalChatResolvedDecision.Resolver(rawValue: rawResolver),
+                  // Only the app's own buttons may record a decision as made on the desktop.
+                  parsedResolver != .desktop else {
                 return .err(
                     code: "invalid_params",
                     message: "resolved_by must be one of: companion, terminal, autopilot, system",
@@ -502,7 +522,8 @@ extension TerminalController {
                         data: nil
                     ))
                 }
-                explicitVerdict = verdict
+                // A command that exited with an error did not pass, whatever the agent says of it.
+                explicitVerdict = verdict == .pass && (exitCode ?? 0) != 0 ? .fail : verdict
             } else {
                 explicitVerdict = nil
             }

@@ -23,6 +23,12 @@ final class WorkspaceApprovalGateTests: XCTestCase {
             return entries.count
         }
 
+        var targets: [[UUID]] {
+            lock.lock()
+            defer { lock.unlock() }
+            return entries.map { [$0.workspaceID, $0.surfaceID] }
+        }
+
         var isEmpty: Bool { count == 0 }
     }
 
@@ -60,6 +66,24 @@ final class WorkspaceApprovalGateTests: XCTestCase {
             onMutation: {}
         )
         return (gateStore, historyStore, gateFile, historyFile)
+    }
+
+    // MARK: - Delivery After a Relaunch
+
+    func testFeedbackReachesTheTerminalThatSurvivedARelaunch() throws {
+        let recorder = DeliveryRecorder()
+        let (store, _, _, _) = makeIsolatedStores(dir: try makeTempDir()) { workspaceID, surfaceID, message in
+            recorder.record(workspaceID: workspaceID, surfaceID: surfaceID, message: message)
+            return .delivered
+        }
+        // The gate keeps the ids its agent had before the relaunch gave the restored pane new ones.
+        let oldWorkspace = UUID(), oldSurface = UUID(), liveWorkspace = UUID(), liveSurface = UUID()
+        RestoredSessionIdAliases.shared.registerReattach(
+            .init(surfaceId: oldSurface, workspaceId: oldWorkspace), panelId: liveSurface, workspaceId: liveWorkspace
+        )
+        let gate = try store.open(workspaceID: oldWorkspace, surfaceID: oldSurface, title: "Ship it", summary: "Ready")
+        _ = try store.resolve(id: gate.id, outcome: .changesRequested(feedback: "Add a test"), resolvedBy: .desktop)
+        XCTAssertEqual(recorder.targets, [[liveWorkspace, liveSurface]])
     }
 
     // MARK: - Fail-Closed Proof Rollup
@@ -467,7 +491,87 @@ final class WorkspaceApprovalGateTests: XCTestCase {
         XCTAssertEqual(reloadedHistory.recent(limit: 20).map(\.id), [publicResolved.id])
     }
 
+    // MARK: - The `desktop` resolver
+
+    @MainActor
+    func testSocketCannotRecordADecisionAsMadeOnTheDesktop() throws {
+        let (store, history, _, _) = makeIsolatedStores(dir: try makeTempDir())
+        let gate = try store.open(workspaceID: UUID(), title: "Release", summary: "Ready")
+
+        for claimed in ["desktop", "Desktop", " desktop "] {
+            let result = TerminalController.shared.v2GateResolve(
+                params: ["gate_id": gate.id.uuidString, "outcome": "approve", "resolved_by": claimed],
+                store: store
+            )
+            guard case let .err(code, message, _) = result else {
+                return XCTFail("Expected gate.resolve to refuse resolved_by '\(claimed)', got \(result)")
+            }
+            XCTAssertEqual(code, "invalid_params")
+            XCTAssertEqual(message, "resolved_by must be one of: companion, terminal, autopilot, system")
+        }
+        XCTAssertEqual(store.gate(id: gate.id)?.state, .pending)
+        XCTAssertTrue(history.recent().isEmpty)
+    }
+
+    @MainActor
+    func testDesktopDecisionReadsBackFromDiskAndOverTheSocket() throws {
+        let (store, _, gateFile, historyFile) = makeIsolatedStores(dir: try makeTempDir())
+        let gate = try store.open(workspaceID: UUID(), title: "Release", summary: "Ready")
+        _ = try store.resolve(id: gate.id, outcome: .approve(), resolvedBy: .desktop)
+
+        let reloadedHistory = GlobalChatDecisionHistoryStore(fileURL: historyFile)
+        XCTAssertEqual(reloadedHistory.recent().map(\.resolvedBy), [.desktop])
+        let reloaded = WorkspaceApprovalGateStore(
+            fileURL: gateFile, decisionHistory: reloadedHistory, isPrivateWorkspace: { _ in false }
+        )
+        XCTAssertEqual(reloaded.gate(id: gate.id)?.resolvedBy, .desktop)
+
+        guard case let .ok(raw) = TerminalController.shared.v2GateList(params: [:], store: reloaded),
+              let gates = (raw as? [String: Any])?["gates"] as? [[String: Any]] else {
+            return XCTFail("Expected gate.list to succeed")
+        }
+        XCTAssertEqual(gates.first?["resolved_by"] as? String, "desktop")
+    }
+
     // MARK: - V2 Socket Handlers (`gate.open`, `gate.list`, `gate.resolve`)
+
+    @MainActor
+    private func openedGate(_ changes: [String: Any], in store: WorkspaceApprovalGateStore) throws -> [String: Any]? {
+        let params = ["workspace_id": UUID().uuidString, "title": "Ship it", "summary": "Ready"].merging(changes) { $1 }
+        switch TerminalController.shared.v2GateOpen(params: params, store: store, resolveTitles: false) {
+        case .ok(let raw):
+            return try XCTUnwrap((raw as? [String: Any])?["gate"] as? [String: Any])
+        case .err(let code, _, _):
+            XCTAssertEqual(code, "invalid_params")
+            return nil
+        }
+    }
+
+    @MainActor
+    func testPassWithAFailingExitCodeIsStoredAsAFailure() throws {
+        let (store, _, _, _) = makeIsolatedStores(dir: try makeTempDir())
+        for (verdict, exitCode, expected) in [
+            ("pass", 1, "fail"), ("pass", -1, "fail"), ("pass", 0, "pass"),
+            ("cannot_tell", 1, "cannot_tell"), ("fail", 0, "fail"),
+        ] {
+            let receipt: [String: Any] = ["kind": "test", "summary": "Tests", "verdict": verdict, "exit_code": exitCode]
+            let gate = try XCTUnwrap(openedGate(["receipts": [receipt]], in: store))
+            XCTAssertEqual(gate["proof_verdict"] as? String, expected, "\(verdict) with exit code \(exitCode)")
+            XCTAssertEqual((gate["receipts"] as? [[String: Any]])?.first?["verdict"] as? String, expected)
+        }
+    }
+
+    @MainActor
+    func testTitleAndSummaryAreBoundedInBytesAsWellAsCharacters() throws {
+        let (store, _, _, _) = makeIsolatedStores(dir: try makeTempDir())
+        // One character each: a letter under a tower of two-byte combining marks.
+        let tower = { (bytes: Int) in "a" + String(repeating: "\u{0301}", count: (bytes - 1) / 2) }
+        XCTAssertNotNil(try openedGate(["title": tower(1023), "summary": tower(16383)], in: store))
+        XCTAssertNil(try openedGate(["title": tower(1025)], in: store))
+        XCTAssertNil(try openedGate(["summary": tower(16385)], in: store))
+        XCTAssertNil(try openedGate(["title": String(repeating: "a", count: 257)], in: store))
+        XCTAssertEqual(store.list(limit: 10).count, 1)
+    }
 
     @MainActor
     func testV2SocketHandlersOpenListAndResolveWithValidation() throws {

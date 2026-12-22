@@ -25,6 +25,7 @@ public sealed partial class MainWindow
             return false;
         }
         if (_snapshot.Workspaces.Count == 0) return false;
+        _missionGroups.Restore(saved.MissionGroups, _snapshot);
         if (saved.WindowId is { Length: > 0 } windowId) WindowId = windowId;
         _restore = new Dictionary<string, SessionTerminal>(saved.Terminals, StringComparer.Ordinal);
         _restoreAssets = new Dictionary<string, string>(saved.AssetPanels ?? [], StringComparer.Ordinal);
@@ -82,7 +83,7 @@ public sealed partial class MainWindow
             var sidebar = _snapshot.Workspaces.Select(workspace => (workspace.Id, Saved: SidebarMetadata.Saved(workspace.Id)))
                 .Where(item => item.Saved is not null).ToDictionary(item => item.Id, item => item.Saved!, StringComparer.Ordinal);
             return new SavedSession(SessionStore.CurrentVersion, core.RootElement.Clone(), _sidebarVisible, _sidebarWidth, CurrentWindowPlacement(), terminals, SavedPanels(), SavedReviews(), WindowId,
-                Sidebar: sidebar.Count > 0 ? sidebar : null, AssetPanels: SavedAssets());
+                Sidebar: sidebar.Count > 0 ? sidebar : null, AssetPanels: SavedAssets(), MissionGroups: _missionGroups.Saved());
         }
         catch (Exception error) when (error is CoreCommandException or JsonException)
         {

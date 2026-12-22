@@ -189,6 +189,7 @@ internal static class WindowRegistry
             _knownWorkspaces = now;
             Helpers.Retain(now.Keys);
             SidebarMetadata.Retain(now.Keys);
+            MainWindow.NoteWaitingWorkspaces();
             if (before is not null)
                 foreach (var gone in before.Keys.Where(id => !now.ContainsKey(id))) CIFailureTrigger.Shared.WorkspaceClosed(gone);
             if (before is null || (!EventHub.Wants("workspace_lifecycle") && !RouteEngine.HasRoutes)) return;

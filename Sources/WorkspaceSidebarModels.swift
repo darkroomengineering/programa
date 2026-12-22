@@ -92,6 +92,9 @@ struct SidebarStatusEntry: Equatable {
     let format: SidebarMetadataFormat
     let timestamp: Date
 
+    /// The status `programa mission-status` reports.
+    var isMissionProgress: Bool { key == "engine.mission" }
+
     init(
         key: String,
         value: String,

@@ -177,7 +177,7 @@ struct VerticalTabsSidebar: View {
         let hierarchyEntries = tabs.map {
             SidebarWorkspaceHierarchyEntry(
                 id: $0.id,
-                parentId: $0.worktreeParentWorkspaceId ?? $0.agentParentWorkspaceId,
+                parentId: $0.sidebarParentWorkspaceId,
                 isFolder: $0.isWorktreeFolder,
                 isCollapsed: $0.worktreeRole.isCollapsedFolder
             )

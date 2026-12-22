@@ -359,10 +359,16 @@ final class RestoredSessionIdAliases: @unchecked Sendable {
 
     /// `workspaceId` nil leaves the shell's workspace id unaliased (it still names a live workspace).
     func registerReattach(_ shellIds: ShellIds, panelId: UUID, workspaceId: UUID?) {
+        registerPreviousSession(shellIds, panelId: panelId, workspaceId: workspaceId)
+        lock.withLock { shellIdsByPanelId[panelId] = shellIds }
+    }
+
+    /// Aliases the ids a panel had in the session being restored. A shell that outlived more than one
+    /// relaunch still reports with older ones, while an approval gate opened since names these.
+    func registerPreviousSession(_ ids: ShellIds, panelId: UUID, workspaceId: UUID?) {
         lock.withLock {
-            if shellIds.surfaceId != panelId { liveIdByOldId[shellIds.surfaceId] = panelId }
-            if let old = shellIds.workspaceId, let workspaceId, old != workspaceId { liveIdByOldId[old] = workspaceId }
-            shellIdsByPanelId[panelId] = shellIds
+            if ids.surfaceId != panelId { liveIdByOldId[ids.surfaceId] = panelId }
+            if let old = ids.workspaceId, let workspaceId, old != workspaceId { liveIdByOldId[old] = workspaceId }
         }
     }
 
@@ -501,6 +507,7 @@ struct SessionWorkspaceSnapshot: Codable, Sendable {
     var id: UUID? = nil
     var referenceID: UUID? = nil
     var worktreeParentWorkspaceId: UUID? = nil
+    var missionParentWorkspaceId: UUID? = nil
 }
 
 extension SessionWorkspaceSnapshot {
@@ -508,7 +515,7 @@ extension SessionWorkspaceSnapshot {
         case processTitle, customTitle, customDescription, customColor, isPinned
         case currentDirectory, focusedPanelId, layout, panels, statusEntries, logEntries
         case progress, gitBranch, worktreeRole, worktreeBranch, id, referenceID
-        case worktreeParentWorkspaceId
+        case worktreeParentWorkspaceId, missionParentWorkspaceId
         // The fields snapshots saved before `worktreeRole`. Still written, derived from the role,
         // so a build that predates `worktreeRole` restores folders from a newer snapshot.
         case worktreeFolderId, worktreeFolderRepoRoot, isWorktreeFolder, isWorktreeFolderCollapsed
@@ -543,6 +550,7 @@ extension SessionWorkspaceSnapshot {
         id = try container.decodeIfPresent(UUID.self, forKey: .id)
         referenceID = try container.decodeIfPresent(UUID.self, forKey: .referenceID)
         worktreeParentWorkspaceId = try container.decodeIfPresent(UUID.self, forKey: .worktreeParentWorkspaceId)
+        missionParentWorkspaceId = try container.decodeIfPresent(UUID.self, forKey: .missionParentWorkspaceId)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -573,6 +581,7 @@ extension SessionWorkspaceSnapshot {
         try container.encodeIfPresent(id, forKey: .id)
         try container.encodeIfPresent(referenceID, forKey: .referenceID)
         try container.encodeIfPresent(worktreeParentWorkspaceId, forKey: .worktreeParentWorkspaceId)
+        try container.encodeIfPresent(missionParentWorkspaceId, forKey: .missionParentWorkspaceId)
     }
 }
 

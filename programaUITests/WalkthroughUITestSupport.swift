@@ -12,6 +12,8 @@ class WalkthroughUITestCase: XCTestCase {
     private(set) var socket: WalkthroughSocket!
     private(set) var socketPath = ""
     private var step = 0
+    /// Each gate's state when the walkthrough first launched the app, which keeps gates between runs.
+    private var gatesAtStart: [String: String]?
 
     override func setUpWithError() throws {
         try super.setUpWithError()
@@ -61,6 +63,7 @@ class WalkthroughUITestCase: XCTestCase {
         let socket = WalkthroughSocket(path: socketPath)
         try socket.connect(timeout: 20)
         self.socket = socket
+        if gatesAtStart == nil { gatesAtStart = try gateStates() }
         return app
     }
 
@@ -113,11 +116,20 @@ class WalkthroughUITestCase: XCTestCase {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// No approval gate exists anywhere: nothing in the walkthrough granted or recorded an approval.
+    /// No approval gate was opened or settled since the first launch: nothing in the walkthrough
+    /// granted or recorded an approval.
     func assertNoApprovalRecorded(file: StaticString = #filePath, line: UInt = #line) throws {
-        let gates = try socket.call("gate.list", [:])
-        let list = try XCTUnwrap(gates["gates"] as? [Any], "gate.list has no gates list: \(gates)", file: file, line: line)
-        XCTAssertTrue(list.isEmpty, "an approval gate was recorded: \(gates)", file: file, line: line)
+        let before = try XCTUnwrap(gatesAtStart, "the app was never launched", file: file, line: line)
+        let changed = try gateStates().filter { before[$0.key] != $0.value }
+        XCTAssertTrue(changed.isEmpty, "an approval gate was recorded: \(changed)", file: file, line: line)
+    }
+
+    private func gateStates() throws -> [String: String] {
+        let result = try socket.call("gate.list", ["limit": 200])
+        let gates = try XCTUnwrap(result["gates"] as? [[String: Any]], "gate.list has no gates list: \(result)")
+        return try Dictionary(uniqueKeysWithValues: gates.map { gate in
+            (try XCTUnwrap(gate["id"] as? String, "\(gate)"), try XCTUnwrap(gate["state"] as? String, "\(gate)"))
+        })
     }
 
     // MARK: Accessibility tree

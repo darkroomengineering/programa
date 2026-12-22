@@ -1,4 +1,4 @@
-//! `programa mission-status` against a recorder that stands in for the Windows app: it
+//! `programa mission-status` and `workspace-parent` against a recorder that stands in for the Windows app: it
 //! keeps each workspace's sidebar status keys, applies `workspace.set_status` the way
 //! SidebarMetadata.cs does and answers `not_found` for an unknown workspace, as
 //! MainWindow.Control.cs does. Fixtures are synthetic.
@@ -142,6 +142,16 @@ fn answer<S: Read + Write>(stream: S, frames: &Mutex<Vec<Value>>, store: &Mutex<
                     "code": "not_found", "message": format!("workspace '{id}' was not found."),
                 }}),
             }
+        }
+        (Some("workspace.set_parent"), Some(id)) if store.lock().unwrap().contains_key(id) => {
+            json!({"id": frame["id"], "ok": true, "result": {
+                "ok": true, "workspace_id": id, "parent_workspace_id": params["parent_workspace_id"],
+            }})
+        }
+        (Some("workspace.set_parent"), Some(id)) => {
+            json!({"id": frame["id"], "ok": false, "error": {
+                "code": "not_found", "message": format!("workspace '{id}' was not found."),
+            }})
         }
         _ => json!({"id": frame["id"], "ok": false, "error": {
             "code": "invalid_params", "message": "unexpected request",
@@ -289,6 +299,17 @@ fn phases() -> [(Value, &'static str); 7] {
     ]
 }
 
+/// The sidebar icon and color each phase sends, as CLI/CLI+Mission.swift sends them.
+fn indicator(phase: &str) -> Option<(&'static str, &'static str)> {
+    match phase {
+        "capacity" => Some(("clock", "#8E8E93")),
+        "approval" => Some(("hand.raised", "#FF9500")),
+        "retry" => Some(("arrow.clockwise", "#FF9500")),
+        "blocked" => Some(("exclamationmark.triangle", "#FF3B30")),
+        _ => None,
+    }
+}
+
 fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
@@ -310,10 +331,12 @@ fn every_phase_writes_only_engine_mission_on_the_named_workspace() {
         assert_eq!(stdout(&output), "OK\n");
         assert_eq!(recorder.methods(), ["workspace.set_status"]);
         let frames = recorder.frames.lock().unwrap();
-        assert_eq!(
-            frames[0]["params"],
-            json!({"workspace_id": TARGET, "key": "engine.mission", "value": expected, "format": "plain"})
-        );
+        let mut params = json!({"workspace_id": TARGET, "key": "engine.mission", "value": expected, "format": "plain"});
+        if let Some((icon, color)) = indicator(record["phase"].as_str().unwrap()) {
+            params["icon"] = json!(icon);
+            params["color"] = json!(color);
+        }
+        assert_eq!(frames[0]["params"], params, "{record}");
         let mut want = seeded();
         want.get_mut(TARGET)
             .unwrap()
@@ -469,4 +492,97 @@ fn the_preview_stays_offline_with_an_app_listening() {
     }
     assert_eq!(recorder.accepts(), 0);
     assert_eq!(recorder.store(), seeded());
+}
+
+#[test]
+fn workspace_parent_groups_and_ungroups_only_the_named_workspaces() {
+    for (flags, parent) in [
+        (&["--parent", FOCUSED][..], json!(FOCUSED)),
+        (&["--clear"][..], Value::Null),
+    ] {
+        let recorder = Recorder::start();
+        let args = [&["workspace-parent", "--workspace", TARGET], flags].concat();
+        let output = recorder.run(&args, b"", FOCUSED);
+        assert!(output.status.success(), "{}", stderr(&output));
+        assert_eq!(stdout(&output), "OK\n");
+        let json_args = [&["--json"], &args[..]].concat();
+        let output = recorder.run(&json_args, b"", FOCUSED);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+            json!({"ok": true, "workspace_id": TARGET, "parent_workspace_id": parent})
+        );
+        assert_eq!(
+            recorder.methods(),
+            ["workspace.set_parent", "workspace.set_parent"]
+        );
+        for frame in recorder.frames.lock().unwrap().iter() {
+            assert_eq!(
+                frame["params"],
+                json!({"workspace_id": TARGET, "parent_workspace_id": parent})
+            );
+        }
+        assert_eq!(recorder.store(), seeded());
+    }
+}
+
+#[test]
+fn workspace_parent_without_two_explicit_choices_connects_nowhere() {
+    let recorder = Recorder::start();
+    for args in [
+        &["workspace-parent"][..],
+        &["workspace-parent", "--parent", FOCUSED][..],
+        &["workspace-parent", "--clear"][..],
+        &["workspace-parent", "--workspace", TARGET][..],
+        &["workspace-parent", "--workspace", TARGET, "--parent"][..],
+        &["workspace-parent", "--workspace", TARGET, "--parent", ""][..],
+        &[
+            "workspace-parent",
+            "--workspace",
+            TARGET,
+            "--parent",
+            "workspace:1",
+        ][..],
+        &[
+            "workspace-parent",
+            "--workspace",
+            TARGET,
+            "--parent",
+            FOCUSED,
+            "--clear",
+        ][..],
+        &[
+            "workspace-parent",
+            "--workspace",
+            "workspace:1",
+            "--parent",
+            FOCUSED,
+        ][..],
+        &[
+            "workspace-parent",
+            "--workspace",
+            TARGET,
+            "--clear",
+            "extra",
+        ][..],
+    ] {
+        let output = recorder.run(args, b"", FOCUSED);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(stderr(&output).contains("workspace-parent"), "{args:?}");
+    }
+    assert_eq!(recorder.accepts(), 0);
+}
+
+#[test]
+fn workspace_parent_reports_a_closed_workspace() {
+    let recorder = Recorder::start();
+    let args = [
+        "workspace-parent",
+        "--workspace",
+        CLOSED,
+        "--parent",
+        TARGET,
+    ];
+    let output = recorder.run(&args, b"", FOCUSED);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("was not found"));
 }

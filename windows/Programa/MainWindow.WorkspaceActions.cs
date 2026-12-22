@@ -53,6 +53,11 @@ public sealed partial class MainWindow
         if (!multi && workspace.ParentId is null)
         {
             menu.Items.Add(new MenuFlyoutSeparator());
+            if (HasChildren(workspace) && !IsWorktreeFolder(workspace))
+            {
+                var collapse = !workspace.Collapsed;
+                menu.Items.Add(RowMenuItem(GroupToggleLabel(workspace), () => Apply(new { command = "set_workspace_collapsed", workspace_id = id, collapsed = collapse })));
+            }
             if (IsWorktreeFolder(workspace))
             {
                 menu.Items.Add(RowMenuItem(Localizer.Get("NewWorktreeWorkspace"), () => _ = NewWorktreeWorkspaceAsync(id)));
@@ -61,7 +66,7 @@ public sealed partial class MainWindow
                     var collapse = !workspace.Collapsed;
                     menu.Items.Add(RowMenuItem(Localizer.Get(collapse ? "CollapseWorktreeFolder" : "ExpandWorktreeFolder"), () => Apply(new { command = "set_workspace_collapsed", workspace_id = id, collapsed = collapse })));
                 }
-                menu.Items.Add(RowMenuItem(Localizer.Get("StopUsingAsWorktreeFolder"), () => Apply(new { command = "set_workspace_worktree_folder", workspace_id = id, repo = (string?)null })));
+                menu.Items.Add(RowMenuItem(Localizer.Get("StopUsingAsWorktreeFolder"), () => _missionGroups.StopWorktreeFolder(_snapshot, id, Apply)));
             }
             else menu.Items.Add(RowMenuItem(Localizer.Get("UseAsWorktreeFolder"), () => _ = UseAsWorktreeFolderAsync(id)));
         }

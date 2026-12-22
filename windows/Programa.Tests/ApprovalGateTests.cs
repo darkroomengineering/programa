@@ -473,6 +473,50 @@ public sealed class ApprovalGateTests
     }
 
     [TestMethod]
+    public void ADesktopDecisionReadsBackFromTheGatesAndTheHistory()
+    {
+        var fixture = Stores();
+        var gate = fixture.Store.Open(Guid.NewGuid(), "Ship", "Ready");
+        fixture.Store.Resolve(gate.Id, new ApprovalGateOutcome.Hold(), GlobalChatDecisionResolver.Desktop);
+        StringAssert.Contains(File.ReadAllText(fixture.HistoryFile), "\"desktop\"");
+        var history = new GlobalChatDecisionHistoryStore(fixture.HistoryFile);
+        Assert.AreEqual(GlobalChatDecisionResolver.Desktop, history.Recent(10).Single().ResolvedBy);
+        var reloaded = new ApprovalGateStore(fixture.GateFile, history, _ => false, (_, _, _) => ApprovalGateDelivery.Delivered);
+        Assert.AreEqual(GlobalChatDecisionResolver.Desktop, reloaded.Gate(gate.Id)!.ResolvedBy);
+    }
+
+    [TestMethod]
+    public void AReceiptThatExitedWithAnErrorDidNotPass()
+    {
+        var fixture = Stores();
+        (string Proof, string Receipt) Open(string receipt)
+        {
+            var opened = Call(fixture, "gate.open", $$"""{"workspace_id":"{{Guid.NewGuid()}}","title":"t","summary":"s","receipts":[{"kind":"test","summary":"x",{{receipt}}}]}""");
+            var stored = fixture.Store.Gate(Guid.Parse((string)opened["gate_id"]!))!;
+            return (stored.ProofVerdict.Raw(), stored.Receipts[0].Verdict.Raw());
+        }
+        Assert.AreEqual(("fail", "fail"), Open("\"verdict\":\"pass\",\"exit_code\":1"));
+        Assert.AreEqual(("fail", "fail"), Open("\"verdict\":\"pass\",\"exit_code\":-1"));
+        Assert.AreEqual(("pass", "pass"), Open("\"verdict\":\"pass\",\"exit_code\":0"));
+        Assert.AreEqual(("pass", "pass"), Open("\"verdict\":\"pass\""));
+        Assert.AreEqual(("cannot_tell", "cannot_tell"), Open("\"verdict\":\"cannot_tell\",\"exit_code\":1"));
+    }
+
+    [TestMethod]
+    public void OpenBoundsTitleAndSummaryInBytesToo()
+    {
+        var fixture = Stores();
+        // One character each to a person, but as long as the agent likes.
+        string Marked(int marks) => "a" + new string('\u0301', marks);
+        string Json(string title, string summary) => JsonSerializer.Serialize(new { workspace_id = Guid.NewGuid().ToString(), title, summary });
+        StringAssert.Contains(Fails(() => Call(fixture, "gate.open", Json(Marked(512), "s"))).Message, "title exceeds maximum length of 1024 UTF-8 bytes");
+        StringAssert.Contains(Fails(() => Call(fixture, "gate.open", Json("t", Marked(8192)))).Message, "summary exceeds maximum length of 16384 UTF-8 bytes");
+        Assert.AreEqual(0, fixture.Store.List(includePrivate: true).Count);
+        Call(fixture, "gate.open", Json(Marked(511), Marked(8191)));
+        Assert.AreEqual(1, fixture.Store.List(includePrivate: true).Count);
+    }
+
+    [TestMethod]
     public void ControlRefusesBadParams()
     {
         var fixture = Stores();
@@ -506,6 +550,9 @@ public sealed class ApprovalGateTests
         Refuses("gate.resolve", """{"outcome":"hold"}""", "gate_id is required");
         Refuses("gate.resolve", $$"""{"gate_id":"{{Guid.NewGuid()}}"}""", "outcome is required");
         Refuses("gate.resolve", $$"""{"gate_id":"{{Guid.NewGuid()}}","outcome":"hold","resolved_by":"robot"}""", "resolved_by must be one of");
+        // Only the app's own buttons record a decision as made on the desktop.
+        foreach (var claim in new[] { "desktop", " Desktop " })
+            Refuses("gate.resolve", $$"""{"gate_id":"{{Guid.NewGuid()}}","outcome":"hold","resolved_by":"{{claim}}"}""", "resolved_by must be one of: companion, terminal, autopilot, system");
         Refuses("gate.resolve", $$"""{"gate_id":"{{Guid.NewGuid()}}","outcome":"hold","deliver":[]}""", "deliver must be a boolean");
         Refuses("gate.resolve", $$"""{"gate_id":"{{Guid.NewGuid()}}","outcome":"hold","note":3}""", "note must be a string");
         Refuses("gate.resolve", $$"""{"gate_id":"{{Guid.NewGuid()}}","outcome":"hold","feedback":"{{new string('x', 4001)}}"}""", "feedback exceeds maximum length of 4000");

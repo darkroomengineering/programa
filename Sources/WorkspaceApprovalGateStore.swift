@@ -242,6 +242,10 @@ final class WorkspaceApprovalGateStore: @unchecked Sendable {
     static let shared = WorkspaceApprovalGateStore()
     static let maxEntries = 200
     static let maxReceiptsPerGate = 32
+    /// Feedback past this many UTF-8 bytes is cut before it is typed into the terminal.
+    nonisolated static let maxDeliveredFeedbackBytes = 3400
+    /// Posted by a store, on whichever thread changed it, after any gate opens or settles.
+    nonisolated static let didChangeNotification = Notification.Name("WorkspaceApprovalGateStoreDidChange")
 
     private let lock = NSLock()
     private let ioLock = NSLock()
@@ -473,7 +477,11 @@ final class WorkspaceApprovalGateStore: @unchecked Sendable {
                     deliveryStatus = .skippedInvalidInput
                     deliveredMessage = nil
                 } else {
-                    deliveryStatus = surfaceDeliverer(updatedGate.workspaceID, surfaceID, message)
+                    // A gate opened before a relaunch names the ids its terminal had then.
+                    let liveIds = RestoredSessionIdAliases.shared
+                    deliveryStatus = surfaceDeliverer(
+                        liveIds.resolve(updatedGate.workspaceID), liveIds.resolve(surfaceID), message
+                    )
                     deliveredMessage = (deliveryStatus == .delivered) ? message : nil
                 }
             }
@@ -614,11 +622,12 @@ final class WorkspaceApprovalGateStore: @unchecked Sendable {
 
     nonisolated static func formatChangesRequestedMessage(title: String, feedback: String) -> String {
         let cleanTitle = sanitizeForSurfaceDelivery(title, maxBytes: 256)
-        let cleanFeedback = sanitizeForSurfaceDelivery(feedback, maxBytes: 3400)
+        let cleanFeedback = sanitizeForSurfaceDelivery(feedback, maxBytes: maxDeliveredFeedbackBytes)
         return "Changes requested on approval gate \"\(cleanTitle)\": \(cleanFeedback)"
     }
 
-    private nonisolated static func defaultIsPrivateWorkspace(_ workspaceID: UUID) -> Bool {
+    private nonisolated static func defaultIsPrivateWorkspace(_ gateWorkspaceID: UUID) -> Bool {
+        let workspaceID = RestoredSessionIdAliases.shared.resolve(gateWorkspaceID)
         if Thread.isMainThread {
             return MainActor.assumeIsolated {
                 GlobalWorkspaceAccess.shared.isPrivate(workspaceID: workspaceID)
@@ -796,6 +805,7 @@ final class WorkspaceApprovalGateStore: @unchecked Sendable {
     }
 
     private func notifyMutation() {
+        NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
         if let onMutation {
             onMutation()
         } else if self === Self.shared {

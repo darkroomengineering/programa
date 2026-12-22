@@ -12,7 +12,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$scenes = @('review-findings', 'review-findings-restarted', 'run-inspector', 'run-inspector-restarted', 'first-run-approvals', 'mission-progress')
+$scenes = @('review-findings', 'review-findings-restarted', 'run-inspector', 'run-inspector-restarted', 'first-run-approvals', 'mission-progress', 'waiting-for-you')
 $enlargedScenes = @('first-run-approvals')
 $exe = (Resolve-Path -LiteralPath $Executable).Path
 # A fresh folder, so an old report or capture cannot stand in for a missing one.

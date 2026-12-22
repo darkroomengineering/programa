@@ -83,6 +83,7 @@ public sealed partial class MainWindow
                 "run-inspector" => RunInspectorScene(run, () => RunInspectorSteps(run)),
                 "run-inspector-restarted" => RunInspectorScene(run, () => RunInspectorRestartedSteps(run, _walkthroughHandover!)),
                 "first-run-approvals" => FirstRunApprovalsScene(run),
+                "waiting-for-you" => WaitingForYouScene(run),
                 _ => MissionProgressScene(run),
             });
         }

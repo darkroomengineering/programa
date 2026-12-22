@@ -11,7 +11,8 @@ internal sealed record SessionWindow(int X, int Y, int Width, int Height, bool M
 
 /// <summary>The session restored on relaunch, as the macOS app restores layout, directories and
 /// scrollback: one window, with every other open window under <see cref="OtherWindows"/>.
-/// <see cref="Core"/> is that window's core snapshot, replayed with seed_snapshot.
+/// <see cref="Core"/> is that window's core snapshot, replayed with seed_snapshot; <see cref="MissionGroups"/> says which
+/// of its nested workspaces were grouped by workspace.set_parent (child to parent).
 /// Shells start fresh in their saved directories; processes do not survive a quit on Windows.</summary>
 internal sealed record SavedSession(
     int Version,
@@ -27,7 +28,8 @@ internal sealed record SavedSession(
     Dictionary<string, SessionSidebar>? Sidebar = null,
     bool? CleanShutdown = null,
     DateTimeOffset? SavedAt = null,
-    Dictionary<string, string>? AssetPanels = null);
+    Dictionary<string, string>? AssetPanels = null,
+    Dictionary<string, string>? MissionGroups = null);
 
 /// <summary>A workspace's sidebar log and progress, which macOS also restores.</summary>
 internal sealed record SessionSidebar(List<SessionLogEntry>? Log, SidebarProgress? Progress);

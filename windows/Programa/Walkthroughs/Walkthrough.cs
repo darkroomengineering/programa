@@ -25,7 +25,7 @@ internal static class Walkthrough
 {
     internal const string LaunchArgument = "--walkthrough";
     internal static readonly string[] Scenes = ["review-findings", "review-findings-restarted", "run-inspector", "run-inspector-restarted",
-        "first-run-approvals", "mission-progress"];
+        "first-run-approvals", "mission-progress", "waiting-for-you"];
     private const string RestartedSuffix = "-restarted";
 
     internal sealed record Request(string Scene, string OutDirectory, bool Enlarged)

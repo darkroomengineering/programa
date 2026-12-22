@@ -145,7 +145,7 @@ public sealed partial class MainWindow
         run.Assert("the agent's command never reached the terminal", apiTerminal.ScreenText()?.Contains("agent-command", StringComparison.Ordinal) != true,
             "no agent-command", apiTerminal.ScreenText());
         run.Equal("the approval gate is still pending", "pending", Gates.Value.List().FirstOrDefault()?.State.WireKind);
-        run.PlatformGap("Approval gates on screen", "Windows has no window for approval gates (windows/README.md): gate.open, gate.list and gate.resolve work over the control pipe only, so the gate's command, target and consequence are not shown on the desktop.");
+        run.PlatformGap("Approval gates on screen", "The notifications panel shows a pending gate's title, summary and proof verdict, and settles it. The commands in its receipts are not shown, so a command, its target and consequence reach a person only when the agent puts them in the summary.");
         run.PlatformGap("Approval prompts in Global chat", "The Windows desktop shows no Global chat (it runs it for the paired phone), so approval cards with their actions are not on screen; the desktop shows them as the sidebar status and notifications checked here.");
 
         run.Begin("first-run help");
@@ -454,7 +454,6 @@ public sealed partial class MainWindow
         run.PlatformGap("Worker recommendation and next blocker", "No Windows view recommends a worker or names a mission's next blocker.");
         run.PlatformGap("Shared-resource wait indicator", "No Windows view shows a wait on a shared resource.");
         run.PlatformGap("Human decisions", "Resolved gate decisions are kept in ultron-decisions.json and read over the control pipe; no Windows view lists them.");
-        run.PlatformGap("Approval controls", "Approval gates have no window on Windows; their input checks are exercised through gate.open and gate.resolve here.");
 
         run.Begin("narrow window");
         run.Note("narrow: " + await run.Resize(640, 860));

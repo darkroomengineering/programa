@@ -52,6 +52,7 @@ public sealed partial class MainWindow : Window
         ApplyAppearance();
         _shortcuts = LoadSettingsOrDefaults();
         _snapshot = _core.Snapshot();
+        Root.PreviewKeyDown += SwallowHeldEnter;
         Root.PreviewKeyDown += OnKeyDown;
         Root.Loaded += OnRootLoaded;
         Closed += OnClosed;
@@ -773,7 +774,12 @@ public sealed partial class MainWindow : Window
         _snapshot.Workspaces.FirstOrDefault(item => item.Id == _snapshot.SelectedWorkspaceId)
             ?? _snapshot.Workspaces.FirstOrDefault();
 
-    private CoreSnapshot Dispatch(object command) => _core.Dispatch(command);
+    private CoreSnapshot Dispatch(object command)
+    {
+        var snapshot = _core.Dispatch(command);
+        _missionGroups.Prune(snapshot);
+        return snapshot;
+    }
 
     private string? SurfacePaneId(string surfaceId) => _snapshot.Workspaces
         .SelectMany(workspace => workspace.Panes)

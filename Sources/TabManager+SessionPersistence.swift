@@ -151,6 +151,8 @@ extension TabManager {
             }
         }
 
+        Self.restoreMissionGroups(workspaceSnapshots, in: newTabs, bySavedId: workspacesBySavedId)
+
         // Determine selection before mutating @Published properties.
         var newSelectedId: UUID?
         if let selectedWorkspaceIndex = snapshot.selectedWorkspaceIndex,

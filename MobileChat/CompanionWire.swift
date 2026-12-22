@@ -609,6 +609,8 @@ nonisolated struct GlobalChatResolvedDecision: Codable, Equatable, Identifiable,
     }
     enum Resolver: String, Codable, Sendable {
         case companion, terminal, autopilot, system
+        /// The desktop app's own approval buttons. `gate.resolve` refuses it from a client.
+        case desktop
     }
 
     let id: UUID

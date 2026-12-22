@@ -166,4 +166,14 @@ public sealed class SidebarMetadataTests
         SidebarMetadata.Retain(["ws-9"]);
         Assert.IsNull(SidebarMetadata.Of("ws-2"));
     }
+
+    [TestMethod]
+    public void EveryMissionWaitIconHasAGlyphOfItsOwn()
+    {
+        var glyphs = new[] { "clock", "hand.raised", "exclamationmark.triangle", "arrow.clockwise" }.Select(MainWindow.SymbolGlyph).ToList();
+        CollectionAssert.AllItemsAreNotNull(glyphs);
+        CollectionAssert.AllItemsAreUnique(glyphs);
+        Assert.AreEqual(MainWindow.SymbolGlyph("hand.raised"), MainWindow.SymbolGlyph("sf:hand.raised.fill"));
+        Assert.IsNull(MainWindow.SymbolGlyph("no.such.symbol"));
+    }
 }

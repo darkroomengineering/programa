@@ -708,6 +708,26 @@ final class MobileChatPushTests: XCTestCase {
         XCTAssertEqual(visible.supportsDirectTaskLaunch, true)
     }
 
+    func testPhoneReadsADesktopDecisionAsTerminal() throws {
+        let decision = GlobalChatResolvedDecision(
+            id: UUID(), kind: .ask, workspaceID: UUID(), surfaceID: nil, workspaceTitle: "Release", surfaceTitle: nil,
+            summary: "Ship it?", outcome: "Approved", resolvedBy: .desktop, resolvedAt: Date(timeIntervalSince1970: 1)
+        )
+        var snapshot = GlobalChatSnapshot(
+            messages: [], hasEarlier: false, workspaces: [], events: [], seenThrough: 0, provider: .codex,
+            providerRevision: UUID(), persona: nil, busy: false, pendingAction: nil, issue: nil
+        )
+        snapshot.resolvedDecisions = [decision]
+        for sharingTasks in [true, false] {
+            guard case .snapshot(let sent) = GlobalChatResponse.snapshot(snapshot).forPhone(sharingTasks: sharingTasks)
+            else { return XCTFail("Missing snapshot") }
+            // Phone apps already installed reject the whole snapshot on a resolver they do not know.
+            XCTAssertEqual(sent.resolvedDecisions?.map(\.resolvedBy), [.terminal])
+            XCTAssertEqual(sent.resolvedDecisions?.map(\.id), [decision.id])
+            XCTAssertEqual(sent.resolvedDecisions?.map(\.outcome), ["Approved"])
+        }
+    }
+
     @MainActor
     func testDroppedPermissionWriteKeepsRestrictionsAndRetryDoesNotGrantAccess() throws {
         let directory = accessDirectory()

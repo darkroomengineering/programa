@@ -436,6 +436,7 @@ extension TerminalController {
             "worktree_folder_repo_root": v2OrNull(workspace.worktreeRole.folderRepoRoot),
             "is_worktree_folder": workspace.isWorktreeFolder,
             "agent_parent_workspace_id": v2OrNull(workspace.agentParentWorkspaceId?.uuidString),
+            "mission_parent_workspace_id": v2OrNull(workspace.missionParentWorkspaceId?.uuidString),
             "agent_state": v2OrNull(AgentSupervisionMetadata.currentActivityState(
                 for: workspace,
                 records: workspaceHelpers

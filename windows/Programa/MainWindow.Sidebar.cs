@@ -181,8 +181,9 @@ public sealed partial class MainWindow
         var unread = new InfoBadge { Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
         var firstLine = new StackPanel { Orientation = Orientation.Horizontal };
         firstLine.Children.Add(title);
-        // A worktree workspace gets a branch badge after its title, a pinned one a pin, as on macOS.
-        if (workspace.ParentId is not null)
+        // A worktree workspace gets a branch badge after its title, a pinned one a pin, as on macOS; a grouped one no badge.
+        var grouped = _missionGroups.IsGrouped(workspace);
+        if (workspace.ParentId is not null && !grouped)
         {
             var badge = LineIcon(BranchIconPath, 11);
             badge.Margin = new Thickness(5, 0, 0, 0);
@@ -275,7 +276,7 @@ public sealed partial class MainWindow
         text.Children.Add(ports);
 
         var rowGrid = new Grid { Padding = new Thickness(0, 6, 0, 6) };
-        // A worktree workspace sits indented under its repository's workspace.
+        // A worktree workspace sits indented under its repository's workspace, a grouped one under its group's.
         if (workspace.ParentId is not null) rowGrid.Margin = new Thickness(18, 0, 0, 0);
         // The workspace color as a bar along the row's leading edge.
         if (workspace.Color is { Length: 7 } color)
@@ -297,6 +298,8 @@ public sealed partial class MainWindow
         var menu = new MenuFlyout();
         menu.Opening += (_, _) => FillWorkspaceMenu(menu, id);
         var item = new ListViewItem { Content = rowGrid, Tag = id, ContextFlyout = menu, AllowDrop = true };
+        // What the indent shows, for a screen reader.
+        if (grouped) AutomationProperties.SetLevel(item, 2);
         more.Click += (_, _) => menu.ShowAt(more);
         var row = new SidebarRow
         {
@@ -398,7 +401,8 @@ public sealed partial class MainWindow
         var unread = _notifications.UnreadCount(workspaceId);
         row.Unread.Value = unread;
         row.Unread.Visibility = unread > 0 ? Visibility.Visible : Visibility.Collapsed;
-        row.Icon.Content = IsWorktreeFolder(workspace) ? FolderIcon(workspace) : AgentLogo(indicator?.App, 16) ?? new FontIcon { Glyph = char.ConvertFromUtf32(0xE756), FontSize = 14 };
+        FrameworkElement OwnIcon() => AgentLogo(indicator?.App, 16) ?? new FontIcon { Glyph = char.ConvertFromUtf32(0xE756), FontSize = 14 };
+        row.Icon.Content = IsWorktreeFolder(workspace) ? FolderIcon(workspace) : HasChildren(workspace) ? GroupIcon(workspace, OwnIcon()) : OwnIcon();
         UpdateHelpersLine(workspace.Id, row.Helpers);
         UpdateBranchLines(workspace, surfaces, title, row);
         UpdatePullRequestLines(workspace, surfaces, row);
