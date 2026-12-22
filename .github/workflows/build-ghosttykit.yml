@@ -124,7 +124,8 @@ jobs:
         if: steps.check-release.outputs.exists == 'false'
         run: |
           set -euo pipefail
-          cd ghostty && zig build test -Dtest-filter="vt snapshot"
+          # Without the summary a passing run prints nothing, not even how many tests ran.
+          cd ghostty && zig build test -Dtest-filter="vt snapshot" --summary all
 
       - name: Package xcframework
         if: steps.check-release.outputs.exists == 'false'
