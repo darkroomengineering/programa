@@ -145,6 +145,27 @@ public sealed class RemainingSettingsTests
     }
 
     [TestMethod]
+    public void WhatRunsUnderAShellIsVisitedOnceParentsFirst()
+    {
+        static List<uint> Visited(Dictionary<uint, uint> parents, params uint[] closed)
+        {
+            var visited = new List<uint>();
+            LeftoverReaper.Descend(100, parents.ToDictionary(pair => pair.Key, pair => new ProcessTree.ProcessInfo(pair.Value, "x.exe")), pid =>
+            {
+                Assert.IsLessThan(10, visited.Count, "the walk goes round in circles");
+                visited.Add(pid);
+                return !closed.Contains(pid);
+            });
+            return visited;
+        }
+        CollectionAssert.AreEqual(new uint[] { 200, 300 }, Visited(new() { [300] = 200, [200] = 100, [100] = 1, [400] = 1 }));
+        // What is under a process that cannot be opened stays out.
+        CollectionAssert.AreEqual(new uint[] { 200 }, Visited(new() { [300] = 200, [200] = 100, [100] = 1 }, closed: 200));
+        // The shell's parent exited and Windows gave its pid to something the shell started, so the parents form a ring.
+        CollectionAssert.AreEqual(new uint[] { 200, 300 }, Visited(new() { [100] = 300, [200] = 100, [300] = 200 }));
+    }
+
+    [TestMethod]
     public void LineageStopsWhatTheSessionLeftAndKeepsNohup()
     {
         var lineage = new LeftoverReaper.Lineage(shell: 100);
