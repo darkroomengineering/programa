@@ -301,13 +301,15 @@ private struct NotificationPopoverRow: View {
             // open menu, re-evaluating this view's body and rebuilding the menu, which
             // macOS then closes out from under the click. A native NSMenu shown from a
             // right-mouse-down/ctrl-click catcher is immune to that re-evaluation. It sits
-            // in an overlay so it hit-tests above the SwiftUI button.
+            // in an overlay so it hit-tests above the SwiftUI button. It is hidden from
+            // accessibility, where it would cover the row when a tool looks up a point.
             .overlay(
                 NotificationRowContextMenuCatcher(
                     isRead: notification.isRead,
                     onMarkRead: onMarkRead,
                     onMarkUnread: onMarkUnread
                 )
+                .accessibilityHidden(true)
             )
 
             Button(action: onClear) {
