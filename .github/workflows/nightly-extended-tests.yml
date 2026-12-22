@@ -619,6 +619,8 @@ jobs:
           restore_kbd() {
             if [ -n "$KBD_MODE" ]; then defaults write -g AppleKeyboardUIMode -int "$KBD_MODE"; else defaults delete -g AppleKeyboardUIMode 2>/dev/null || true; fi
           }
+          # A cancelled or failed step must not leave the setting on for the next job.
+          trap restore_kbd EXIT
           while IFS= read -r class; do
             pkill -x "Programa DEV" 2>/dev/null || true
             echo "== $class =="
@@ -645,7 +647,6 @@ jobs:
             grep -E "^Test [Cc]ase .* (passed|failed)" "$LOG_DIR/$safe.log" | sed 's/^/    /' >> "$RESULTS" || true
             tail -5 "$LOG_DIR/$safe.log"
           done < <(grep -v '^!' "$RUNNER_TEMP/ui-classes.txt")
-          restore_kbd
           exit "$fail"
 
       - name: Summarize results
