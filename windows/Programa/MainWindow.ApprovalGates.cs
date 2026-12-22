@@ -25,7 +25,9 @@ public sealed partial class MainWindow
             foreach (var workspace in window._snapshot.Workspaces)
                 open.TryAdd(GlobalIds.For(workspace.Id), window.WorkspaceTitle(workspace));
         return open;
-    }));
+    }, () => TimeSpan.FromMilliseconds(PointerSettings.DoubleClickTime)));
+
+    private static readonly Windows.UI.ViewManagement.UISettings PointerSettings = new();
 
     /// <summary>The open workspaces or their titles changed, in any window.</summary>
     internal static void NoteWaitingWorkspaces()
