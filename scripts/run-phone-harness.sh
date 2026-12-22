@@ -275,7 +275,8 @@ phone() {
     "READY_FILE=$READY_FILE" "CHANGED_FILE=$CHANGED_FILE" "$@"
 }
 
-# Runs a phone test that stops halfway: once the phone shows its screen, `$1` changes the Mac.
+# Runs a phone test that stops halfway: once the phone shows its screen, `$1` changes the Mac. Fails when that
+# change did not happen, whatever the test says.
 phone_while() {
   local change="$1" test_pid changed=0
   shift
@@ -284,10 +285,10 @@ phone_while() {
   test_pid=$!
   while [[ ! -f "$READY_FILE" ]] && kill -0 "$test_pid" 2>/dev/null; do sleep 1; done
   if [[ -f "$READY_FILE" ]]; then
-    "$change" || changed=1
+    if "$change"; then changed=1; fi
     touch "$CHANGED_FILE"
   fi
-  wait "$test_pid" && [[ $changed -eq 0 ]]
+  wait "$test_pid" && [[ $changed -eq 1 ]]
 }
 
 allows_a_command() {
