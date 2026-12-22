@@ -316,6 +316,7 @@ Workspaces:
 - close_workspace -> `workspace.close`
 - `workspace.next`, `workspace.previous`, `workspace.last` (params: `surface_id`, `tab_id`, `window_id`, `workspace_id`)
 - `workspace.reorder` (params: `workspace_id` (required), `index`, `before_workspace_id`, `after_workspace_id`, `surface_id`, `tab_id`, `window_id`)
+- `workspace.set_parent` (params: `workspace_id` (required), `parent_workspace_id` (required, a workspace or `null`)). See "workspace.set_parent" below.
 - `workspace.equalize_splits` (params: `orientation`, `surface_id`, `tab_id`, `window_id`, `workspace_id`)
 - `workspace.action` (params: `action`, plus `title`, `description` or `color` for the actions that take them, and `surface_id`, `tab_id`, `window_id`, `workspace_id`). `action` is required, though the contract omits it: `pin`, `unpin`, `rename` (`title`), `clear_name`, `set_description` (`description`), `clear_description`, `move_up`, `move_down`, `move_top`, `close_others`, `close_above`, `close_below`, `mark_read`, `mark_unread`, `set_color` (`color`), `clear_color`.
 
@@ -1348,6 +1349,27 @@ is off, or `not_running`, `not_browsee` or `no_reply`. The key is meant for brow
 `--trust-key-fd` pipe, so `programa rpc` refuses this method. That refusal is a guardrail, not a
 guarantee: any process in the terminal can send this request on the socket itself.
 
+## `workspace.set_parent`
+
+Groups a workspace under another one in the sidebar, for example the workspaces of one mission.
+`workspace_id` is the workspace to move and `parent_workspace_id` the one to nest it under. The
+`parent_workspace_id` key is required: `null` returns the workspace to the top level, and leaves
+one that is not grouped as it is. It returns `{ok, workspace_id, parent_workspace_id}` with both
+ids as UUIDs (`parent_workspace_id` is `null` after ungrouping). Focus and selection never change.
+
+`not_found` means either workspace does not exist. `invalid_params` means a missing or malformed
+param, or a group the sidebar cannot show: a workspace as its own parent, a parent that is itself
+nested, a workspace that has nested workspaces of its own, one already nested as a worktree or an
+agent helper, or two workspaces in different windows. Naming a new parent for a grouped workspace
+moves it.
+
+A group is only a place in the sidebar. A grouped workspace keeps its title, status and close
+behavior, and gets no worktree or helper behavior. Closing the parent, or moving either workspace
+to another window, returns the grouped workspaces to the top level. The group is saved with the
+session. On macOS `workspace.list`, `workspace.current` and `system.tree` report it as
+`mission_parent_workspace_id`, next to `worktree_parent_workspace_id` and
+`agent_parent_workspace_id`.
+
 ## `gate.*`
 
 Structured milestone approval gates: an agent pauses at a milestone with its verification results
@@ -1374,7 +1396,8 @@ that cannot tell, is `cannot_tell`; any `fail` is `fail`; all `pass` is `pass`.
 `gate.resolve` takes `gate_id`, `outcome` (`approve`, `changes_requested`, `hold` or `supersede`),
 `resolved_by` (`companion`, `terminal`, `autopilot` or `system`, default `terminal`), and per
 outcome `note` (2000, `approve`), `deliver` (`approve`) and `feedback` (4000, required and
-non-blank for `changes_requested`). A settled gate never reopens: resolving it again fails with
+non-blank for `changes_requested`). A gate settled with the app's own Waiting for You buttons
+reads `resolved_by: desktop`; `gate.resolve` refuses that value with `invalid_params`. A settled gate never reopens: resolving it again fails with
 `conflict` and `data.state`; an unknown id is `not_found`. `changes_requested`, and `approve`
 with `deliver`, type a message into the gate's terminal as the agent's next message, and the
 reply's `delivery_status` says what happened: `delivered` (with `delivered_message`),

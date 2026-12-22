@@ -12,9 +12,24 @@ nonisolated struct MobileChatPairing: Sendable, Equatable {
     var id: String { enrollmentID?.uuidString ?? peerID }
 }
 
+private extension GlobalChatResolvedDecision {
+    /// `desktop` reads as `terminal`, the closest resolver every phone app knows: a person at this Mac.
+    nonisolated var namingKnownResolver: GlobalChatResolvedDecision {
+        guard resolvedBy == .desktop else { return self }
+        return GlobalChatResolvedDecision(
+            id: id, kind: kind, workspaceID: workspaceID, surfaceID: surfaceID,
+            workspaceTitle: workspaceTitle, surfaceTitle: surfaceTitle,
+            summary: summary, outcome: outcome, resolvedBy: .terminal, resolvedAt: resolvedAt
+        )
+    }
+}
+
 extension GlobalChatResponse {
     nonisolated func forPhone(sharingTasks: Bool) -> GlobalChatResponse {
-        guard !sharingTasks, case .snapshot(var value) = self else { return self }
+        guard case .snapshot(var value) = self else { return self }
+        // A phone app that predates `desktop` cannot decode the whole snapshot when it meets it.
+        value.resolvedDecisions = value.resolvedDecisions?.map(\.namingKnownResolver)
+        guard !sharingTasks else { return .snapshot(value) }
         value.pendingTask = nil
         value.cards?.removeAll { card in
             if case .task = card.content { return true }

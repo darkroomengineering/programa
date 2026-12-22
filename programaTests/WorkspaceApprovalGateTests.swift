@@ -467,6 +467,48 @@ final class WorkspaceApprovalGateTests: XCTestCase {
         XCTAssertEqual(reloadedHistory.recent(limit: 20).map(\.id), [publicResolved.id])
     }
 
+    // MARK: - The `desktop` resolver
+
+    @MainActor
+    func testSocketCannotRecordADecisionAsMadeOnTheDesktop() throws {
+        let (store, history, _, _) = makeIsolatedStores(dir: try makeTempDir())
+        let gate = try store.open(workspaceID: UUID(), title: "Release", summary: "Ready")
+
+        for claimed in ["desktop", "Desktop", " desktop "] {
+            let result = TerminalController.shared.v2GateResolve(
+                params: ["gate_id": gate.id.uuidString, "outcome": "approve", "resolved_by": claimed],
+                store: store
+            )
+            guard case let .err(code, message, _) = result else {
+                return XCTFail("Expected gate.resolve to refuse resolved_by '\(claimed)', got \(result)")
+            }
+            XCTAssertEqual(code, "invalid_params")
+            XCTAssertEqual(message, "resolved_by must be one of: companion, terminal, autopilot, system")
+        }
+        XCTAssertEqual(store.gate(id: gate.id)?.state, .pending)
+        XCTAssertTrue(history.recent().isEmpty)
+    }
+
+    @MainActor
+    func testDesktopDecisionReadsBackFromDiskAndOverTheSocket() throws {
+        let (store, _, gateFile, historyFile) = makeIsolatedStores(dir: try makeTempDir())
+        let gate = try store.open(workspaceID: UUID(), title: "Release", summary: "Ready")
+        _ = try store.resolve(id: gate.id, outcome: .approve(), resolvedBy: .desktop)
+
+        let reloadedHistory = GlobalChatDecisionHistoryStore(fileURL: historyFile)
+        XCTAssertEqual(reloadedHistory.recent().map(\.resolvedBy), [.desktop])
+        let reloaded = WorkspaceApprovalGateStore(
+            fileURL: gateFile, decisionHistory: reloadedHistory, isPrivateWorkspace: { _ in false }
+        )
+        XCTAssertEqual(reloaded.gate(id: gate.id)?.resolvedBy, .desktop)
+
+        guard case let .ok(raw) = TerminalController.shared.v2GateList(params: [:], store: reloaded),
+              let gates = (raw as? [String: Any])?["gates"] as? [[String: Any]] else {
+            return XCTFail("Expected gate.list to succeed")
+        }
+        XCTAssertEqual(gates.first?["resolved_by"] as? String, "desktop")
+    }
+
     // MARK: - V2 Socket Handlers (`gate.open`, `gate.list`, `gate.resolve`)
 
     @MainActor

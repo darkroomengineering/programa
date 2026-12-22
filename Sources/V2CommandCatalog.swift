@@ -164,6 +164,7 @@ enum V2CommandCatalog {
         "workspace.reset_sidebar",
         "workspace.select",
         "workspace.set_agent_pid",
+        "workspace.set_parent",
         "workspace.set_progress",
         "workspace.set_status",
         "workspace.sidebar_state",

@@ -204,6 +204,7 @@ enum V2MethodNames {
     static let workspaceResetSidebar = "workspace.reset_sidebar"
     static let workspaceSelect = "workspace.select"
     static let workspaceSetAgentPid = "workspace.set_agent_pid"
+    static let workspaceSetParent = "workspace.set_parent"
     static let workspaceSetProgress = "workspace.set_progress"
     static let workspaceSetStatus = "workspace.set_status"
     static let workspaceSidebarState = "workspace.sidebar_state"

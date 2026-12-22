@@ -268,7 +268,9 @@ extension TerminalController {
         let resolvedBy: GlobalChatResolvedDecision.Resolver
         if v2HasNonNullParam(params, "resolved_by") {
             guard let rawResolver = v2String(params, "resolved_by")?.lowercased(),
-                  let parsedResolver = GlobalChatResolvedDecision.Resolver(rawValue: rawResolver) else {
+                  let parsedResolver = GlobalChatResolvedDecision.Resolver(rawValue: rawResolver),
+                  // Only the app's own buttons may record a decision as made on the desktop.
+                  parsedResolver != .desktop else {
                 return .err(
                     code: "invalid_params",
                     message: "resolved_by must be one of: companion, terminal, autopilot, system",
