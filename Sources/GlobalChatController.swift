@@ -1261,15 +1261,6 @@ final class GlobalChatController {
             }
             return Routed(target: target, note: reason, card: action)
         }
-        if targetKnown, mayType(), !followUp.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let text = followUp.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            let after = workspaces.lastEventID
-            if let action = workspaces.prepare(workspaceID: target.workspaceID, surfaceID: target.surfaceID, text: text),
-               let agent = workspaces.agentBinding(workspaceID: target.workspaceID, surfaceID: target.surfaceID),
-               workspaces.deliver(action) {
-                return Routed(target: target, note: String(localized: "global.forward.sent", defaultValue: "Sent to \(names). I’ll post its reply here."), sent: (action, agent, after))
-            }
-        }
         switch decision {
         case .refuse:
             return Routed()
