@@ -4,6 +4,8 @@ import SwiftUI
 /// reviews, terminal notifications, and companion items reconcile keyboard focus without ID collisions.
 nonisolated enum AttentionFocusID: Hashable, Sendable {
     case approvalGate(UUID)
+    /// The feedback field inside that gate's row.
+    case approvalGateFeedback(UUID)
     case pendingReview(String)
     case notification(UUID)
 }
@@ -135,6 +137,8 @@ struct NotificationsPage: View {
         // A nil row focus can mean the user is operating a filter or row action.
         // Incoming notifications must not pull focus away from that control.
         guard initialize || focusedItemId != nil else { return }
+        // Nor away from feedback being written, for as long as its gate is listed.
+        if case .approvalGateFeedback(let id) = focusedItemId, visibleFocusIds.contains(.approvalGate(id)) { return }
         focusedItemId = AttentionPageSelection.reconcile(
             focusedItemId, visibleIds: visibleFocusIds
         )

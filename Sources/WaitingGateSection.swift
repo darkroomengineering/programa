@@ -36,8 +36,13 @@ struct WaitingGateSection: View {
             }
             .onChange(of: gates.rows.map(\.id)) { _, ids in
                 // Moves on only from a row that left; a new gate never takes focus.
-                guard focusedItemId == nil, case .approvalGate(let id) = localFocus, !ids.contains(id) else { return }
-                localFocus = ids.first.map { .approvalGate($0) }
+                guard focusedItemId == nil else { return }
+                switch localFocus {
+                case .approvalGate(let id), .approvalGateFeedback(let id):
+                    if !ids.contains(id) { localFocus = ids.first.map { .approvalGate($0) } }
+                default:
+                    break
+                }
             }
         }
     }
@@ -58,7 +63,6 @@ private struct WaitingGateRow: View {
     @State private var summaryIsCut = false
     /// Set by this row's own button, so a draft left open elsewhere never takes focus.
     @State private var startedFeedback = false
-    @FocusState private var isWriting: Bool
 
     private var focusID: AttentionFocusID { .approvalGate(row.id) }
     private var isFocused: Bool { focus.wrappedValue == focusID }
@@ -188,8 +192,6 @@ private struct WaitingGateRow: View {
             }
             action(String(localized: "waitingGate.action.requestChanges", defaultValue: "Request Changes…"), id: "RequestChanges") { press in
                 startedFeedback = true
-                // The pressed button is about to go. If it still has focus then, SwiftUI picks a row to
-                // focus itself, which overrides the field.
                 keepFocusInRow()
                 gates.beginFeedback(row.id, by: press)
             }
@@ -212,13 +214,15 @@ private struct WaitingGateRow: View {
             )
             .lineLimit(2...6)
             .textFieldStyle(.roundedBorder)
-            .focused($isWriting)
+            .focused(focus, equals: .approvalGateFeedback(row.id))
             .onSubmit { send(.focused) }
             .accessibilityLabel(label)
             .accessibilityIdentifier("WaitingGateFeedback.\(row.id.uuidString)")
             .onAppear {
-                if startedFeedback { isWriting = true }
+                guard startedFeedback else { return }
                 startedFeedback = false
+                // Not in the update that adds the field: macOS 26 then leaves focus on the row.
+                DispatchQueue.main.async { focus.wrappedValue = .approvalGateFeedback(row.id) }
             }
             if problem == .tooLong {
                 Text(String(localized: "waitingGate.feedback.tooLong", defaultValue: "Too long to send whole. Shorten it."))
@@ -286,7 +290,9 @@ private struct WaitingGateRow: View {
         gates.sendFeedback(row.id, by: press)
     }
 
-    /// The pressed control is about to go; the row holds focus so the list can pass it on.
+    /// The pressed control is about to go. If it still had focus then, SwiftUI would pick the next
+    /// focus itself, which can be another gate. The row holds it until the list or the feedback
+    /// field takes over.
     private func keepFocusInRow() {
         focus.wrappedValue = focusID
     }
