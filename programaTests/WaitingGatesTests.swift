@@ -310,6 +310,23 @@ final class WaitingGatesTests: XCTestCase {
         XCTAssertEqual(gates.rows.map(\.takesPointer), [false, false], "the summary moved the second row")
     }
 
+    func testRowsAboveWaitWhenAShorterListCanScrollBack() async throws {
+        let gates = try makeGates()
+        try openGate("First")
+        let second = try openGate("Second")
+        try await wait("both gates") { gates.rows.count == 2 }
+        gates.beginFeedback(second, by: .pointer)
+        holdsIntervals = true
+        gates.cancelFeedback(second, by: .pointer)
+        XCTAssertEqual(gates.rows.map(\.takesPointer), [false, false], "closing the field shortened the list")
+        finishIntervals()
+        _ = try store.resolve(id: second, outcome: .hold, resolvedBy: .companion)
+        try await wait("the second leaves") { titles(gates) == ["First"] }
+        XCTAssertEqual(gates.rows.first?.takesPointer, false, "losing the last row shortened the list")
+        finishIntervals()
+        XCTAssertEqual(gates.rows.first?.takesPointer, true)
+    }
+
     func testOnlyAKeyHeldDownCountsAsARepeat() throws {
         func key(_ type: NSEvent.EventType, held: Bool) throws -> NSEvent {
             try XCTUnwrap(NSEvent.keyEvent(
