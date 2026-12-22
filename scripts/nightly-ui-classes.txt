@@ -6,6 +6,7 @@ SplitCloseRightBlankRegressionUITests
 UpdatePillUITests
 SidebarResizeUITests
 WorkspaceDescriptionUITests
+WaitingGateWalkthroughUITests
 SidebarHelpMenuUITests
 CommandPaletteAllSurfacesUITests
 BonsplitTabDragUITests
