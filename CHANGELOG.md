@@ -20,6 +20,11 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 - **Allow (Enter) on the phone waits while you type at the Mac (macOS):** When the phone answers an approval from the terminal view, it no longer sends Return into text someone is typing at that prompt. The phone says the prompt changed, nothing is sent, and the prompt stays open.
 - **Picking an option on the phone answers the agent (macOS):** Choosing a numbered option for a question an agent asked now reaches the agent; the Mac refused it in every pane because it did not recognize the agent's own terminal. The same check stood in the way of phone replies to a waiting agent, follow-ups Ultra sends to an agent, and resuming an agent after a usage limit.
 - **Reviews remember the run attempt you chose (macOS):** Load the same run in a review's Run Inspector after restarting Programa and it still shows the attempt you picked.
+- **Settings keeps a usable size (macOS):** The Settings window no longer shrinks until its content is unreadable.
+- **The command palette fits short windows (macOS):** The last results are no longer cut off below the window's edge, and VoiceOver finds the rows under the pointer.
+- **Trusted folders work from the keyboard (macOS):** Pressing Tab to the trusted folders list in Settings > Automation scrolls it into view and shows it has focus. Control-Tab now leaves the list instead of switching tabs in the window behind.
+- **Color buttons show keyboard focus (macOS):** The color buttons in Settings > Appearance now show a ring when you reach them with Tab.
+- **Choose a theme from the keyboard (macOS):** Each theme in Settings and first-run setup is one Tab stop, and the selected theme shows when it has focus.
 
 ## [0.17.0] - 2026-12-17
 

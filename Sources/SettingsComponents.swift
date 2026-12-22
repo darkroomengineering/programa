@@ -493,3 +493,40 @@ private struct SettingsFileParseErrorSection: View {
         }
     }
 }
+
+extension View {
+    /// Draws the keyboard focus ring that macOS leaves out for a color well.
+    func colorWellFocusRing() -> some View {
+        overlay { ColorWellFocusRing().padding(-ColorWellFocusRingView.width).accessibilityHidden(true) }
+    }
+}
+
+private struct ColorWellFocusRing: NSViewRepresentable {
+    func makeNSView(context: Context) -> ColorWellFocusRingView { ColorWellFocusRingView() }
+    func updateNSView(_ nsView: ColorWellFocusRingView, context: Context) {}
+}
+
+/// Follows the window's first responder, because `focused(_:)` stays false for a `ColorPicker`.
+private final class ColorWellFocusRingView: NSView {
+    static let width: CGFloat = 3
+    private var observation: NSKeyValueObservation?
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        observation = window?.observe(\.firstResponder) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.needsDisplay = true }
+        }
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let well = window?.firstResponder as? NSColorWell, convert(well.bounds, from: well).intersects(bounds) else { return }
+        NSColor.keyboardFocusIndicatorColor.setStroke()
+        let ring = bounds.insetBy(dx: Self.width / 2, dy: Self.width / 2)
+        let path = NSBezierPath(roundedRect: ring, xRadius: ring.height / 2, yRadius: ring.height / 2)
+        path.lineWidth = Self.width
+        path.stroke()
+    }
+}

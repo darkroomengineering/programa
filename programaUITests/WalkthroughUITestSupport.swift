@@ -32,17 +32,20 @@ class WalkthroughUITestCase: XCTestCase {
     }
 
     /// Launches the app with full keyboard access, text in `language` and an open control socket.
+    /// `storedSocketMode` leaves the socket choice shown in Settings to the app's saved preference and
+    /// opens the socket for this launch only. `asPerson` leaves out the test flag, so the app starts as
+    /// it does for a person: with its first-launch steps and background services.
     @discardableResult
-    func launchApp(environment: [String: String] = [:], arguments: [String] = [],
-                   language: String = "en") throws -> XCUIApplication {
+    func launchApp(environment: [String: String] = [:], arguments: [String] = [], language: String = "en",
+                   storedSocketMode: Bool = false, asPerson: Bool = false) throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += [
             "-AppleLanguages", "(\(language))",
             "-AppleKeyboardUIMode", "2",
-            "-socketControlMode", "allowAll",
             "-reviewPanel", "agentsToo",
-        ] + arguments
-        app.launchEnvironment["PROGRAMA_UI_TEST_MODE"] = "1"
+        ] + (storedSocketMode ? [] : ["-socketControlMode", "allowAll"]) + arguments
+        if storedSocketMode { app.launchEnvironment["PROGRAMA_SOCKET_MODE"] = "allowAll" }
+        if !asPerson { app.launchEnvironment["PROGRAMA_UI_TEST_MODE"] = "1" }
         app.launchEnvironment["PROGRAMA_TAG"] = "ui-walkthrough-\(UUID().uuidString.prefix(8))"
         app.launchEnvironment["PROGRAMA_SOCKET_PATH"] = socketPath
         app.launchEnvironment["PROGRAMA_ALLOW_SOCKET_OVERRIDE"] = "1"
@@ -275,8 +278,12 @@ class WalkthroughUITestCase: XCTestCase {
 
     /// Keeps a screenshot of the main window (or `element`) in the result bundle.
     func capture(_ name: String, _ element: XCUIElement? = nil) {
+        keep((element ?? app.windows.firstMatch).screenshot(), name)
+    }
+
+    /// Keeps a screenshot that was already taken in the result bundle.
+    func keep(_ shot: XCUIScreenshot, _ name: String) {
         step += 1
-        let shot = (element ?? app.windows.firstMatch).screenshot()
         let attachment = XCTAttachment(screenshot: shot)
         attachment.name = String(format: "%02d-%@", step, name)
         attachment.lifetime = .keepAlways
