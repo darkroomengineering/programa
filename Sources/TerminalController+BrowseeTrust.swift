@@ -63,6 +63,11 @@ final class BrowseeTrustOrigins {
         origins[panelId] = snapshot.trustOriginSurfaceId
             ?? (resumed ? snapshot.reattachedShellIds?.surfaceId ?? snapshot.id : nil)
     }
+
+    /// Call when the user resumes the agent of a pane whose shell died, which opens a new pane for it.
+    func carry(fromDeadPanelId deadPanelId: UUID, toPanelId panelId: UUID) {
+        origins[panelId] = reported(forPanelId: deadPanelId) ?? deadPanelId
+    }
 }
 
 /// The checks behind `browsee.trust_key`, apart from the app state they read.
