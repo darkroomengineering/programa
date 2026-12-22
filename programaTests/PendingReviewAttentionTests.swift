@@ -8,6 +8,10 @@ import XCTest
 @testable import Programa
 #endif
 
+private final class KeyFocusView: NSView {
+    override var acceptsFirstResponder: Bool { true }
+}
+
 @MainActor
 final class PendingReviewAttentionTests: XCTestCase {
     private let syntheticSHA1 = "1111111111111111111111111111111111111111"
@@ -901,6 +905,60 @@ final class PendingReviewAttentionTests: XCTestCase {
         XCTAssertEqual(item.evidence(for: try XCTUnwrap(item.sources.first { $0.surfaceId == s2 })).ci, .failing(names: ["lint"], pendingCount: 0, passingCount: 0))
         XCTAssertEqual(item.evidence(for: try XCTUnwrap(item.sources.first { $0.surfaceId == s3 })).ci, .failing(names: ["lint"], pendingCount: 0, passingCount: 0))
     }
+
+#if DEBUG
+    // MARK: - 9. Typing while the notifications popover is open
+
+    /// A popover that lists only a notice has no row to act on. Its own keys still reach it while
+    /// it holds keyboard focus; without focus, plain keys are consumed instead of typing into the
+    /// terminal behind it.
+    func testNoticeOnlyPopoverConsumesPlainKeysWithoutKeyboardFocus() throws {
+        let appDelegate = try XCTUnwrap(AppDelegate.shared)
+        let store = PendingReviewStore.shared
+        // Reopening a source no workspace holds leaves only the notice.
+        let gone = try XCTUnwrap(PendingReviewProjector.project(candidates: [
+            makeCandidate(workspaceTitle: "oss-org/widget-a", fileCount: 1, digest: .verified("gone")),
+        ]).first)
+        store.reopen(item: gone, source: gone.primarySource)
+        XCTAssertNotNil(store.lastNotice)
+
+        let windowId = appDelegate.createMainWindow()
+        defer {
+            appDelegate.dismissNotificationsPopoverIfShown()
+            store.dismissNotice()
+            _ = appDelegate.closeMainWindow(windowId: windowId)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+        let window = try XCTUnwrap(NSApp.windows.first { $0.identifier?.rawValue == "programa.main.\(windowId.uuidString)" })
+        appDelegate.toggleNotificationsPopover(animated: false, window: window)
+        XCTAssertTrue(appDelegate.isNotificationsPopoverShown())
+
+        let keys: [(name: String, characters: String, code: UInt16)] = [
+            ("a", "a", 0), ("Tab", "\t", 48), ("Space", " ", 49), ("Down", "\u{F701}", 125),
+        ]
+        func isConsumed(_ key: (name: String, characters: String, code: UInt16)) throws -> Bool {
+            let event = try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: key.characters, charactersIgnoringModifiers: key.characters, isARepeat: false, keyCode: key.code
+            ))
+            return appDelegate.debugHandleCustomShortcut(event: event)
+        }
+
+        XCTAssertTrue(appDelegate.notificationsPopoverHoldsKeyboardFocus(window.firstResponder), "the popover opens with keyboard focus")
+        for key in keys { XCTAssertFalse(try isConsumed(key), "\(key.name) must reach the focused popover") }
+
+        let terminalStandIn = KeyFocusView()
+        window.contentView?.addSubview(terminalStandIn)
+        XCTAssertTrue(window.makeFirstResponder(terminalStandIn))
+        for key in keys { XCTAssertTrue(try isConsumed(key), "\(key.name) would reach the terminal behind the popover") }
+
+        let textInput = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 20))
+        window.contentView?.addSubview(textInput)
+        XCTAssertTrue(window.makeFirstResponder(textInput))
+        for key in keys { XCTAssertFalse(try isConsumed(key), "\(key.name) belongs to the focused text input") }
+    }
+#endif
 
     func testExecutableModeChangeProducesDistinctContentDigest() throws {
         let repoRoot = try makeTempGitRepo(filePrefix: "mode-digest")
