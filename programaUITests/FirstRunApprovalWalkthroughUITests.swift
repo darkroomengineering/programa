@@ -301,9 +301,11 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
         runPaletteEntry("Resume Agent Session")
         XCTAssertTrue(waitUntil(5) { !element(containing: "This pane's processes were killed.").exists }, "Resume closes the dead pane")
         let resumed = try XCTUnwrap(try surfaces(in: killed.workspace).first { $0 != killed.surface }, "Resume opened no terminal")
+        // The app shell-quotes the session id, and a long prompt wraps the command onto a second line.
+        let terminal = Terminal(workspace: killed.workspace, surface: resumed)
         XCTAssertTrue(waitUntil(10) {
-            (try? terminalText(Terminal(workspace: killed.workspace, surface: resumed)))?.contains("codex resume walkthrough-killed") == true
-        }, "the new terminal did not get the resume command")
+            (try? terminalText(terminal))?.replacingOccurrences(of: "\n", with: "").contains("codex resume 'walkthrough-killed'") == true
+        }, "the new terminal did not get the resume command: \((try? terminalText(terminal)) ?? "unreadable")")
         try assertNoApprovalRecorded()
     }
 
