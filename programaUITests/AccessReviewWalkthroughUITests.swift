@@ -127,6 +127,7 @@ final class AccessReviewWalkthroughUITests: WalkthroughUITestCase {
         let question = "Enable full open access?"
         let warning = "Warning: Full open access makes the control socket"
         try launchApp(arguments: Self.quitsWithoutAsking, storedSocketMode: true)
+        restoreAfterTest(savedMode: try askApp("mode"))
         var window = try openSettings(at: "automation")
         let mode = try selectedMode(in: window)
         XCTAssertFalse(mode.hasPrefix("Full open access"), "full open access is already on")
@@ -151,6 +152,19 @@ final class AccessReviewWalkthroughUITests: WalkthroughUITestCase {
         modeButton(mode, in: window).click()
         XCTAssertTrue(waitUntil(5) { (try? selectedMode(in: window)) == mode }, "the first mode did not come back")
         requireAbsent(warning)
+    }
+
+    /// Puts the saved socket mode back however the test ends, and fails if it did not take. It writes the
+    /// preference from a new launch, because the test can stop with the app closed or a question open.
+    private func restoreAfterTest(savedMode: String) {
+        addTeardownBlock { [self] in
+            do {
+                try launchApp(arguments: Self.quitsWithoutAsking, storedSocketMode: true)
+                XCTAssertEqual(try askApp("restore-mode", savedMode), savedMode, "the saved socket mode was not put back")
+            } catch {
+                XCTFail("the saved socket mode was not put back: \(error)")
+            }
+        }
     }
 
     private func modeButton(_ name: String, in window: XCUIElement) -> XCUIElement {
@@ -262,7 +276,18 @@ final class AccessReviewWalkthroughUITests: WalkthroughUITestCase {
         path=$(ps -ww -o comm= -p "$app")
         case "$path" in *.app/Contents/MacOS/*) ;; *) reply "error: owner is $path" "$2"; exit 1 ;; esac
         id=$(defaults read "${path%/Contents/MacOS/*}/Contents/Info" CFBundleIdentifier)
+        # The saved socket mode, or "unset" for an app that has none.
+        mode() {
+          saved=$(defaults export "$id" -)
+          case "$saved" in *'<plist'*) ;; *) echo "error: preferences of $id cannot be read"; return ;; esac
+          if value=$(printf '%s' "$saved" | plutil -extract socketControlMode raw -o - - 2>/dev/null); then echo "$value"; else echo unset; fi
+        }
         case "$1" in
+          mode) reply "$(mode)" "$2" ;;
+          restore-mode)
+            if [ "$3" != unset ]; then defaults write "$id" socketControlMode -string "$3"
+            elif [ "$(mode)" != unset ]; then defaults delete "$id" socketControlMode; fi
+            reply "$(mode)" "$2" ;;
           save) defaults write "$id" mobileChatCompanion.configuration -data "$3" && reply saved "$2" ;;
           read) reply "$(defaults export "$id" - | plutil -extract 'mobileChatCompanion\\.configuration' raw -o - -)" "$2" ;;
           crash) kill -9 "$app" ;;
