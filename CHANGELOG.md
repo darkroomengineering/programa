@@ -13,7 +13,8 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 - **Reviews remember the run attempt you chose (macOS):** Load the same run in a review's Run Inspector after restarting Programa and it still shows the attempt you picked.
 - **Settings keeps a usable size (macOS):** The Settings window no longer shrinks until its content is unreadable.
 - **The command palette fits short windows (macOS):** The last results are no longer cut off below the window's edge, and VoiceOver finds the rows under the pointer.
-- **Trusted folders scroll into view (macOS):** Pressing Tab to the trusted folders list in Settings > Automation now scrolls it into view, so you can see what you type.
+- **Trusted folders work from the keyboard (macOS):** Pressing Tab to the trusted folders list in Settings > Automation scrolls it into view and shows it has focus. Control-Tab now leaves the list instead of switching tabs in the window behind.
+- **Color buttons show keyboard focus (macOS):** The color buttons in Settings > Appearance now show a ring when you reach them with Tab.
 - **Choose a theme from the keyboard (macOS):** Each theme in Settings and first-run setup is one Tab stop, and the selected theme shows when it has focus.
 
 ## [0.17.0] - 2026-12-17
