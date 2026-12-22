@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import socket
@@ -241,8 +242,11 @@ class FramingRecorder(SocketRecorder):
                     connection.sendall(payload[start:start + 5])
                     if self._stop.wait(0.2):
                         return
-            except (BrokenPipeError, ConnectionResetError):
-                pass  # The client must close after its whole-response timeout.
+            except OSError as exc:
+                # The client must close after its whole-response timeout. macOS
+                # reports a close that races the send as ENOTCONN, not EPIPE.
+                if exc.errno not in (errno.EPIPE, errno.ECONNRESET, errno.ENOTCONN):
+                    raise
         else:
             connection.sendall(response(first, {"text": "valid frame"}) + b"\nunexpected trailing bytes")
 
