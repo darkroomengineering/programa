@@ -53,10 +53,12 @@ the tests that are too slow or too load-sensitive to gate PRs:
 test before listing it, dispatch that workflow with `v2_files` or `ui_classes`.
 Files in neither a CI list nor the nightly list are not run anywhere.
 
-`scripts/run-phone-harness.sh` pairs the iPhone app, in a simulator, with the Mac app, then allows a command from
-the phone that a stand-in agent (`scripts/phone-harness-agent.c`) asks for on the Mac. The tests are in
-`ios/ProgramaUITests/` and `programaUITests/MobileAccessPairingUITests.swift`. It runs on demand only, from the
-same workflow with `-f run_phone_harness=true`, and refuses to run outside CI.
+`scripts/run-phone-harness.sh` pairs the iPhone app, in a simulator, with the Mac app, then answers agent
+prompts, reviews a diff and follows the keep-awake hold from the phone. A stand-in agent
+(`scripts/phone-harness-agent.c`) reports through the real hooks, so what a real agent does with an answer is not
+covered. The tests are in `ios/ProgramaUITests/` and `programaUITests/MobileAccessPairingUITests.swift`; each check
+has its own line in the uploaded `result.txt`. It runs on demand only, from the same workflow with
+`-f run_phone_harness=true`, and refuses to run outside CI.
 
 Per `CLAUDE.md`, tests are **not run locally** — they run on CI or the VM.
 `programa-unit` is the local unit-test exception, but it is **app-hosted**:
