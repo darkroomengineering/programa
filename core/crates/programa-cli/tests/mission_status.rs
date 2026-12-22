@@ -289,6 +289,17 @@ fn phases() -> [(Value, &'static str); 7] {
     ]
 }
 
+/// The sidebar icon and color each phase sends, as CLI/CLI+Mission.swift sends them.
+fn indicator(phase: &str) -> Option<(&'static str, &'static str)> {
+    match phase {
+        "capacity" => Some(("clock", "#8E8E93")),
+        "approval" => Some(("hand.raised", "#FF9500")),
+        "retry" => Some(("arrow.clockwise", "#FF9500")),
+        "blocked" => Some(("exclamationmark.triangle", "#FF3B30")),
+        _ => None,
+    }
+}
+
 fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
@@ -310,10 +321,12 @@ fn every_phase_writes_only_engine_mission_on_the_named_workspace() {
         assert_eq!(stdout(&output), "OK\n");
         assert_eq!(recorder.methods(), ["workspace.set_status"]);
         let frames = recorder.frames.lock().unwrap();
-        assert_eq!(
-            frames[0]["params"],
-            json!({"workspace_id": TARGET, "key": "engine.mission", "value": expected, "format": "plain"})
-        );
+        let mut params = json!({"workspace_id": TARGET, "key": "engine.mission", "value": expected, "format": "plain"});
+        if let Some((icon, color)) = indicator(record["phase"].as_str().unwrap()) {
+            params["icon"] = json!(icon);
+            params["color"] = json!(color);
+        }
+        assert_eq!(frames[0]["params"], params, "{record}");
         let mut want = seeded();
         want.get_mut(TARGET)
             .unwrap()

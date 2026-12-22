@@ -385,6 +385,12 @@ def main() -> int:
         check(not recorder.errors and not recorder.frames, "mission-status sent a request for invalid input or target")
 
     no_ready_stages = dict(ready=0, recommended=0)
+    indicators = {
+        "capacity": dict(icon="clock", color="#8E8E93"),
+        "approval": dict(icon="hand.raised", color="#FF9500"),
+        "retry": dict(icon="arrow.clockwise", color="#FF9500"),
+        "blocked": dict(icon="exclamationmark.triangle", color="#FF3B30"),
+    }
     for target, changes, expected in [
         (WORKSPACE_ID, {}, "2/5 · Recommended workers: 2"),
         (WORKSPACE_ID, dict(no_ready_stages, phase="running", running=1), "2/5 · 1 running"),
@@ -405,7 +411,8 @@ def main() -> int:
             check(methods == [*lookups, "workspace.set_status"], f"unexpected mission-status calls: {methods}")
             check(recorder.frames and recorder.frames[-1].get("params") == {
                 "workspace_id": WORKSPACE_ID, "key": "engine.mission", "format": "plain", "value": expected,
-            }, "mission-status must only update the named workspace's plain Engine entry")
+            } | indicators.get(changes.get("phase"), {}),
+                "mission-status must only update the named workspace's plain Engine entry")
 
     expect_without_connection("codex help", ["codex", "--help"], expected_status=0, output_contains="Usage: programa codex")
     expect_without_connection(

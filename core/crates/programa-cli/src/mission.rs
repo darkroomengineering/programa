@@ -1,7 +1,7 @@
 //! `programa mission`: summarize one Engine v1 mission snapshot read from stdin, as
 //! CLI/CLI+Mission.swift does on macOS. It opens no pipe, starts no workers and never
 //! echoes the input. `programa mission-status` sends the same validated snapshot, as one
-//! plain-text line, to the `engine.mission` status of one named workspace.
+//! plain-text line with the phase's icon and color, to the `engine.mission` status of one named workspace.
 
 use std::io::{IsTerminal, Read};
 
@@ -72,6 +72,18 @@ impl Phase {
             Phase::Completed => "completed",
             Phase::Retry => "retry",
             Phase::Capacity => "capacity",
+        }
+    }
+
+    /// The sidebar icon and color, matching `sidebarIndicator` in CLI/CLI+Mission.swift: gray
+    /// waits by itself, orange needs a person, red is blocked. The other phases use the defaults.
+    fn sidebar_indicator(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Phase::Capacity => Some(("clock", "#8E8E93")),
+            Phase::Approval => Some(("hand.raised", "#FF9500")),
+            Phase::Retry => Some(("arrow.clockwise", "#FF9500")),
+            Phase::Blocked => Some(("exclamationmark.triangle", "#FF3B30")),
+            Phase::Ready | Phase::Running | Phase::Completed => None,
         }
     }
 }
@@ -256,10 +268,15 @@ pub(crate) fn run_status(path: &str, workspace: &str, json: bool, help: bool) ->
         Ok(mission) => mission,
         Err(code) => return code,
     };
-    let request = json!({"id": 1, "method": "workspace.set_status", "params": {
+    let mut params = json!({
         "workspace_id": workspace, "key": "engine.mission",
         "value": mission.sidebar_status(), "format": "plain",
-    }});
+    });
+    if let Some((icon, color)) = mission.phase.sidebar_indicator() {
+        params["icon"] = json!(icon);
+        params["color"] = json!(color);
+    }
+    let request = json!({"id": 1, "method": "workspace.set_status", "params": params});
     let failure = match transport::round_trip(path, &request.to_string()) {
         Ok(line) => crate::parse_response(&line).err(),
         Err(TransportError::NotRunning) => Some(format!(

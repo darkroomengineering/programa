@@ -82,6 +82,8 @@ To show the mission in one workspace's sidebar, pipe the same snapshot into
 workspace's `engine.mission` status and nothing else. The workspace is never taken
 from focus or the environment, and an invalid id or snapshot sends nothing. macOS
 also accepts a `workspace:N` ref; on Windows, pass the id from `programa list-workspaces`.
+The line gets an icon and a color when the mission waits for a worker slot, waits for you,
+or is blocked.
 
 ### Windows preview
 

@@ -57,6 +57,18 @@ private struct MissionSnapshot: Codable {
         return "\(completed)/\(total) · \(status)"
     }
 
+    /// The sidebar icon and color, matching `sidebar_indicator` in programa-cli's mission.rs: gray
+    /// waits by itself, orange needs a person, red is blocked. The other phases use the defaults.
+    var sidebarIndicator: (icon: String, color: String)? {
+        switch phase {
+        case .capacity: return ("clock", "#8E8E93")
+        case .approval: return ("hand.raised", "#FF9500")
+        case .retry: return ("arrow.clockwise", "#FF9500")
+        case .blocked: return ("exclamationmark.triangle", "#FF3B30")
+        case .ready, .running, .completed: return nil
+        }
+    }
+
     static func read(command: String) throws -> MissionSnapshot {
         guard isatty(STDIN_FILENO) == 0 else {
             throw CLIError(message: "Pipe an Engine mission snapshot into programa \(command).")
@@ -83,17 +95,28 @@ private struct MissionSnapshot: Codable {
 extension ProgramaCLI {
     func runMissionStatus(_ ctx: CommandContext) throws {
         let options = parseFlagArgs(ctx.commandArgs).options
-        // The general sidebar resolver can fall back to the focused workspace.
-        guard let target = normalizedFlagValue(options["workspace"]),
-              isUUID(target) || (target.hasPrefix("workspace:") && isHandleRef(target)) else {
-            throw CLIError(message: "mission-status: --workspace must be a workspace UUID or ref")
-        }
+        let target = try explicitWorkspace(options, "workspace", command: ctx.command)
         let mission = try MissionSnapshot.read(command: ctx.command)
         let workspace = try resolveWorkspaceId(target, client: ctx.client)
-        _ = try ctx.client.sendV2(method: V2MethodNames.workspaceSetStatus, params: [
+        var params: [String: Any] = [
             "workspace_id": workspace, "key": "engine.mission", "value": mission.sidebarStatus, "format": "plain",
-        ])
+        ]
+        if let indicator = mission.sidebarIndicator {
+            params["icon"] = indicator.icon
+            params["color"] = indicator.color
+        }
+        _ = try ctx.client.sendV2(method: V2MethodNames.workspaceSetStatus, params: params)
         print("OK")
+    }
+
+    /// The general workspace resolver can fall back to the focused workspace, so these commands
+    /// take only a named one.
+    private func explicitWorkspace(_ options: [String: String], _ name: String, command: String) throws -> String {
+        guard let target = normalizedFlagValue(options[name]),
+              isUUID(target) || (target.hasPrefix("workspace:") && isHandleRef(target)) else {
+            throw CLIError(message: "\(command): --\(name) must be a workspace UUID or ref")
+        }
+        return target
     }
 
     func runMission(jsonOutput: Bool) throws {
