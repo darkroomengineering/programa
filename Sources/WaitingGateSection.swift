@@ -35,14 +35,10 @@ struct WaitingGateSection: View {
                 }
             }
             .onChange(of: gates.rows.map(\.id)) { _, ids in
-                // Moves on only from a row that left; a new gate never takes focus.
-                guard focusedItemId == nil else { return }
-                switch localFocus {
-                case .approvalGate(let id), .approvalGateFeedback(let id):
-                    if !ids.contains(id) { localFocus = ids.first.map { .approvalGate($0) } }
-                default:
-                    break
-                }
+                // Moves on only from a row that left, whichever of its controls had focus; a new gate
+                // never takes it. The next row gets it, not a button, so no key decides another gate.
+                guard focusedItemId == nil, let id = localFocus?.gateID, !ids.contains(id) else { return }
+                localFocus = ids.first.map { .approvalGate($0) }
             }
         }
     }
@@ -66,6 +62,7 @@ private struct WaitingGateRow: View {
 
     private var focusID: AttentionFocusID { .approvalGate(row.id) }
     private var isFocused: Bool { focus.wrappedValue == focusID }
+    private var isEnded: Bool { if case .ended = row.phase { true } else { false } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -91,6 +88,10 @@ private struct WaitingGateRow: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { drawn in
             if let height { gates.rowChangedHeight(row.id, by: drawn - height) }
             height = drawn
+        }
+        .onChange(of: isEnded) {
+            // Settled elsewhere while a control here had focus, and the outcome replaced that control.
+            if isEnded, focus.wrappedValue?.gateID == row.id { keepFocusInRow() }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("WaitingGate.\(row.id.uuidString)")
@@ -218,7 +219,7 @@ private struct WaitingGateRow: View {
             )
             .lineLimit(2...6)
             .textFieldStyle(.roundedBorder)
-            .focused(focus, equals: .approvalGateFeedback(row.id))
+            .focused(focus, equals: .approvalGateControl(row.id, "Feedback"))
             .onSubmit { send(.focused) }
             .accessibilityLabel(label)
             .accessibilityIdentifier("WaitingGateFeedback.\(row.id.uuidString)")
@@ -226,7 +227,7 @@ private struct WaitingGateRow: View {
                 guard startedFeedback else { return }
                 startedFeedback = false
                 // Not in the update that adds the field: macOS 26 then leaves focus on the row.
-                DispatchQueue.main.async { focus.wrappedValue = .approvalGateFeedback(row.id) }
+                DispatchQueue.main.async { focus.wrappedValue = .approvalGateControl(row.id, "Feedback") }
             }
             if problem == .tooLong {
                 Text(String(localized: "waitingGate.feedback.tooLong", defaultValue: "Too long to send whole. Shorten it."))
@@ -279,6 +280,7 @@ private struct WaitingGateRow: View {
             // Inside the keyboard stop, so a row that moves does not take focus off its button.
             .disabled(decides && !row.takesPointer)
             .singleKeyboardStop { perform(.focused) }
+            .focused(focus, equals: .approvalGateControl(row.id, id))
             .accessibilityIdentifier("WaitingGate\(id).\(row.id.uuidString)")
             .accessibilityAction { perform(.focused) }
     }
