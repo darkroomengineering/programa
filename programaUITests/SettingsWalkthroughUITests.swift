@@ -181,13 +181,13 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
     private func checkFit(_ category: String, in window: XCUIElement) throws -> [String] {
         var seen = Set<String>()
         var clipped = Set<String>()
-        let pane = try scrollThrough(category, in: window) { pane, page in
+        let pane = try scrollThrough(category, in: window) { pane, page, picture in
             seen.formUnion(zip(pane.keys, pane.controls).filter { pane.shows($0.1.frame) }.map(\.0))
             let named = pane.controls.map { ($0.summary, $0.frame) } + pane.lines.map { ("text “\($0.text)”", $0.frame) }
             for (name, frame) in named where frame.minX < pane.viewport.minX - 1 || frame.maxX > pane.viewport.maxX + 1 {
                 clipped.insert("\(category): \(name) spans \(Int(frame.minX))-\(Int(frame.maxX)), outside \(Int(pane.viewport.minX))-\(Int(pane.viewport.maxX))")
             }
-            capture("\(category)-smallest-\(page)", window)
+            keep(picture, "\(category)-smallest-\(page)")
         }
         var problems = clipped.sorted()
         if pane.controls.isEmpty { problems.append("\(category): no controls") }

@@ -98,10 +98,10 @@ final class DisplayAccommodationsWalkthroughUITests: WalkthroughUITestCase {
             var shown = Set<String>()
             var measured = 0
             var dimmed = 0
-            let bottom = try scrollThrough(category, in: window) { pane, page in
+            let bottom = try scrollThrough(category, in: window) { pane, page, picture in
                 let origin = window.frame.origin
-                let screenshot = capture("\(category)-\(appearance)-contrast-\(page)", window)
-                let image = try XCTUnwrap(NSBitmapImageRep(data: screenshot.pngRepresentation)?.cgImage)
+                keep(picture, "\(category)-\(appearance)-contrast-\(page)")
+                let image = try XCTUnwrap(NSBitmapImageRep(data: picture.pngRepresentation)?.cgImage)
                 let scale = CGFloat(image.width) / window.frame.width
                 let disabled = pane.controls.filter { !$0.isEnabled }
                 for line in pane.lines where pane.shows(line.frame) && !line.text.isEmpty {

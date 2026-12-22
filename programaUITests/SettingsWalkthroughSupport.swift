@@ -122,6 +122,18 @@ struct SettingsPane {
 
     func shows(_ frame: CGRect) -> Bool { viewport.insetBy(dx: -1, dy: -1).contains(frame) }
 
+    /// How far `later`, the same pane scrolled on, has to go back to show what it scrolled past: text and
+    /// controls that were not fully in view here yet, and are cut off or gone at the top there. Nil when
+    /// there are none.
+    func skipped(by later: SettingsPane) -> CGFloat? {
+        let moved = top - later.top
+        let passed = (controls.map(\.frame) + lines.map(\.frame)).filter {
+            $0.maxY > viewport.maxY + 1 && $0.minY - moved < later.viewport.minY - 1
+        }
+        guard let first = passed.map(\.minY).min() else { return nil }
+        return later.viewport.minY - (first - moved) + 8
+    }
+
     /// One key per control that stays the same while the pane scrolls.
     var keys: [String] {
         var counts: [String: Int] = [:]
@@ -308,23 +320,25 @@ extension WalkthroughUITestCase {
         return problems
     }
 
-    /// Shows a pane page by page from its top to its bottom and calls `visit` on each page, with every
-    /// closed group on it opened first. Returns the pane as it is at the bottom, and throws when it does
-    /// not get there.
-    func scrollThrough(_ category: String, in window: XCUIElement, visit: (SettingsPane, Int) throws -> Void) throws -> SettingsPane {
+    /// Shows a pane page by page from its top to its bottom and calls `visit` on each page with its number
+    /// and picture, with every closed group on it opened first. Everything in the pane is fully in view on
+    /// some page, however far one scroll goes. Returns the pane as it is at the bottom, and throws when it
+    /// does not get there.
+    func scrollThrough(_ category: String, in window: XCUIElement,
+                       visit: (SettingsPane, Int, XCUIScreenshot) throws -> Void) throws -> SettingsPane {
         try selectPane(category, in: window)
         RunLoop.current.run(until: Date().addingTimeInterval(0.4))
-        var pane = try readPane(window)
+        var (pane, picture) = try settle(in: window)
         // Which direction is down follows a system setting. A pane starts at its top, where the wrong one
         // does nothing. A scroll can also get lost, so each direction has more than one try.
         var directions: [CGFloat] = [-1, -1, 1, 1]
         for page in 1...24 {
-            pane = try openGroups(in: pane, of: window)
-            try visit(pane, page)
+            try visit(pane, page, picture)
             guard pane.bottom > pane.viewport.maxY + 1 else { return pane }
             let before = pane
             let down = try directions.first {
-                pane = try scroll(before, by: $0, in: window)
+                // A little over half the visible height, so whatever one step cuts off the next one shows.
+                pane = try scroll(before, by: $0 * before.viewport.height * 0.6, in: window)
                 return before.top - pane.top >= 1
             }
             guard let down else {
@@ -332,8 +346,30 @@ extension WalkthroughUITestCase {
                 throw WalkthroughError("\(category) stopped scrolling on page \(page) with \(Int(before.bottom - before.viewport.maxY)) points left below")
             }
             directions = [down, down, down]
+            (pane, picture) = try settle(in: window)
+            // A scroll that takes effect late looks lost, and lands together with the one sent in its place.
+            var returns = 0
+            while let distance = before.skipped(by: pane) {
+                guard returns < 5 else {
+                    throw WalkthroughError("\(category) scrolled past \(Int(distance)) points after page \(page) and did not come back")
+                }
+                returns += 1
+                _ = try scroll(pane, by: -down * distance, in: window)
+                (pane, picture) = try settle(in: window)
+            }
         }
         throw WalkthroughError("\(category) did not end within 24 pages")
+    }
+
+    /// Opens the groups in view and takes the window's picture. The picture counts only when the pane is in
+    /// the same place before and after it, because a late scroll can land in between.
+    private func settle(in window: XCUIElement) throws -> (pane: SettingsPane, picture: XCUIScreenshot) {
+        for _ in 0..<8 {
+            let pane = try openGroups(in: readPane(window), of: window)
+            let picture = window.screenshot()
+            if abs(try readPane(window).top - pane.top) < 1 { return (pane, picture) }
+        }
+        throw WalkthroughError("the pane kept moving while its picture was taken")
     }
 
     /// Opens every closed group in view, one at a time. Each one moves what is below it, so the pane is
@@ -353,15 +389,15 @@ extension WalkthroughUITestCase {
         return pane
     }
 
-    /// Scrolls a little over half the visible height, so whatever one step cuts off the next one shows.
-    private func scroll(_ pane: SettingsPane, by direction: CGFloat, in window: XCUIElement) throws -> SettingsPane {
+    /// Scrolls by `distance` points and waits a moment for the pane to move.
+    private func scroll(_ pane: SettingsPane, by distance: CGFloat, in window: XCUIElement) throws -> SettingsPane {
         let origin = window.frame.origin
         // The left margin, clear of text areas that scroll by themselves.
         let margin = window.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: pane.viewport.minX + 5 - origin.x, dy: pane.viewport.midY - origin.y))
         // A scroll goes to the view under the pointer, which is over the sidebar after a click there.
         margin.hover()
-        margin.scroll(byDeltaX: 0, deltaY: direction * pane.viewport.height * 0.6)
+        margin.scroll(byDeltaX: 0, deltaY: distance)
         _ = try waitUntil(1) { abs(try readPane(window).top - pane.top) >= 1 }
         RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         return try readPane(window)
