@@ -84,8 +84,39 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
     internal XamlRoot Root => window.Content.XamlRoot;
     internal int Failures => _steps.Sum(step => step.Checks.Count(check => !check.Passed));
 
+    // Read by the watchdog from another thread when the run stops moving.
+    private static volatile string _at = "before the first step";
+    private static volatile Microsoft.UI.Dispatching.DispatcherQueue? _dispatcher;
+
+    /// <summary>For the watchdog: the step or wait the run stopped in, and whether the UI thread still answers. A UI
+    /// thread that answers means an awaited call never finished; one that does not is stuck itself.</summary>
+    internal static string DescribeStall()
+    {
+        // Not disposed: a UI thread that answers late still sets it.
+        var answered = new ManualResetEventSlim();
+        var answers = _dispatcher is { } dispatcher && dispatcher.TryEnqueue(() => answered.Set()) && answered.Wait(TimeSpan.FromSeconds(5));
+        return $"walkthrough stopped moving in: {_at}; the UI thread {(answers ? "still answers" : "does not answer")}";
+    }
+
+    /// <summary>Waits for a system call that has no time limit of its own; past ten seconds, throws naming it.</summary>
+    private async Task Within(string what, Task work)
+    {
+        _at = $"step \"{_step.Name}\", waiting for {what}";
+        if (await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(10))) != work) throw new TimeoutException($"{what} did not finish within 10 s");
+        await work;
+        _at = $"step \"{_step.Name}\", after {what}";
+    }
+
+    private async Task<T> Within<T>(string what, Task<T> work)
+    {
+        await Within(what, (Task)work);
+        return await work;
+    }
+
     internal void Begin(string name)
     {
+        _dispatcher = window.DispatcherQueue;
+        _at = $"step \"{name}\"";
         _step = new Step(name);
         _steps.Add(_step);
     }
@@ -399,8 +430,8 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
         try
         {
             var bitmap = new RenderTargetBitmap();
-            await bitmap.RenderAsync(target);
-            var (pixels, width, height, alpha) = ((await bitmap.GetPixelsAsync()).ToArray(), bitmap.PixelWidth, bitmap.PixelHeight, BitmapAlphaMode.Premultiplied);
+            await Within($"RenderTargetBitmap.RenderAsync for {file}", bitmap.RenderAsync(target).AsTask());
+            var (pixels, width, height, alpha) = ((await Within($"RenderTargetBitmap.GetPixelsAsync for {file}", bitmap.GetPixelsAsync().AsTask())).ToArray(), bitmap.PixelWidth, bitmap.PixelHeight, BitmapAlphaMode.Premultiplied);
             if (width == 0 && element is not null)
             {
                 // A flyout draws in its own window, which RenderTargetBitmap cannot reach: copy the screen instead,
@@ -420,17 +451,17 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
                 return;
             }
             using var stream = new InMemoryRandomAccessStream();
-            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+            var encoder = await Within($"BitmapEncoder.CreateAsync for {file}", BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream).AsTask());
             var dpi = 96 * Root.RasterizationScale;
             encoder.SetPixelData(BitmapPixelFormat.Bgra8, alpha, (uint)width, (uint)height, dpi, dpi, pixels);
-            await encoder.FlushAsync();
+            await Within($"BitmapEncoder.FlushAsync for {file}", encoder.FlushAsync().AsTask());
             stream.Seek(0);
             using (var input = stream.AsStreamForRead())
             using (var output = File.Create(Path.Combine(request.Folder, file)))
                 await input.CopyToAsync(output);
             _step.Captures.Add(file);
         }
-        catch (Exception error) when (error is COMException or ArgumentException or IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is COMException or ArgumentException or IOException or UnauthorizedAccessException or TimeoutException)
         {
             Assert($"capture {label}", false, "a PNG", error.Message);
         }

@@ -99,6 +99,15 @@ public static class Program
             // regardless of what any other thread is doing.
             _ = Task.Delay(TimeSpan.FromSeconds(SmokeWatchdogSeconds)).ContinueWith(_ =>
             {
+#if PROGRAMA_WALKTHROUGHS
+                if (Walkthrough.Current is not null)
+                {
+                    LaunchLog.Write(WalkthroughRun.DescribeStall());
+                    // Environment.Exit can itself wait on whatever is stuck, so this process ends outright.
+                    using var self = System.Diagnostics.Process.GetCurrentProcess();
+                    self.Kill();
+                }
+#endif
                 LaunchLog.Write("smoke: watchdog fired -- Application.Start never reached a shown window in time");
                 Environment.Exit(1);
             }, TaskScheduler.Default);
