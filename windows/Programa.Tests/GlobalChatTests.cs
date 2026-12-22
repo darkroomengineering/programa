@@ -297,6 +297,40 @@ public sealed class GlobalChatTests
     }
 
     [TestMethod]
+    public async Task QuittingEndsARunningProviderAndRefusesNewOnes()
+    {
+        Directory.CreateDirectory(_directory);
+        var started = Path.Combine(_directory, "started");
+        File.WriteAllText(Path.Combine(_directory, "claude.cmd"), "@echo off\r\necho 1> \"%~dp0started\"\r\n\"%SystemRoot%\\System32\\ping.exe\" -n 60 127.0.0.1 >nul\r\n");
+        var path = Environment.GetEnvironmentVariable("PATH");
+        GlobalChatProviderRunner.ResetQuitForTesting();
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", _directory + ";" + path);
+            var runner = new GlobalChatProviderRunner();
+            var turn = runner.RunAsync(GlobalChatProvider.Claude, "hi", null, Path.GetTempPath(), CancellationToken.None);
+            for (var tries = 0; !File.Exists(started) && !turn.IsCompleted && tries < 200; tries++) await Task.Delay(50);
+            Assert.IsTrue(File.Exists(started), "the provider did not start");
+
+            GlobalChatProviderRunner.EndProvidersForQuit();
+            var ended = await Assert.ThrowsExactlyAsync<GlobalProviderException>(() => turn.WaitAsync(TimeSpan.FromSeconds(20)));
+            Assert.AreEqual(GlobalProviderRunError.Failed, ended.Error);
+
+            // A chat first opened after the quit began never heard it, and is refused too.
+            File.Delete(started);
+            var refused = await Assert.ThrowsExactlyAsync<GlobalProviderException>(
+                () => new GlobalChatProviderRunner().RunAsync(GlobalChatProvider.Claude, "hi", null, Path.GetTempPath(), CancellationToken.None));
+            Assert.AreEqual(GlobalProviderRunError.Failed, refused.Error);
+            Assert.IsFalse(File.Exists(started));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", path);
+            GlobalChatProviderRunner.ResetQuitForTesting();
+        }
+    }
+
+    [TestMethod]
     public void CodexRunsUnderTheChatsPolicy()
     {
         Assert.AreEqual("mcp_servers={\"a-b\"={enabled=false},\"z\"={enabled=false}}", GlobalChatProviderRunner.DisabledMcpTable(["z", "a-b"]));
