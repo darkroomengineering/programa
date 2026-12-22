@@ -89,6 +89,7 @@ final class DisplayAccommodationsWalkthroughUITests: WalkthroughUITestCase {
         capture("main-window-\(appearance)")
         let window = openSettings()
         var counts: [String] = []
+        var all: [String] = []
         var low: [String] = []
         var unreadable: [String] = []
         var missed: [String] = []
@@ -118,6 +119,7 @@ final class DisplayAccommodationsWalkthroughUITests: WalkthroughUITestCase {
                     let ratio = try XCTUnwrap(Self.contrast(in: image, area), "“\(line.text)” at \(line.frame) is not in the screenshot")
                     measured += 1
                     let entry = String(format: "%.1f  %@: %@", ratio, category, String(line.text.prefix(80)))
+                    all.append(entry)
                     if ratio < 4.5 { low.append(entry) }
                     if ratio < 3 { unreadable.append(entry) }
                 }
@@ -126,7 +128,8 @@ final class DisplayAccommodationsWalkthroughUITests: WalkthroughUITestCase {
             counts.append("\(category): \(measured) lines measured, \(dimmed) beside disabled controls left out")
             XCTAssertGreaterThan(measured, 2, "\(category): too few lines were measured to say anything")
         }
-        attach((counts + ["\(low.count) under 4.5:1"] + low).joined(separator: "\n"), named: "contrast \(appearance)")
+        let listed = counts + ["\(low.count) under 4.5:1"] + low + ["", "Every line measured:"] + all
+        attach(listed.joined(separator: "\n"), named: "contrast \(appearance)")
         if !missed.isEmpty { attach(missed.joined(separator: "\n"), named: "not measured \(appearance)") }
         XCTAssertTrue(unreadable.isEmpty, "text under 3:1 with Increase Contrast on:\n\(unreadable.joined(separator: "\n"))")
         XCTAssertTrue(missed.isEmpty, "text that was never fully in view, so never measured:\n\(missed.joined(separator: "\n"))")
