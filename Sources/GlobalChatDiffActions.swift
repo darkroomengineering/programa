@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// What the phone can do from its diff: comment on a line, send the comments, ask the agent to fix a file, and
@@ -21,7 +22,13 @@ enum GlobalChatDiffActions {
     static let maximumPathBytes = 1_024
     static let maximumLine = 10_000_000
 
-    /// The terminal's diff with the pending review comments, or `.unavailable` once sharing or privacy changed.
+    /// What the phone calls a worktree: a digest, so its path stays on the Mac.
+    nonisolated static func worktreeID(_ root: String) -> String {
+        SHA256.hash(data: Data(root.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The terminal's diff with the pending review comments, `.unavailable` once sharing or privacy changed, or
+    /// `.stale` when the terminal went to another worktree meanwhile.
     static func diff(
         workspaceID: UUID,
         surfaceID: UUID,
@@ -55,13 +62,15 @@ enum GlobalChatDiffActions {
               let currentDirectory = workspaces.diffDirectory(workspaceID: workspaceID, surfaceID: surfaceID) else {
             return .failure(.unavailable)
         }
-        // So may the terminal's folder, and a later request may have been answered first.
+        guard ReviewDiffProber.worktreeRoot(containing: currentDirectory) == root else { return .failure(.stale) }
+        // The folder may have changed inside the worktree, and a later request may have been answered first.
         if let unopened, let request, currentDirectory == directory {
             unopened.apply(snapshot: snapshot, generation: request)
         }
-        if let workspace = workspaces.reviewWorkspace(workspaceID: workspaceID, surfaceID: surfaceID),
-           let root, let panel = reviewPanel(in: workspace, surfaceID: surfaceID, root: root, mode: mode) {
-            diff.comments = panel.comments.filter { $0.filePath.utf8.count <= maximumCommentPathBytes }
+        if let root, let workspace = workspaces.reviewWorkspace(workspaceID: workspaceID, surfaceID: surfaceID) {
+            diff.worktree = worktreeID(root)
+            let panel = reviewPanel(in: workspace, surfaceID: surfaceID, root: root, mode: mode)
+            diff.comments = (panel?.comments ?? []).filter { $0.filePath.utf8.count <= maximumCommentPathBytes }
                 .prefix(maximumComments).map {
                     .init(
                         id: $0.id, filePath: $0.filePath, startLine: $0.startLine, endLine: $0.endLine,
@@ -96,6 +105,8 @@ enum GlobalChatDiffActions {
         return diff.toGlobalChatDiff(workspaceID: workspaceID, surfaceID: surfaceID)
     }
 
+    /// `worktree` names the diff the phone acted on. Another one than the terminal's changes nothing; an older phone
+    /// names none and acts on the terminal's worktree.
     static func perform(
         _ action: Action, worktree: String? = nil, workspaceID: UUID, surfaceID: UUID, workspaces: GlobalWorkspaceAccess,
         isAuthorized: GlobalChatAuthorization, allowsTyping: @MainActor () -> Bool
@@ -105,6 +116,7 @@ enum GlobalChatDiffActions {
               let workspace = workspaces.reviewWorkspace(workspaceID: workspaceID, surfaceID: surfaceID)
         else { return .failure(.unavailable) }
         let root = ReviewDiffProber.worktreeRoot(containing: directory)
+        if let worktree, root.map(worktreeID) != worktree { return .failure(.stale) }
         let panel = root.flatMap { reviewPanel(in: workspace, surfaceID: surfaceID, root: $0) }
         switch action {
         case let .comment(path, startLine, endLine, text):
@@ -150,6 +162,8 @@ enum GlobalChatDiffActions {
             guard result == .reverted else { return .failure(result == .changed ? .stale : .unavailable) }
             panel?.refresh()
         }
+        if let root, let terminal = workspace.terminalPanel(for: surfaceID),
+           terminal.unopenedReviews[root]?.comments.isEmpty == true { terminal.unopenedReviews[root] = nil }
         return await diff(workspaceID: workspaceID, surfaceID: surfaceID, workspaces: workspaces, isAuthorized: isAuthorized)
     }
 
