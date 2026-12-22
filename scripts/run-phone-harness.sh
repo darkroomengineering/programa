@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Pairs the iPhone app, running in a simulator, with the Mac app over the normal relays, and checks from
-# both sides that they are paired. Runs in .github/workflows/nightly-extended-tests.yml (phone-harness job)
+# Pairs the iPhone app, running in a simulator, with the Mac app over the normal relays, checks from both
+# sides that they are paired, then allows a command from the phone that an agent on the Mac asks for. Runs in .github/workflows/nightly-extended-tests.yml (phone-harness job)
 # on a throwaway runner: it launches the Debug app, uses the general pasteboard and creates a simulator.
 #
 #   run-phone-harness.sh build   build the iPhone app and its UI tests for the simulator, boot it, launch the app
-#   run-phone-harness.sh pair    pair the two apps
+#   run-phone-harness.sh pair    pair the two apps and answer an agent's approval from the phone
 #
 # Required environment:
 #   PROGRAMA_DERIVED_DATA_DIR   absolute DerivedData path holding the built Mac app and UI test bundle (pair)
@@ -109,11 +109,16 @@ build() {
 pair() {
   umask 077
   local derived_data="${PROGRAMA_DERIVED_DATA_DIR:?set PROGRAMA_DERIVED_DATA_DIR to the built Mac app}"
-  local phone_finished mac_pid phone_status=0 mac_status=0
+  local phone_finished mac_pid phone_status=0 allow_status=0 mac_status=0
+  local agent="$HARNESS_DIR/agent/claude" answer_file="$HARNESS_DIR/agent-answer"
+  # Only shown, never run: the stand-in agent asks for it and reports which key came back.
+  local command="echo phone-harness-$RANDOM$RANDOM" answer=""
+  mkdir -p "$(dirname "$agent")"
+  clang -Wall -Wextra -o "$agent" scripts/phone-harness-agent.c
   # Global: the exit trap needs it.
   SECRET_DIR="$(mktemp -d "$HARNESS_DIR/secret.XXXXXX")"
   phone_finished="$HARNESS_DIR/phone-finished"
-  rm -f "$phone_finished"
+  rm -f "$phone_finished" "$answer_file"
 
   forget_code() {
     pbcopy < /dev/null || true
@@ -123,6 +128,7 @@ pair() {
 
   # xcodebuild strips TEST_RUNNER_ and passes the rest to the test runner.
   TEST_RUNNER_PROGRAMA_PHONE_HARNESS_FINISHED_FILE="$phone_finished" \
+    TEST_RUNNER_PROGRAMA_PHONE_HARNESS_AGENT_COMMAND="'$agent' '$command' '$answer_file'" \
     xcodebuild test-without-building \
     -xctestrun "$(test_run_file "$derived_data")" \
     -destination "platform=macOS" \
@@ -143,16 +149,27 @@ pair() {
     echo "Got a pairing code ($(wc -c < "$SECRET_DIR/code" | tr -d ' ') bytes). Handing it to the phone."
     TEST_RUNNER_PROGRAMA_PHONE_HARNESS_CODE_FILE="$SECRET_DIR/code" \
       run_phone_test testPairsWithThePastedCode || phone_status=$?
+    if [[ $phone_status -eq 0 ]]; then
+      TEST_RUNNER_PROGRAMA_PHONE_HARNESS_COMMAND="$command" \
+        run_phone_test testAllowsTheExactCommandTheAgentAsksFor || allow_status=$?
+    fi
   else
     echo "The Mac test ended before it copied a pairing code." >&2
     phone_status=1
   fi
+  # The agent writes its answer right after the key arrives.
+  for _ in {1..10}; do
+    [[ -s "$answer_file" ]] && break
+    sleep 1
+  done
+  answer="$(cat "$answer_file" 2>/dev/null || true)"
   touch "$phone_finished"
   wait "$mac_pid" || mac_status=$?
   collect_screenshots "$WORK_DIR/mac.xcresult"
 
   publish_log "$WORK_DIR/mac.log" mac-test.log
   publish_log "$WORK_DIR/testPairsWithThePastedCode.log" phone-test.log
+  publish_log "$WORK_DIR/testAllowsTheExactCommandTheAgentAsksFor.log" phone-allow-test.log
   local log
   for log in /tmp/programa-debug*.log; do
     publish_log "$log" "mac-app-$(basename "$log")"
@@ -160,9 +177,11 @@ pair() {
 
   echo "Phone lists the Mac as connected: $([[ $phone_status -eq 0 ]] && echo yes || echo no)" | tee "$UPLOAD_DIR/result.txt"
   echo "Mac lists the phone as paired: $([[ $mac_status -eq 0 ]] && echo yes || echo no)" | tee -a "$UPLOAD_DIR/result.txt"
-  [[ $phone_status -eq 0 && $mac_status -eq 0 ]] || {
-    grep -hE "error:|Test Case .*(passed|failed|skipped)" "$UPLOAD_DIR"/mac-test.log "$UPLOAD_DIR"/phone-test.log >&2 || true
-    fail "the phone and the Mac did not pair"
+  echo "Agent asked for: $command" | tee -a "$UPLOAD_DIR/result.txt"
+  echo "Agent received: ${answer:-nothing}" | tee -a "$UPLOAD_DIR/result.txt"
+  [[ $phone_status -eq 0 && $allow_status -eq 0 && $mac_status -eq 0 && "$answer" == "allowed" ]] || {
+    grep -hE "error:|Test Case .*(passed|failed|skipped)" "$UPLOAD_DIR"/*-test.log >&2 || true
+    fail "the phone harness failed"
   }
 }
 

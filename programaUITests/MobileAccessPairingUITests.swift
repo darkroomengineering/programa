@@ -7,6 +7,8 @@ import XCTest
 /// reads the code and takes no screenshot while it shows.
 final class MobileAccessPairingUITests: XCTestCase {
     private static let phoneFinishedFileVariable = "PROGRAMA_PHONE_HARNESS_FINISHED_FILE"
+    /// Shell line that starts the harness's agent in the terminal once the phone may answer it.
+    private static let agentCommandVariable = "PROGRAMA_PHONE_HARNESS_AGENT_COMMAND"
 
     override func setUp() {
         super.setUp()
@@ -14,7 +16,9 @@ final class MobileAccessPairingUITests: XCTestCase {
     }
 
     func testPairsWithThePhone() throws {
-        guard let phoneFinishedFile = ProcessInfo.processInfo.environment[Self.phoneFinishedFileVariable] else {
+        let environment = ProcessInfo.processInfo.environment
+        guard let phoneFinishedFile = environment[Self.phoneFinishedFileVariable],
+              let agentCommand = environment[Self.agentCommandVariable] else {
             throw XCTSkip("Needs a phone to pair with; run scripts/run-phone-harness.sh")
         }
         let app = XCUIApplication()
@@ -48,9 +52,19 @@ final class MobileAccessPairingUITests: XCTestCase {
         XCTAssertFalse(settings.buttons["Copy Pairing Code"].exists, "The used pairing code is still on screen")
         attachScreenshot(named: "mac-paired")
 
+        turnOn("View Workspaces", in: settings)
+        turnOn("Control Workspaces", in: settings)
+        XCTAssertTrue(paired.exists, "The Mac no longer lists the phone as paired")
+        attachScreenshot(named: "mac-permissions")
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(settings.waitForNonExistence(timeout: 10), "Expected the Settings window to close")
+        let terminal = app.windows.firstMatch
+        terminal.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).click()
+        app.typeText(agentCommand + "\n")
+
         // Quitting now would take the connection the phone is checking with it.
         waitUntil(timeout: 300, phoneFinished)
-        XCTAssertTrue(paired.exists, "The Mac no longer lists the phone as paired")
+        attachScreenshot(named: "mac-agent-finished")
     }
 
     private func click(_ title: String, in window: XCUIElement, timeout: TimeInterval) {
@@ -60,6 +74,17 @@ final class MobileAccessPairingUITests: XCTestCase {
             XCTFail("Expected the button \"\(title)\"")
         }
         button.click()
+    }
+
+    private func turnOn(_ title: String, in window: XCUIElement) {
+        let toggle = window.descendants(matching: .any)
+            .matching(NSPredicate(format: "elementType IN %@ AND label BEGINSWITH %@", [
+                XCUIElement.ElementType.switch.rawValue, XCUIElement.ElementType.checkBox.rawValue,
+            ], title)).firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "Expected the switch \"\(title)\"")
+        toggle.click()
+        waitUntil(timeout: 5) { "\(toggle.value ?? "")" == "1" }
+        XCTAssertEqual("\(toggle.value ?? "")", "1", "Expected \"\(title)\" to be on")
     }
 
     private func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) {

@@ -48,6 +48,19 @@ final class PairingUITests: XCTestCase {
         XCTAssertFalse(connected.label.isEmpty, "Expected the Mac's name on the connection row")
     }
 
+    /// Runs after the pairing test, with the harness's agent waiting for permission in the Mac's terminal.
+    func testAllowsTheExactCommandTheAgentAsksFor() throws {
+        let command = try XCTUnwrap(ProcessInfo.processInfo.environment["PROGRAMA_PHONE_HARNESS_COMMAND"])
+        let app = launch()
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Permission to run: \(command)")).firstMatch
+        let showsCommand = card.waitForExistence(timeout: 120)
+        attachScreenshot(named: "phone-approval")
+        XCTAssertTrue(showsCommand, "The phone does not show the command. On screen: \(visibleText(in: app))")
+        app.buttons["Allow"].firstMatch.tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 30), "The approval is still up. On screen: \(visibleText(in: app))")
+        attachScreenshot(named: "phone-allowed")
+    }
+
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
