@@ -1,14 +1,18 @@
 import XCTest
 
-/// The Mac's side of scripts/run-phone-harness.sh: turns on Mobile Access, copies a pairing code and waits for the
-/// phone to use it. The script takes the code from the pasteboard and drives the phone.
+/// The Mac's side of scripts/run-phone-harness.sh: turns on Mobile Access, copies a pairing code, waits for the
+/// phone to use it, then does what a person at the Mac would do, one step at a time, as the script asks. The
+/// script takes the code from the pasteboard and drives the phone.
 ///
 /// The pairing code is a live credential and is on screen as a QR code until the phone pairs, so this test never
 /// reads the code and takes no screenshot while it shows.
 final class MobileAccessPairingUITests: XCTestCase {
     private static let phoneFinishedFileVariable = "PROGRAMA_PHONE_HARNESS_FINISHED_FILE"
-    /// Shell line that starts the harness's agent in the terminal once the phone may answer it.
-    private static let agentCommandVariable = "PROGRAMA_PHONE_HARNESS_AGENT_COMMAND"
+    /// Directory where the script leaves the steps as files 1, 2, 3…: an action, then its argument, a line each.
+    private static let stepsVariable = "PROGRAMA_PHONE_HARNESS_STEPS_DIR"
+
+    private var app = XCUIApplication()
+    private var settings: XCUIElement { app.windows["programa.settings"] }
 
     override func setUp() {
         super.setUp()
@@ -18,28 +22,16 @@ final class MobileAccessPairingUITests: XCTestCase {
     func testPairsWithThePhone() throws {
         let environment = ProcessInfo.processInfo.environment
         guard let phoneFinishedFile = environment[Self.phoneFinishedFileVariable],
-              let agentCommand = environment[Self.agentCommandVariable] else {
+              let steps = environment[Self.stepsVariable] else {
             throw XCTSkip("Needs a phone to pair with; run scripts/run-phone-harness.sh")
         }
-        let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launchEnvironment["PROGRAMA_UI_TEST_MODE"] = "1"
         app.launch()
         if !app.wait(for: .runningForeground, timeout: 10) { app.activate() }
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 20), "Expected the main window")
 
-        app.typeKey(",", modifierFlags: .command)
-        let settings = app.windows["programa.settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 15), "Expected the Settings window")
-        let search = settings.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 10), "Expected the Settings search field")
-        search.click()
-        search.typeText("Mobile Access")
-        let row = settings.descendants(matching: .any)
-            .matching(identifier: "SettingsSearchResult.integrations.iphoneConnection").firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "Expected Mobile Access in the Settings search results")
-        row.click()
-
+        openSettings(at: "integrations.iphoneConnection", search: "Mobile Access")
         click("Turn On Mobile Access", in: settings, timeout: 15)
         click("Pair a Phone…", in: settings, timeout: 60)
         click("Copy Pairing Code", in: settings, timeout: 45)
@@ -52,46 +44,181 @@ final class MobileAccessPairingUITests: XCTestCase {
         XCTAssertFalse(settings.buttons["Copy Pairing Code"].exists, "The used pairing code is still on screen")
         attachScreenshot(named: "mac-paired")
 
-        turnOn("View Workspaces", in: settings)
-        turnOn("Control Workspaces", in: settings)
+        checkEverythingIsOff()
+        turn("View Workspaces", on: true)
+        turn("Control Workspaces", on: true)
         XCTAssertTrue(paired.exists, "The Mac no longer lists the phone as paired")
         attachScreenshot(named: "mac-permissions")
+        closeSettings()
+
+        // Quitting would take the connection the phone is using with it, so a failed step must not end the test.
+        continueAfterFailure = true
+        for number in 1... {
+            let file = "\(steps)/\(number)"
+            waitUntil(timeout: 600) { FileManager.default.fileExists(atPath: file) || phoneFinished() }
+            guard let step = try? String(contentsOfFile: file, encoding: .utf8) else { break }
+            let failures = testRun?.failureCount ?? 0
+            let lines = step.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            XCTContext.runActivity(named: "Step \(number): \(lines[0])") { _ in
+                perform(lines[0], lines.count > 1 ? lines[1] : "")
+            }
+            let passed = testRun?.failureCount == failures
+            // The runner can write only inside its own container; the script looks there.
+            try (passed ? "passed" : "failed").write(
+                toFile: NSTemporaryDirectory() + "programa-phone-harness-step-\(number)", atomically: true, encoding: .utf8
+            )
+        }
+    }
+
+    // MARK: - Steps
+
+    private func perform(_ action: String, _ argument: String) {
+        switch action {
+        case "run":
+            focusTerminal()
+            app.typeText(argument + "\n")
+        case "type":
+            focusTerminal()
+            app.typeText(argument)
+        case "open-review":
+            openReviewPanel(showing: argument)
+        case "expect-text":
+            XCTAssertTrue(text(argument, in: app).waitForExistence(timeout: 20), "Expected \"\(argument)\" on the Mac")
+            attachScreenshot(named: "mac-review")
+        case "comment":
+            // <changed line>|<comment>
+            let parts = argument.split(separator: "|").map(String.init)
+            comment(on: parts[0], parts[1])
+        case "keep-awake":
+            openSettings(at: "app.keepMacAwake", search: "Keep Mac Awake")
+            turn("Keep Mac Awake While Agents Run", on: argument == "on")
+            closeSettings()
+        case "remove-access":
+            openSettings(at: "integrations.iphoneConnection", search: "Mobile Access")
+            click("Remove Access", in: settings, timeout: 10)
+            confirm("Remove Access")
+            XCTAssertTrue(settings.buttons["Pair a Phone…"].waitForExistence(timeout: 20), "The phone is still paired")
+            attachScreenshot(named: "mac-access-removed")
+        case "pair":
+            click("Pair a Phone…", in: settings, timeout: 10)
+            click("Copy Pairing Code", in: settings, timeout: 45)
+        case "expect-all-off":
+            XCTAssertTrue(settings.buttons["Remove Access"].waitForExistence(timeout: 30), "The phone did not pair again")
+            checkEverythingIsOff()
+            attachScreenshot(named: "mac-paired-again")
+        case "turn-off-access":
+            click("Turn Off", in: settings, timeout: 10)
+            confirm("Turn Off")
+            XCTAssertTrue(
+                settings.buttons["Turn On Mobile Access"].waitForExistence(timeout: 20), "Mobile Access is still on"
+            )
+            closeSettings()
+        default:
+            XCTFail("Unknown step \(action)")
+        }
+    }
+
+    /// Left of the middle, so it is the terminal with and without a Review panel beside it.
+    private func focusTerminal() {
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.7)).click()
+    }
+
+    private func openReviewPanel(showing file: String) {
+        focusTerminal()
+        app.typeKey("p", modifierFlags: [.command, .shift])
+        let search = app.textFields["CommandPaletteSearchField"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10), "Expected the command palette")
+        search.typeText("Open Review Panel")
+        let row = app.descendants(matching: .any).matching(identifier: "CommandPaletteResultRow.0").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "Expected Open Review Panel in the palette")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(text(file, in: app).waitForExistence(timeout: 30), "The Review panel does not show \(file)")
+    }
+
+    private func comment(on line: String, _ comment: String) {
+        let changed = text(line, in: app)
+        XCTAssertTrue(changed.waitForExistence(timeout: 10), "The Review panel does not show \"\(line)\"")
+        changed.click()
+        let field = app.textFields.matching(NSPredicate(format: "placeholderValue == %@", "Add a comment…")).firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "Expected the comment field")
+        field.click()
+        field.typeText(comment + "\n")
+        XCTAssertTrue(text(comment, in: app).waitForExistence(timeout: 10), "The comment is not listed")
+        attachScreenshot(named: "mac-comment")
+    }
+
+    private func openSettings(at item: String, search query: String) {
+        app.typeKey(",", modifierFlags: .command)
+        XCTAssertTrue(settings.waitForExistence(timeout: 15), "Expected the Settings window")
+        let search = settings.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10), "Expected the Settings search field")
+        search.click()
+        app.typeKey("a", modifierFlags: .command)
+        search.typeText(query)
+        let row = settings.descendants(matching: .any).matching(identifier: "SettingsSearchResult.\(item)").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "Expected \(query) in the Settings search results")
+        row.click()
+    }
+
+    private func closeSettings() {
         settings.buttons[XCUIIdentifierCloseWindow].click()
         XCTAssertTrue(settings.waitForNonExistence(timeout: 10), "Expected the Settings window to close")
-        let terminal = app.windows.firstMatch
-        terminal.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).click()
-        app.typeText(agentCommand + "\n")
+    }
 
-        // Quitting now would take the connection the phone is checking with it.
-        waitUntil(timeout: 300, phoneFinished)
-        attachScreenshot(named: "mac-agent-finished")
+    private func confirm(_ title: String) {
+        let button = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "elementType IN %@", [
+                XCUIElement.ElementType.sheet.rawValue, XCUIElement.ElementType.dialog.rawValue,
+                XCUIElement.ElementType.alert.rawValue,
+            ])).buttons[title].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "Expected a confirmation with \"\(title)\"")
+        button.click()
+    }
+
+    private func text(_ text: String, in element: XCUIElement) -> XCUIElement {
+        element.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
+    }
+
+    private func checkEverythingIsOff() {
+        for title in ["View Workspaces", "Control Workspaces", "Share Global Chat", "Allow Browsee Control"] {
+            guard let toggle = toggle(beside: title) else { continue }
+            XCTAssertFalse(isOn(toggle), "A fresh pairing starts with \"\(title)\" on")
+        }
     }
 
     private func click(_ title: String, in window: XCUIElement, timeout: TimeInterval) {
         let button = window.buttons[title]
         if !button.waitForExistence(timeout: timeout) {
-            if !window.buttons["Copy Pairing Code"].exists { attachScreenshot(named: "mac-missing-button") }
+            attachScreenshot(named: "mac-missing-button")
             XCTFail("Expected the button \"\(title)\"")
         }
         button.click()
     }
 
     /// Finds the switch by the row its title is in: the switch itself may carry no label.
-    private func turnOn(_ title: String, in window: XCUIElement) {
-        let text = window.staticTexts
+    private func toggle(beside title: String) -> XCUIElement? {
+        let text = settings.staticTexts
             .matching(NSPredicate(format: "label BEGINSWITH %@ OR value BEGINSWITH %@", title, title)).firstMatch
         XCTAssertTrue(text.waitForExistence(timeout: 10), "Expected the title \"\(title)\"")
         let row = text.frame
-        let switches = [window.switches, window.checkBoxes, window.toggles].flatMap(\.allElementsBoundByIndex)
-        guard let toggle = switches.first(where: { $0.frame.minY < row.maxY && $0.frame.maxY > row.minY }) else {
+        let switches = [settings.switches, settings.checkBoxes, settings.toggles].flatMap(\.allElementsBoundByIndex)
+        let toggle = switches.first { $0.frame.minY < row.maxY && $0.frame.maxY > row.minY }
+        if toggle == nil {
             let found = switches.map { "\($0.elementType.rawValue) \"\($0.label)\" \($0.frame)" }
-            return XCTFail("No switch beside \"\(title)\" at \(row). Switches: \(found)")
+            XCTFail("No switch beside \"\(title)\" at \(row). Switches: \(found)")
         }
-        let isOn = { ["1", "true"].contains("\(toggle.value ?? "")") }
+        return toggle
+    }
+
+    private func isOn(_ toggle: XCUIElement) -> Bool { ["1", "true"].contains("\(toggle.value ?? "")") }
+
+    private func turn(_ title: String, on: Bool) {
+        guard let toggle = toggle(beside: title) else { return }
         waitUntil(timeout: 10) { toggle.isEnabled }
-        toggle.click()
-        waitUntil(timeout: 5, isOn)
-        XCTAssertTrue(isOn(), "Expected \"\(title)\" to be on, but its value is \(toggle.value ?? "missing")")
+        if isOn(toggle) != on { toggle.click() }
+        waitUntil(timeout: 5) { isOn(toggle) == on }
+        XCTAssertEqual(isOn(toggle), on, "\"\(title)\" has the value \(toggle.value ?? "missing")")
     }
 
     private func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) {
@@ -102,6 +229,8 @@ final class MobileAccessPairingUITests: XCTestCase {
     }
 
     private func attachScreenshot(named name: String) {
+        // Shown beside the QR code, so while it is there the code is too.
+        guard !settings.buttons["Copy Pairing Code"].exists else { return }
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
