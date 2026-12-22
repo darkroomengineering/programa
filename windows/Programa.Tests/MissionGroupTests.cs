@@ -177,6 +177,36 @@ public sealed class MissionGroupTests
     }
 
     [TestMethod]
+    public void AParentOfAWorktreeStaysAFolderWhenAWorkspaceIsGroupedUnderIt()
+    {
+        using var window = new Window("repo", "worktree", "worker");
+        window.Apply(new { command = "set_workspace_parent", workspace_id = "worktree", parent_id = "repo" });
+        window.Group("worker", "repo");
+        Assert.IsTrue(window.IsFolder("repo"));
+        Assert.IsTrue(window.IsGrouped("worker"));
+        Assert.IsFalse(window.IsGrouped("worktree"));
+        // Only the group is left.
+        window.Apply(new { command = "close_workspace", workspace_id = "worktree" });
+        Assert.AreEqual("repo", window["worker"].ParentId);
+        Assert.IsFalse(window.IsFolder("repo"));
+    }
+
+    [TestMethod]
+    public void AGroupStaysAGroupWhenTheCoreRefusesToUngroupIt()
+    {
+        using var window = new Window("lead", "worker");
+        window.Group("worker", "lead");
+        var ungroup = JsonSerializer.SerializeToElement(new { workspace_id = "worker", parent_workspace_id = (string?)null });
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+            window.Groups.FromControl(ungroup, window.Snapshot, _ => throw new InvalidOperationException("refused"), _ => false));
+        Assert.AreEqual("lead", window["worker"].ParentId);
+        Assert.IsTrue(window.IsGrouped("worker"));
+        Assert.IsFalse(window.IsFolder("lead"));
+        window.Group("worker", null);
+        Assert.IsNull(window["worker"].ParentId);
+    }
+
+    [TestMethod]
     public void StoppingAWorktreeFolderKeepsItsGroup()
     {
         using var window = new Window("lead", "worker", "worktree");

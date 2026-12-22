@@ -324,6 +324,26 @@ public sealed class WaitingGatesTests
     }
 
     [TestMethod]
+    public void TypingThatChangesNoHeightDoesNotRestartTheWait()
+    {
+        ApprovalGate writing = Open(Api, "writing", 1), below = Open(Docs, "below", 2);
+        _waiting.StartWriting(writing.Id, GatePress.Focused);
+        _waiting.RequestChanges(writing.Id, "", GatePress.Focused);
+        // The warning appeared and made the row taller.
+        _now += DoubleClick;
+        _waiting.RowResized(writing.Id);
+        Assert.IsFalse(Takes(below));
+        var changes = _changes;
+        for (var typed = 1; typed <= 5; typed++)
+        {
+            _now += DoubleClick / 5;
+            _waiting.KeepDraft(writing.Id, new string('a', typed));
+        }
+        Assert.IsTrue(Takes(below));
+        Assert.AreEqual(changes, _changes);
+    }
+
+    [TestMethod]
     public void AStrayClickThrowsNothingAway()
     {
         _answer = ApprovalGateDelivery.SkippedBusyOrNotWaiting;

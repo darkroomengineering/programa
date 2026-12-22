@@ -16,13 +16,9 @@ internal sealed class MissionGroups
         workspace.ParentId is { } parent && _parents.GetValueOrDefault(workspace.Id) == parent;
 
     /// <summary>Whether a workspace is its repository's worktree folder: made one, or a parent of worktrees or helpers.
-    /// A parent with a grouped workspace is a folder only when it was made one.</summary>
-    internal bool IsWorktreeFolder(CoreSnapshot snapshot, WorkspaceSnapshot workspace)
-    {
-        if (workspace.WorktreeRepo is not null) return true;
-        var children = snapshot.Workspaces.Where(item => item.ParentId == workspace.Id).ToList();
-        return children.Count > 0 && !children.Any(IsGrouped);
-    }
+    /// Workspaces grouped under it neither make it one nor stop it from being one.</summary>
+    internal bool IsWorktreeFolder(CoreSnapshot snapshot, WorkspaceSnapshot workspace) =>
+        workspace.WorktreeRepo is not null || snapshot.Workspaces.Any(item => item.ParentId == workspace.Id && !IsGrouped(item));
 
     /// <summary>`workspace.set_parent`: groups a workspace under another, or ungroups it with a null parent.</summary>
     /// <param name="apply">Runs a core command and shows the result; throws when the core refuses it.</param>
@@ -36,11 +32,7 @@ internal sealed class MissionGroups
         var child = Find(snapshot, workspaceId) ?? throw NotFound("Workspace not found", "workspace_id", workspaceId);
         if (parentId is null)
         {
-            if (IsGrouped(child))
-            {
-                _parents.Remove(workspaceId);
-                apply(new { command = "set_workspace_parent", workspace_id = workspaceId, parent_id = (string?)null });
-            }
+            if (IsGrouped(child)) Nest(workspaceId, null, apply);
             return Reply(workspaceId, null);
         }
         if (parentId == workspaceId) throw Invalid("A workspace cannot be its own parent");
@@ -82,17 +74,23 @@ internal sealed class MissionGroups
         Prune(snapshot);
     }
 
-    private void Nest(string workspaceId, string parentId, Action<object> apply)
+    /// <summary>Groups a workspace, or ungroups it with a null parent. Nothing changes when the core refuses.</summary>
+    private void Nest(string workspaceId, string? parentId, Action<object> apply)
     {
         var previous = _parents.GetValueOrDefault(workspaceId);
         // Before the command, so the sidebar it redraws already knows a group from a worktree.
-        _parents[workspaceId] = parentId;
+        Keep(parentId);
         try { apply(new { command = "set_workspace_parent", workspace_id = workspaceId, parent_id = parentId }); }
         catch
         {
-            if (previous is null) _parents.Remove(workspaceId);
-            else _parents[workspaceId] = previous;
+            Keep(previous);
             throw;
+        }
+
+        void Keep(string? parent)
+        {
+            if (parent is null) _parents.Remove(workspaceId);
+            else _parents[workspaceId] = parent;
         }
     }
 

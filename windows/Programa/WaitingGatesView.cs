@@ -259,7 +259,7 @@ internal sealed partial class WaitingGatesView : StackPanel
             control.Loaded += (_, _) => control.Focus(FocusState.Programmatic);
         }
 
-        /// <summary>The summary, three lines at first, with Show more when there is more.</summary>
+        /// <summary>The summary, three lines at first, with Show more when they may not be all of it.</summary>
         private StackPanel Summary(string text)
         {
             _summary.Text = text;
@@ -276,7 +276,8 @@ internal sealed partial class WaitingGatesView : StackPanel
         {
             var whole = _summary.MaxLines == 0;
             // Once shown it stays: hiding it while the text is laid out again would drop the focus it has.
-            if (whole || _summary.IsTextTrimmed) _toggle.Visibility = Visibility.Visible;
+            // A line that ends in a break has no text of its own left to trim, so the layout may not report what comes after it.
+            if (whole || _summary.IsTextTrimmed || _summary.Text.Contains('\n')) _toggle.Visibility = Visibility.Visible;
             _toggleLabel.Text = Localizer.Get(whole ? "SidebarShowLess" : "SidebarShowMore");
             AutomationProperties.SetName(_toggle, $"{_toggleLabel.Text}, {_title}");
         }
