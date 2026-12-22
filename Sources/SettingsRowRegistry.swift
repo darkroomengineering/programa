@@ -38,6 +38,7 @@ enum SettingsRow: String, CaseIterable {
     case claudeCodeIntegration = "automation.claudeCodeIntegration"
     case claudeTeamsByDefault = "automation.claudeTeamsByDefault"
     case autoResumeAgents = "app.autoResumeAgents"
+    case resumeAgentsAfterRestore = "app.resumeAgentsAfterRestore"
     case reapLeftoverAgentProcesses = "app.reapLeftoverAgentProcesses"
     case keepMacAwake = "app.keepMacAwake"
     case agentScreenDetection = "automation.agentScreenDetection"
@@ -79,6 +80,7 @@ enum SettingsRow: String, CaseIterable {
         case .saveScrollbackOnQuit: ScrollbackPersistenceSettings.persistScrollbackKey
         case .focusFollowsMouse: FocusFollowsMouseSettings.focusFollowsMouseKey
         case .autoResumeAgents: AgentAutoResumeSettings.autoResumeAgentsKey
+        case .resumeAgentsAfterRestore: AgentAutoResumeSettings.resumeAfterRestoreKey
         case .reapLeftoverAgentProcesses: LeftoverProcessReaperSettings.reapLeftoverAgentProcessesKey
         case .keepMacAwake: KeepAwakeSettings.keepAwakeKey
         case .commandPaletteSearchesAllSurfaces: CommandPaletteSwitcherSearchSettings.searchAllSurfacesKey

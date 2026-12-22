@@ -585,14 +585,19 @@ extension Workspace {
                 paneDirectory: workingDirectory,
                 isEnabled: AgentAutoResumeSettings.isEnabled()
             )
+            // At launch the line waits for the restore to settle; otherwise the shell gets it at spawn.
+            let holdsResume = resumeInput != nil && AgentResumeLaunchGate.holdsRestoredResumes
             guard let terminalPanel = newTerminalSurface(
                 inPane: paneId,
                 focus: false,
                 workingDirectory: workingDirectory,
                 pendingScrollbackSeedText: preparedSeedText,
-                initialInput: resumeInput
+                initialInput: holdsResume ? nil : resumeInput
             ) else {
                 return nil
+            }
+            if holdsResume, let resumeInput {
+                AgentResumeLaunchGate.hold(resumeInput, for: terminalPanel)
             }
             // Seed what the terminal was fed, not the raw source: the next launch
             // usually reattaches this shell and replays the frame unsanitized.

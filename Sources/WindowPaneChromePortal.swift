@@ -222,6 +222,21 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
             [weak self] _ in
             MainActor.assumeIsolated { self?.teardown() }
         })
+#if DEBUG
+        // Records each move of the window with its call site, so a tab drag that drags
+        // the window along shows whether app code or AppKit moved it.
+        observers.append(center.addObserver(forName: NSWindow.didMoveNotification, object: window, queue: .main) { note in
+            MainActor.assumeIsolated {
+                guard let moved = note.object as? NSWindow else { return }
+                let eventType = NSApp.currentEvent.map { String(describing: $0.type) } ?? "nil"
+                // The first 8 frames are this closure and the notification thunks.
+                let stack = Thread.callStackSymbols.dropFirst(8).prefix(10)
+                    .map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).joined(separator: " ") }
+                    .joined(separator: " | ")
+                dlog("window.didMove win=\(moved.windowNumber) frame=\(NSStringFromRect(moved.frame)) isMovable=\(moved.isMovable ? 1 : 0) event=\(eventType) stack=\(stack)")
+            }
+        })
+#endif
     }
 
     /// Tracks a single anchor's own frame/bounds/window-join notifications,
@@ -457,6 +472,11 @@ final class WindowPaneChromePortalRegistry: NSObject, BonsplitPaneChromePortalBr
 
 private final class PaneChromePortalHostView: NSView {
     override var isOpaque: Bool { false }
+    // The host spans the whole window, titlebar band included. A non-opaque view
+    // defaults to letting the window server start a window drag on mouseDown, which in
+    // minimal mode dragged the window along with every tab drag; the tab bar's own
+    // background starts deliberate window drags with performDrag instead.
+    override var mouseDownCanMoveWindow: Bool { false }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard !isHidden else { return nil }
@@ -518,7 +538,86 @@ enum NativePaneTabInsertionPolicy {
 }
 
 /// Horizontal tab strip that also scrolls sideways from a plain mouse wheel.
+/// A transparent layer over a tab pill's glass. NSGlassEffectView wraps its content in a
+/// private view that still reports mouseDownCanMoveWindow = true, so this layer covers
+/// the pill's area with a view that does not. The pill's hitTest already routes pointer
+/// events to its control, so the shield itself is never the hit view.
+private final class TabPillWindowDragShield: NSView {
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// Keeps a window from moving while the pointer is over a tab pill. The window server
+/// decides at mouseDown whether a press in the titlebar band drags the window, before
+/// the app sees the event, so isMovable has to be off before the press. Pills share a
+/// per-window count: the first hold saves isMovable and clears it, the last release
+/// restores it, so moving between adjacent pills never restores it early.
+@MainActor
+private enum TabPillWindowMoveHold {
+    private final class State {
+        var count = 0
+        var wasMovable = true
+    }
+
+    private static var stateKey: UInt8 = 0
+
+    static func acquire(_ window: NSWindow) {
+        let state: State
+        if let existing = objc_getAssociatedObject(window, &stateKey) as? State {
+            state = existing
+        } else {
+            state = State()
+            objc_setAssociatedObject(window, &stateKey, state, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+        if state.count == 0 {
+            state.wasMovable = window.isMovable
+            window.isMovable = false
+        }
+        state.count += 1
+    }
+
+    static func release(_ window: NSWindow) {
+        guard let state = objc_getAssociatedObject(window, &stateKey) as? State, state.count > 0 else { return }
+        state.count -= 1
+        if state.count == 0 {
+            window.isMovable = state.wasMovable
+        }
+    }
+}
+
+/// The views below opt out of window dragging for the same reason as
+/// PaneChromePortalHostView: they sit in the titlebar band in minimal mode.
+private final class TabStripClipView: NSClipView {
+    override var mouseDownCanMoveWindow: Bool { false }
+}
+
+@available(macOS 26.0, *)
+private final class PaneChromeGlassEffectView: NSGlassEffectView {
+    override var mouseDownCanMoveWindow: Bool { false }
+}
+
+private final class TabPillImageView: NSImageView {
+    override var mouseDownCanMoveWindow: Bool { false }
+}
+
+private final class TabPillLabel: NSTextField {
+    override var mouseDownCanMoveWindow: Bool { false }
+}
+
+private final class TabPillCloseButton: NSButton {
+    override var mouseDownCanMoveWindow: Bool { false }
+}
+
 private final class TabStripScrollView: NSScrollView {
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        contentView = TabStripClipView(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
     override func scrollWheel(with event: NSEvent) {
         // A mouse wheel reports a vertical delta with no gesture phase; trackpads and
         // Magic Mouse report phases (and horizontal deltas) and keep native handling.
@@ -558,6 +657,9 @@ private final class NativePaneTabBarView: PaneChromeDragBackgroundView {
         view.wantsLayer = true
         view.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
         view.layer?.cornerRadius = 1
+        view.setAccessibilityRole(.image)
+        view.setAccessibilityIdentifier("paneTabBar.dropIndicator")
+        view.setAccessibilityLabel(String(localized: "tabBar.dropIndicator", defaultValue: "Tab insertion point"))
         view.isHidden = true
         return view
     }()
@@ -807,6 +909,7 @@ private final class NativePaneTabBarView: PaneChromeDragBackgroundView {
         if let dropIndicatorIndex {
             positionDropIndicator(at: dropIndicatorIndex)
         }
+        for pill in pills { pill.pillFrameDidSettle() }
     }
 
     /// Centers the newly selected tab in the strip, like the SwiftUI strip's
@@ -912,21 +1015,42 @@ private final class NativePaneTabBarView: PaneChromeDragBackgroundView {
         }
         dropIndicator.frame = frame
         documentView.addSubview(dropIndicator, positioned: .above, relativeTo: nil)
-        dropIndicator.isHidden = false
+        if dropIndicator.isHidden {
+            dropIndicator.isHidden = false
+            dropIndicator.setAccessibilityElement(true)
+        }
     }
 
     private func clearDropIndicator() {
         dropIndicatorIndex = nil
+        guard !dropIndicator.isHidden else { return }
+        dropIndicator.setAccessibilityElement(false)
         dropIndicator.isHidden = true
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        updateDropIndicator(for: sender)
+#if DEBUG
+        logDropTarget("draggingEntered", sender)
+#endif
+        return updateDropIndicator(for: sender)
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        updateDropIndicator(for: sender)
+#if DEBUG
+        logDropTarget("draggingUpdated", sender)
+#endif
+        return updateDropIndicator(for: sender)
     }
+
+#if DEBUG
+    private func logDropTarget(_ phase: String, _ sender: NSDraggingInfo) {
+        let location = convert(sender.draggingLocation, from: nil)
+        let index = validatedDropIndex(for: sender).map { String($0) } ?? "nil"
+        let windowFrame = window.map { NSStringFromRect($0.frame) } ?? "nil"
+        let movable = window?.isMovable == true ? 1 : 0
+        dlog("paneChrome.tabBar.\(phase) location=\(NSStringFromPoint(location)) dropIndex=\(index) windowFrame=\(windowFrame) isMovable=\(movable)")
+    }
+#endif
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
         clearDropIndicator()
@@ -961,7 +1085,7 @@ private final class PaneHeaderControlsView: NSView {
     private static let spacing: CGFloat = 2
     private static let horizontalPadding: CGFloat = 4
 
-    private let glass = NSGlassEffectView(frame: .zero)
+    private let glass = PaneChromeGlassEffectView(frame: .zero)
     private let contentContainer = NSView(frame: .zero)
 
     private let openReviewButton = PaneHeaderControlButton(
@@ -1188,8 +1312,13 @@ private final class PaneHeaderControlButton: NSButton {
 @MainActor
 @available(macOS 26.0, *)
 private final class NativeGlassTabPillView: NSView, NSDraggingSource {
-    private let glass = NSGlassEffectView(frame: .zero)
+    private let glass = PaneChromeGlassEffectView(frame: .zero)
     private let control = NativeTabPillControl(frame: .zero)
+    private let windowDragShield = TabPillWindowDragShield(frame: .zero)
+
+    // In minimal mode the pills sit in the titlebar band, where a press on a view that
+    // can move the window lets the window server drag the window instead of the tab.
+    override var mouseDownCanMoveWindow: Bool { false }
 
     var preferredWidth: CGFloat { control.preferredWidth }
 
@@ -1201,6 +1330,7 @@ private final class NativeGlassTabPillView: NSView, NSDraggingSource {
         glass.contentView = control
         #endif
         addSubview(glass)
+        addSubview(windowDragShield)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -1209,6 +1339,7 @@ private final class NativeGlassTabPillView: NSView, NSDraggingSource {
         super.layout()
         glass.frame = bounds
         control.frame = bounds
+        windowDragShield.frame = bounds
     }
 
     private var isHeader = false
@@ -1266,6 +1397,8 @@ private final class NativeGlassTabPillView: NSView, NSDraggingSource {
         applySurfaceState()
     }
 
+    func pillFrameDidSettle() { control.pillFrameDidSettle() }
+
     private var isSelected = false
     private var isHovered = false
     /// User-chosen tab color; when set it replaces the neutral surface tone.
@@ -1311,9 +1444,11 @@ private final class NativeGlassTabPillView: NSView, NSDraggingSource {
 @MainActor
 @available(macOS 26.0, *)
 private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingSource {
-    private let iconView = NSImageView(frame: .zero)
-    private let titleField = NSTextField(labelWithString: "")
-    private let closeButton = NSButton(frame: .zero)
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    private let iconView = TabPillImageView(frame: .zero)
+    private let titleField = TabPillLabel(labelWithString: "")
+    private let closeButton = TabPillCloseButton(frame: .zero)
     private var tracking: NSTrackingArea?
     private var tab: BonsplitPaneChromeTabDescriptor?
     private var selectAction: (() -> Void)?
@@ -1324,6 +1459,9 @@ private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingS
     private var dragState: ((Bool) -> Void)?
     var onHoverChanged: ((Bool) -> Void)?
     private var mouseDownPoint: NSPoint?
+    private var windowDragSuppression = WindowDragSuppressionLease()
+    /// The window this pill holds still while hovered; see TabPillWindowMoveHold.
+    private weak var heldWindow: NSWindow?
     /// Plain card-header styling for a pane's only tab: no glass surface,
     /// no close button (the header's trailing controls own close).
     var isHeader = false {
@@ -1402,11 +1540,20 @@ private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingS
 
     override func updateTrackingAreas() {
         if tracking == nil {
-            let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseEnteredAndExited], owner: self)
-            addTrackingArea(area)
-            tracking = area
+            installTrackingArea(pointerInside: false)
         }
         super.updateTrackingAreas()
+    }
+
+    /// `pointerInside` tells AppKit where the pointer starts, which decides whether the
+    /// next event is mouseExited or mouseEntered.
+    private func installTrackingArea(pointerInside: Bool) {
+        if let tracking { removeTrackingArea(tracking) }
+        var options: NSTrackingArea.Options = [.inVisibleRect, .activeInKeyWindow, .mouseEnteredAndExited]
+        if pointerInside { options.insert(.assumeInside) }
+        let area = NSTrackingArea(rect: .zero, options: options, owner: self)
+        addTrackingArea(area)
+        tracking = area
     }
 
     func update(
@@ -1505,22 +1652,102 @@ private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingS
     }
 
     override func mouseEntered(with event: NSEvent) {
+        guard isFromCurrentTrackingArea(event) else { return }
+        holdWindowStill()
         onHoverChanged?(true)
     }
 
     override func mouseExited(with event: NSEvent) {
+        guard isFromCurrentTrackingArea(event) else { return }
+        // A drag that leaves the pill keeps the hold until the session ends.
+        if !windowDragSuppression.isArmed {
+            releaseWindowHold()
+        }
         onHoverChanged?(false)
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        // A recycled or closed pill never sees mouseExited.
+        if newWindow !== window {
+            releaseWindowHold()
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    /// An event queued for a tracking area that has since been replaced is out of date.
+    private func isFromCurrentTrackingArea(_ event: NSEvent) -> Bool {
+        guard let area = event.trackingArea else { return true }
+        return area === tracking
+    }
+
+    private var isPointerInside: Bool {
+        guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor else { return false }
+        // A view that does not clip to its bounds has a visibleRect that extends past them.
+        return visibleRect.intersection(bounds)
+            .contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    }
+
+    /// Sets the hold and the hover style from the pointer's actual location. AppKit sends
+    /// no enter or exit event for a crossing it missed (during a drag session, or when the
+    /// pill moved under a resting pointer), so the tracking area is replaced to match:
+    /// the event that ends this state is then always sent.
+    private func syncHoverToPointer() {
+        let inside = isPointerInside
+        installTrackingArea(pointerInside: inside)
+        if inside {
+            holdWindowStill()
+        } else {
+            releaseWindowHold()
+        }
+        onHoverChanged?(inside)
+#if DEBUG
+        dlog("paneChrome.pill.hoverSync title=\(titleField.stringValue) inside=\(inside ? 1 : 0) isMovable=\(window?.isMovable == true ? 1 : 0)")
+#endif
+    }
+
+    /// Call after the pill's frame may have changed. A drop reorders the pills after the
+    /// drag session ended. While a drag runs, its end does the sync instead, and hover
+    /// is not tracked in a window that is not key.
+    func pillFrameDidSettle() {
+        guard window?.isKeyWindow == true,
+              windowDragSuppressionDepth(window: window) == 0,
+              isPointerInside != (heldWindow != nil) else { return }
+        syncHoverToPointer()
+    }
+
+    private func holdWindowStill() {
+        guard heldWindow == nil, let window else { return }
+        heldWindow = window
+        TabPillWindowMoveHold.acquire(window)
+    }
+
+    private func releaseWindowHold() {
+        guard let window = heldWindow else { return }
+        heldWindow = nil
+        TabPillWindowMoveHold.release(window)
     }
 
     override func mouseDown(with event: NSEvent) {
 #if DEBUG
         dlog("paneChrome.pill.mouseDown title=\(titleField.stringValue)")
+        var chain: [String] = []
+        var cursor: NSView? = self
+        while let view = cursor, chain.count < 16 {
+            chain.append("\(type(of: view))(opaque=\(view.isOpaque ? 1 : 0),canMoveWindow=\(view.mouseDownCanMoveWindow ? 1 : 0))")
+            cursor = view.superview
+        }
+        dlog("paneChrome.pill.mouseDownChain \(chain.joined(separator: " < "))")
 #endif
         mouseDownPoint = convert(event.locationInWindow, from: nil)
         selectAction?()
     }
 
     override func mouseDragged(with event: NSEvent) {
+#if DEBUG
+        let windowFrame = window.map { NSStringFromRect($0.frame) } ?? "nil"
+        let movable = window?.isMovable == true ? 1 : 0
+        dlog("paneChrome.pill.mouseDragged title=\(titleField.stringValue) windowFrame=\(windowFrame) isMovable=\(movable) locationInWindow=\(NSStringFromPoint(event.locationInWindow))")
+#endif
         guard let start = mouseDownPoint else { return }
         let current = convert(event.locationInWindow, from: nil)
         guard hypot(current.x - start.x, current.y - start.y) > 4,
@@ -1530,9 +1757,41 @@ private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingS
         let draggingItem = NSDraggingItem(pasteboardWriter: item)
         draggingItem.setDraggingFrame(bounds, contents: bitmapImageRepForCachingDisplay(in: bounds))
         dragState?(true)
+        // In minimal mode the pill sits in the titlebar band, where the window server
+        // otherwise drags the window along with the tab. Armed here, not in mouseDown:
+        // the window's sendEvent restores isMovable right after the mouseDown dispatch.
+        suppressWindowDrag(trigger: "dragStart")
         let session = beginDraggingSession(with: [draggingItem], event: event, source: self)
         session.animatesToStartingPositionsOnCancelOrFail = true
         mouseDownPoint = nil
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        // A drag session ends in draggingSession(_:endedAt:operation:); this covers a
+        // press that never became one.
+        restoreWindowDrag(trigger: "mouseUp")
+        super.mouseUp(with: event)
+    }
+
+    private func suppressWindowDrag(trigger: String) {
+        guard let window else { return }
+#if DEBUG
+        let depth = windowDragSuppression.arm(window: window)
+        dlog("paneChrome.pill.dragSuppression trigger=\(trigger) depth=\(depth) wasMovable=\(windowDragSuppression.previousMovableStateDescription) nowMovable=\(window.isMovable ? 1 : 0)")
+#else
+        windowDragSuppression.arm(window: window)
+#endif
+    }
+
+    private func restoreWindowDrag(trigger: String) {
+#if DEBUG
+        guard let released = windowDragSuppression.restore(fallbackWindow: window) else { return }
+        let nowMovable = released.window.map { $0.isMovable ? "1" : "0" } ?? "nil"
+        let windowFrame = released.window.map { NSStringFromRect($0.frame) } ?? "nil"
+        dlog("paneChrome.pill.dragSuppression restore trigger=\(trigger) depth=\(released.depth) nowMovable=\(nowMovable) windowFrame=\(windowFrame)")
+#else
+        windowDragSuppression.restore(fallbackWindow: window)
+#endif
     }
 
     override func otherMouseDown(with event: NSEvent) {
@@ -1599,6 +1858,8 @@ private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingS
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        restoreWindowDrag(trigger: "dragEnd")
+        syncHoverToPointer()
         dragState?(false)
         if operation == [], let tabId = tab?.id.uuid {
             TabTearOff.handleDragEnded(bonsplitTabId: tabId, at: screenPoint)

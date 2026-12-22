@@ -48,6 +48,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
     case claudeCodeIntegration = "automation.claudeCodeIntegration"
     case claudeTeamsByDefault = "automation.claudeTeamsByDefault"
     case autoResumeAgents = "app.autoResumeAgents"
+    case resumeAgentsAfterRestore = "app.resumeAgentsAfterRestore"
     case reapLeftoverAgentProcesses = "app.reapLeftoverAgentProcesses"
     case keepMacAwake = "app.keepMacAwake"
     case agentScreenDetection = "automation.agentScreenDetection"
@@ -91,7 +92,8 @@ enum SettingsItem: String, CaseIterable, Sendable {
             .terminal
         case .desktopNotifications, .notificationSound, .usageWarning:
             .notifications
-        case .claudeCodeIntegration, .claudeTeamsByDefault, .autoResumeAgents, .reapLeftoverAgentProcesses, .keepMacAwake,
+        case .claudeCodeIntegration, .claudeTeamsByDefault, .autoResumeAgents, .resumeAgentsAfterRestore,
+             .reapLeftoverAgentProcesses, .keepMacAwake,
              .agentScreenDetection, .holdAgentTextWhileTyping, .protectApprovalPrompts, .globalChatPersona,
              .globalChatIdentity, .globalChatAutoApprove:
             .agents
@@ -183,6 +185,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
         case .claudeCodeIntegration: String(localized: "settings.automation.claudeCode", defaultValue: "Claude Code Integration", bundle: bundle, locale: locale)
         case .claudeTeamsByDefault: String(localized: "settings.agents.claudeTeams", defaultValue: "Claude Agent Teams", bundle: bundle, locale: locale)
         case .autoResumeAgents: String(localized: "settings.app.autoResumeAgents", defaultValue: "Resume Agents on Restart", bundle: bundle, locale: locale)
+        case .resumeAgentsAfterRestore: String(localized: "settings.app.resumeAgentsAfterRestore", defaultValue: "Resume Agents After Windows Load", bundle: bundle, locale: locale)
         case .keepMacAwake: String(localized: "settings.app.keepMacAwake", defaultValue: "Keep Mac Awake While Agents Run", bundle: bundle, locale: locale)
         case .reapLeftoverAgentProcesses: String(localized: "settings.app.reapLeftoverAgentProcesses", defaultValue: "Stop Leftover Agent Processes", bundle: bundle, locale: locale)
         case .agentScreenDetection: String(localized: "settings.automation.agentScreenDetection", defaultValue: "Screen-Based Agent Detection", bundle: bundle, locale: locale)
@@ -244,6 +247,7 @@ enum SettingsItem: String, CaseIterable, Sendable {
         case .claudeCodeIntegration: String(localized: "settings.automation.claudeCode.help", defaultValue: "Show Claude Code session status and notifications in the sidebar.", bundle: bundle, locale: locale)
         case .claudeTeamsByDefault: String(localized: "settings.agents.claudeTeams.help", defaultValue: "Start claude with agent teams on, and open teammates as panes. Without it, use programa claude-teams.", bundle: bundle, locale: locale)
         case .autoResumeAgents: String(localized: "settings.app.autoResumeAgents.help", defaultValue: "Resume the Claude Code, Codex and OpenCode sessions that were running at quit, each in its pane.", bundle: bundle, locale: locale)
+        case .resumeAgentsAfterRestore: String(localized: "settings.app.resumeAgentsAfterRestore.help", defaultValue: "At launch, wait until the restored windows have loaded before resuming agents, so Programa stays responsive. Agents wait at most 10 seconds, and an agent starts at once when you select its pane.", bundle: bundle, locale: locale)
         case .keepMacAwake: String(localized: "settings.app.keepMacAwake.help", defaultValue: "While an agent is working and an iPhone is paired, stop the Mac from sleeping on its own so the phone can reach it. The display can still sleep.", bundle: bundle, locale: locale)
         case .reapLeftoverAgentProcesses: String(localized: "settings.app.reapLeftoverAgentProcesses.help", defaultValue: "When Claude Code exits, stop the processes it started and left running. Processes started with nohup are kept.", bundle: bundle, locale: locale)
         case .agentScreenDetection: String(localized: "settings.automation.agentScreenDetection.help", defaultValue: "Read the terminal screen to show working, blocked and idle status for agent CLIs without an installed integration.", bundle: bundle, locale: locale)

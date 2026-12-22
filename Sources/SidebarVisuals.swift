@@ -966,10 +966,8 @@ final class DraggableFolderNSView: NSView, NSDraggingSource {
 
     var directory: String
     private var imageView: FolderIconImageView!
-    private var previousWindowMovableState: Bool?
-    private weak var suppressedWindow: NSWindow?
+    private var windowDragSuppression = WindowDragSuppressionLease()
     private var hasActiveDragSession = false
-    private var didArmWindowDragSuppression = false
 
     private func formatPoint(_ point: NSPoint) -> String {
         String(format: "(%.1f,%.1f)", point.x, point.y)
@@ -1033,7 +1031,7 @@ final class DraggableFolderNSView: NSView, NSDraggingSource {
         #if DEBUG
         let hitDesc = hit.map { String(describing: type(of: $0)) } ?? "nil"
         let imageHit = (hit === imageView)
-        let wasMovable = previousWindowMovableState.map(String.init) ?? "nil"
+        let wasMovable = windowDragSuppression.previousMovableStateDescription
         let nowMovable = window.map { String($0.isMovable) } ?? "nil"
         dlog("folder.hitTest point=\(formatPoint(point)) hit=\(hitDesc) imageViewHit=\(imageHit) returning=DraggableFolderNSView wasMovable=\(wasMovable) nowMovable=\(nowMovable)")
         #endif
@@ -1046,7 +1044,7 @@ final class DraggableFolderNSView: NSView, NSDraggingSource {
         #if DEBUG
         let localPoint = convert(event.locationInWindow, from: nil)
         let responderDesc = window?.firstResponder.map { String(describing: type(of: $0)) } ?? "nil"
-        let wasMovable = previousWindowMovableState.map(String.init) ?? "nil"
+        let wasMovable = windowDragSuppression.previousMovableStateDescription
         let nowMovable = window.map { String($0.isMovable) } ?? "nil"
         let windowOrigin = window.map { formatPoint($0.frame.origin) } ?? "nil"
         dlog("folder.mouseDown dir=\(directory) point=\(formatPoint(localPoint)) firstResponder=\(responderDesc) wasMovable=\(wasMovable) nowMovable=\(nowMovable) windowOrigin=\(windowOrigin)")
@@ -1141,37 +1139,26 @@ final class DraggableFolderNSView: NSView, NSDraggingSource {
     }
 
     private func restoreWindowMovableStateIfNeeded() {
-        guard didArmWindowDragSuppression || previousWindowMovableState != nil else { return }
-        let targetWindow = suppressedWindow ?? window
-        let depthAfter = endWindowDragSuppression(window: targetWindow)
-        restoreWindowDragging(window: targetWindow, previousMovableState: previousWindowMovableState)
-        self.previousWindowMovableState = nil
-        self.suppressedWindow = nil
-        self.didArmWindowDragSuppression = false
         #if DEBUG
-        let nowMovable = targetWindow.map { String($0.isMovable) } ?? "nil"
-        dlog("folder.dragSuppression restore depth=\(depthAfter) nowMovable=\(nowMovable)")
+        guard let released = windowDragSuppression.restore(fallbackWindow: window) else { return }
+        let nowMovable = released.window.map { String($0.isMovable) } ?? "nil"
+        dlog("folder.dragSuppression restore depth=\(released.depth) nowMovable=\(nowMovable)")
+        #else
+        windowDragSuppression.restore(fallbackWindow: window)
         #endif
     }
 
     private func maybeDisableWindowDraggingEarly(trigger: String) {
-        guard !didArmWindowDragSuppression else { return }
+        guard !windowDragSuppression.isArmed else { return }
         guard let eventType = NSApp.currentEvent?.type,
               eventType == .leftMouseDown || eventType == .leftMouseDragged else {
             return
         }
         guard let currentWindow = window else { return }
 
-        didArmWindowDragSuppression = true
-        suppressedWindow = currentWindow
-        let suppressionDepth = beginWindowDragSuppression(window: currentWindow) ?? 0
-        if currentWindow.isMovable {
-            previousWindowMovableState = temporarilyDisableWindowDragging(window: currentWindow)
-        } else {
-            previousWindowMovableState = nil
-        }
+        let suppressionDepth = windowDragSuppression.arm(window: currentWindow)
         #if DEBUG
-        let wasMovable = previousWindowMovableState.map(String.init) ?? "nil"
+        let wasMovable = windowDragSuppression.previousMovableStateDescription
         let nowMovable = String(currentWindow.isMovable)
         dlog(
             "folder.dragSuppression trigger=\(trigger) event=\(eventType) depth=\(suppressionDepth) wasMovable=\(wasMovable) nowMovable=\(nowMovable)"

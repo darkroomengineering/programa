@@ -1306,13 +1306,15 @@ private final class SessionWALWriter {
 
 final class SessionWALStore {
     /// Per-surface userdata handed to the C callback as `userdata` via
-    /// `Unmanaged`. Holds ONLY the ring buffer and a stable id string —
+    /// `Unmanaged`. Holds ONLY the ring buffer, the raw-output journal slot
+    /// (`terminal_stream_ring.h`, freed with its ring here) and a stable id string —
     /// never a reference to Swift UI/runtime objects, since the callback
     /// must never touch anything that can lock (beyond the ring buffer's
     /// own short critical section) or allocate.
     final class Context {
         let surfaceId: String
         let ringBuffer: SessionWALRingBuffer
+        let streamSlot: UnsafeMutablePointer<programa_stream_slot>? = programa_stream_slot_create()
 
         init(surfaceId: String, onBytesAvailable: (() -> Void)? = nil) {
             self.surfaceId = surfaceId
@@ -1322,6 +1324,8 @@ final class SessionWALStore {
                 onBytesAvailable: onBytesAvailable
             )
         }
+
+        deinit { programa_stream_slot_destroy(streamSlot) }
     }
 
     static let shared = SessionWALStore()
@@ -2069,8 +2073,8 @@ final class SessionWALStore {
 
 /// C callback registered via `ghostty_surface_set_pty_tee_cb`. Runs on
 /// ghostty's io-reader thread before the VT parser; this must stay
-/// allocation/lock-free from ghostty's point of view. This body does exactly
-/// one thing: hand the bytes to the preallocated ring buffer. Nothing else —
+/// allocation/lock-free from ghostty's point of view. This body only hands
+/// the bytes to the preallocated ring buffer and the stream slot. Nothing else —
 /// no dlog, no DispatchQueue, no file I/O, no Swift runtime calls that can
 /// allocate or reach back into ghostty.
 private func sessionWALPTYTeeCallback(
@@ -2082,4 +2086,5 @@ private func sessionWALPTYTeeCallback(
     let context = Unmanaged<SessionWALStore.Context>.fromOpaque(userdata).takeUnretainedValue()
     let buf = UnsafeRawPointer(bytes).assumingMemoryBound(to: UInt8.self)
     context.ringBuffer.append(buf, Int(len))
+    programa_stream_slot_write(context.streamSlot, buf, Int(len))
 }

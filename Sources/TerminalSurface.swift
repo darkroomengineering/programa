@@ -337,6 +337,8 @@ final class TerminalSurface: Identifiable, ObservableObject {
     /// after `ghostty_surface_new` succeeds; cleared + released at every
     /// teardown site paired with `surfaceCallbackContext` below.
     private var outputTapContext: Unmanaged<SessionWALStore.Context>?
+    /// The registered tap's context, which owns the raw-output journal slot (`TerminalStreamHub`); nil until the tee is registered.
+    var outputStreamContext: SessionWALStore.Context? { outputTapContext?.takeUnretainedValue() }
     /// Issue #182 slice 1 (`Sources/SessionEscrow.swift`): guards
     /// `attemptSessionEscrow` so the PTY master fd is dup'd and handed to
     /// the escrow holder at most once per surface, never on a timer. Set
@@ -680,6 +682,14 @@ final class TerminalSurface: Identifiable, ObservableObject {
                 restoredSurfaceCreateQueue = .active(pending: pending)
             }
             return true
+        }
+    }
+
+    /// Whether restored terminals are still waiting for their one-per-turn creation.
+    static var hasPendingRestoredSurfaceCreations: Bool {
+        switch restoredSurfaceCreateQueue {
+        case .idle: return false
+        case .active: return true
         }
     }
 
@@ -2753,8 +2763,16 @@ final class TerminalSurface: Identifiable, ObservableObject {
         return ghostty_surface_needs_confirm_quit(surface)
     }
 
+    /// Every caller of the send functions below is on the main thread; this class is not
+    /// annotated, so an off-main call skips the gate instead of trapping.
+    private func sendHeldResumeFirst() {
+        guard Thread.isMainThread else { return }
+        MainActor.assumeIsolated { AgentResumeLaunchGate.releaseBeforeInput(to: self) }
+    }
+
     func sendText(_ text: String) {
         guard let data = text.data(using: .utf8), !data.isEmpty else { return }
+        sendHeldResumeFirst()
         guard let surface = surface else {
             enqueuePendingSocketInput(.text(data))
             requestBackgroundSurfaceStartIfNeeded()
@@ -2769,6 +2787,7 @@ final class TerminalSurface: Identifiable, ObservableObject {
     /// newlines become spaces and the text arrives as one line at the prompt.
     func sendPaste(_ text: String) {
         guard !text.isEmpty else { return }
+        sendHeldResumeFirst()
         guard let surface = surface else {
             enqueuePendingSocketInput(.paste(text))
             requestBackgroundSurfaceStartIfNeeded()
@@ -2805,6 +2824,7 @@ final class TerminalSurface: Identifiable, ObservableObject {
     @discardableResult
     func sendNamedKey(_ keyName: String) -> Bool {
         guard let event = pendingKeyEvent(for: keyName) else { return false }
+        sendHeldResumeFirst()
         if let surface = surface {
             sendKeyEvent(surface: surface, keycode: event.keycode, mods: event.mods)
         } else {
@@ -2862,6 +2882,7 @@ final class TerminalSurface: Identifiable, ObservableObject {
         }
         flushBuffered()
         guard !segments.isEmpty else { return true }
+        sendHeldResumeFirst()
 
         guard let surface = surface else {
             var evicted = false
@@ -3188,6 +3209,20 @@ final class TerminalSurface: Identifiable, ObservableObject {
 #endif
         return evictedItems > 0
     }
+
+#if DEBUG
+    /// What a terminal that has not started yet will receive, in order: text as is, keys as
+    /// `<name>`.
+    func debugPendingSocketInput() -> [String] {
+        pendingSocketInputQueue.map { input in
+            switch input {
+            case .text(let data): return String(decoding: data, as: UTF8.self)
+            case .keyText(let text), .paste(let text): return text
+            case .key(let event): return "<\(event.label)>"
+            }
+        }
+    }
+#endif
 
     private func flushPendingSocketInputIfNeeded() {
         guard let surface = surface, !pendingSocketInputQueue.isEmpty else { return }

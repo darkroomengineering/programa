@@ -144,6 +144,7 @@ enum SettingsReset {
             QuitWarningSettings.warnBeforeQuitKey: QuitWarningSettings.defaultWarnBeforeQuit,
             LastPaneCloseWarningSettings.confirmCloseLastPaneKey: LastPaneCloseWarningSettings.defaultConfirmCloseLastPane,
             AgentAutoResumeSettings.autoResumeAgentsKey: AgentAutoResumeSettings.defaultAutoResumeAgents,
+            AgentAutoResumeSettings.resumeAfterRestoreKey: AgentAutoResumeSettings.defaultResumeAfterRestore,
             LeftoverProcessReaperSettings.reapLeftoverAgentProcessesKey: LeftoverProcessReaperSettings.defaultReapLeftoverAgentProcesses,
             KeepAwakeSettings.keepAwakeKey: KeepAwakeSettings.defaultKeepAwake,
             CommandPaletteSwitcherSearchSettings.searchAllSurfacesKey: CommandPaletteSwitcherSearchSettings.defaultSearchAllSurfaces,

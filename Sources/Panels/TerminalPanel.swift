@@ -144,6 +144,7 @@ final class TerminalPanel: Panel, ObservableObject {
         // cannot remain above other panes after split close.
         surface.beginPortalCloseLifecycle(reason: "panel.close")
         AgentSupervisionRegistry.shared.cancelClaims(surfaceId: id)
+        AgentResumeLaunchGate.cancel(panelId: id)
 #if DEBUG
         let frame = String(format: "%.1fx%.1f", hostedView.frame.width, hostedView.frame.height)
         let bounds = String(format: "%.1fx%.1f", hostedView.bounds.width, hostedView.bounds.height)
