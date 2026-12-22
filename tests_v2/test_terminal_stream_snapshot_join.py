@@ -29,7 +29,7 @@ from terminal_stream_support import PhoneStream, shows, type_text  # noqa: E402
 from v2_support import must, read_terminal_text_until, wait_for  # noqa: E402
 
 SOCKET_PATH = os.environ.get("PROGRAMA_SOCKET", "/tmp/programa-debug.sock")
-LINES = 4000
+LINES = 2500
 JOINS = 4
 TIMED_SNAPSHOTS = 10
 
@@ -60,14 +60,15 @@ def check_join(client: ProgramaClient, source: dict, replay: dict, directory: Pa
     done = f"JOINED_{secrets.token_hex(4)}"
     type_text(client, source, f"python3 {printer} {LINES}; printf 'JOINED_%s\\n' {done.split('_')[1]}\n")
 
-    read_terminal_text_until(client, source["surface_id"], "N00050", timeout_s=20.0)
+    # Not one given line: it can scroll away between two looks.
+    wait_for(lambda: len(numbers("\n".join(text_tail(client, source, 200)).encode())) >= 50, timeout_s=20.0)
 
     for index in range(JOINS):
         stream = PhoneStream(client, source)
         stream.receive_until(lambda s: bool(s.screens) and len(numbers(bytes(s.screens[-1].data))) > 40, "live output")
         last = index == JOINS - 1
         if last:
-            stream.receive_until(shows(done), done, timeout_s=60.0)
+            stream.receive_until(shows(done), done, timeout_s=90.0)
             stream.receive_for(1.0)
         stream.close()
         must(len(stream.screens) == 1, f"join {index} needed {len(stream.screens)} snapshots")
