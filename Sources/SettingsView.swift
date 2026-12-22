@@ -16,6 +16,8 @@ enum SettingsWindowMetrics {
 struct SettingsRootView: View {
     @ObservedObject var navigation: SettingsNavigationModel
     @StateObject private var settingsFileStatus = SettingsFileStatusModel()
+    /// Height of the title bar and toolbar over the window's content.
+    @State private var titlebarHeight: CGFloat = 0
 
     var body: some View {
         NavigationSplitView {
@@ -24,6 +26,16 @@ struct SettingsRootView: View {
         } detail: {
             SettingsDetail(category: navigation.state.category)
                 .id(navigation.state.category)
+        }
+        // SwiftUI replaces the window's `contentMinSize` with this view's smallest size plus the title bar.
+        .frame(
+            minWidth: SettingsWindowMetrics.minContentSize.width,
+            minHeight: SettingsWindowMetrics.minContentSize.height - titlebarHeight
+        )
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+        } action: { height in
+            titlebarHeight = height
         }
         .toggleStyle(.switch)
         .environmentObject(navigation)
@@ -738,7 +750,17 @@ struct ThemePicker: View {
                                     cornerRadius: ThemePickerRow.thumbnailCornerRadius + ringWidth,
                                     style: .continuous
                                 )
-                                .strokeBorder(ringColor(isSelected: isSelected, mode: mode), lineWidth: ringWidth)
+                                .strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: ringWidth)
+                            )
+                            // Outside the selection ring, so the selected theme shows focus too.
+                            .overlay(
+                                RoundedRectangle(
+                                    cornerRadius: ThemePickerRow.thumbnailCornerRadius + ringWidth * 2,
+                                    style: .continuous
+                                )
+                                .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: ringWidth)
+                                .padding(-ringWidth)
+                                .opacity(focusedMode == mode ? 1 : 0)
                             )
 
                         Text(mode.displayName)
@@ -749,23 +771,13 @@ struct ThemePicker: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .focusable()
+                .singleKeyboardStop { onSelect(mode) }
                 .focused($focusedMode, equals: mode)
                 .focusEffectDisabled()
-                .onKeyPress(.space) {
-                    onSelect(mode)
-                    return .handled
-                }
                 .accessibilityLabel(mode.displayName)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
-    }
-
-    private func ringColor(isSelected: Bool, mode: AppearanceMode) -> Color {
-        if isSelected { return .accentColor }
-        if focusedMode == mode { return Color(nsColor: .keyboardFocusIndicatorColor) }
-        return .clear
     }
 
     @ViewBuilder

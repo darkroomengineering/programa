@@ -102,8 +102,19 @@ struct SidebarQuotaFooter: View {
             }
         }
         .frame(width: 280)
+        // The limit sits inside `fixedSize` so the scroll view gets the limited
+        // height. The other way round it takes its full height and can't scroll.
+        .frame(maxHeight: Self.maxHeight, alignment: .top)
         .fixedSize(horizontal: false, vertical: true)
-        .frame(maxHeight: 480, alignment: .top)
+    }
+
+    /// The popover opens beside the sidebar of the key window, so that window's
+    /// screen decides how tall it can get. The margin leaves room for the
+    /// popover's own frame and a gap at the screen edges.
+    private static var maxHeight: CGFloat {
+        let screenMargin: CGFloat = 40
+        guard let screen = NSScreen.main else { return 480 }
+        return max(screen.visibleFrame.height - screenMargin, 240)
     }
 
     @ViewBuilder

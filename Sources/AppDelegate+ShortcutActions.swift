@@ -235,12 +235,15 @@ extension AppDelegate {
         }
 
         // Surface navigation (legacy Ctrl+Tab support). Not driven by KeyboardShortcutSettings.Action,
-        // so it can't live in the tables.
-        if matchTabShortcut(event: event, shortcut: StoredShortcut(key: "\t", command: false, shift: false, option: false, control: true)) {
+        // so it can't live in the tables. A window without surfaces, such as Settings, keeps the keys:
+        // Control-Tab is how the keyboard leaves a text editor.
+        if matchTabShortcut(event: event, shortcut: StoredShortcut(key: "\t", command: false, shift: false, option: false, control: true)),
+           !programaWindowShouldOwnCloseShortcut(event.window ?? NSApp.keyWindow) {
             tabManager?.selectNextSurface()
             return true
         }
-        if matchTabShortcut(event: event, shortcut: StoredShortcut(key: "\t", command: false, shift: true, option: false, control: true)) {
+        if matchTabShortcut(event: event, shortcut: StoredShortcut(key: "\t", command: false, shift: true, option: false, control: true)),
+           !programaWindowShouldOwnCloseShortcut(event.window ?? NSApp.keyWindow) {
             tabManager?.selectPreviousSurface()
             return true
         }
