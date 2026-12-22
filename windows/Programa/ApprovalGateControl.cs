@@ -10,6 +10,8 @@ internal static class ApprovalGateControl
     internal static readonly string[] Methods = ["gate.open", "gate.list", "gate.resolve"];
 
     private const int MaxTitleChars = 256, MaxSummaryChars = 4000, MaxDiffSummaryChars = 4000, MaxPrLabelChars = 128, MaxNoteChars = 2000, MaxFeedbackChars = 4000;
+    // One character can hold any number of combining marks, so characters alone bound nothing.
+    private const int MaxTitleBytes = 1024, MaxSummaryBytes = 16384;
     private const int MaxReceiptSummaryChars = 2000, MaxReceiptCommandChars = 1000, MaxReceiptArtifactPathChars = 1024;
     private static readonly string[] StateKinds = ["pending", "approved", "changes_requested", "held", "superseded"];
 
@@ -34,8 +36,10 @@ internal static class ApprovalGateControl
 
         var title = Trimmed(p, "title") ?? throw Invalid("title is required and must be non-empty");
         if (Chars(title) > MaxTitleChars) throw Invalid($"title exceeds maximum length of {MaxTitleChars} characters");
+        if (Utf8Text.Bytes(title) > MaxTitleBytes) throw Invalid($"title exceeds maximum length of {MaxTitleBytes} UTF-8 bytes");
         var summary = Trimmed(p, "summary") ?? throw Invalid("summary is required and must be non-empty");
         if (Chars(summary) > MaxSummaryChars) throw Invalid($"summary exceeds maximum length of {MaxSummaryChars} characters");
+        if (Utf8Text.Bytes(summary) > MaxSummaryBytes) throw Invalid($"summary exceeds maximum length of {MaxSummaryBytes} UTF-8 bytes");
         var diffSummary = OptionalText(p, "diff_summary", MaxDiffSummaryChars);
         var prLabel = OptionalText(p, "pr_label", MaxPrLabelChars);
 
@@ -136,6 +140,8 @@ internal static class ApprovalGateControl
                 verdict = item.GetProperty("verdict").ValueKind == JsonValueKind.String
                     ? UltronProofNames.ParseVerdict(item.GetProperty("verdict").GetString()!.Trim().ToLowerInvariant()) ?? throw Invalid($"{at}.verdict must be one of: pass, fail, cannot_tell")
                     : throw Invalid($"{at}.verdict must be one of: pass, fail, cannot_tell");
+            // A command that exited with an error did not pass, whatever the agent says of it.
+            if (verdict == UltronProofVerdict.Pass && exitCode is not (null or 0)) verdict = UltronProofVerdict.Fail;
             var recordedAt = now;
             if (Has(item, "recorded_at"))
                 recordedAt = item.GetProperty("recorded_at").ValueKind == JsonValueKind.String && PersistedJson.ParseIso(item.GetProperty("recorded_at").GetString()) is { } date
