@@ -1,0 +1,16 @@
+import Foundation
+
+/// What an edit to a multi-line draft means when the keyboard's return key says Send. A multi-line field answers
+/// that key by adding a line break to the draft and reports no submit, so the break is the only sign of the key.
+nonisolated enum SendKeyEdit: Equatable, Sendable {
+    /// Any other edit. The draft stays as edited.
+    case text
+    /// The key was pressed on a blank draft. The draft goes back to this and nothing is sent.
+    case ignored(String)
+    /// The key was pressed. This is the draft to send, without the line break.
+    case send(String)
+
+    init(before: String, after: String) {
+        self = .text
+    }
+}
