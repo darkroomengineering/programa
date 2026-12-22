@@ -39,6 +39,10 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
         XCTAssertTrue(window.frame.insetBy(dx: -1, dy: -1).contains(result.frame), "the palette \(result.frame) leaves \(window.frame)")
         XCTAssertTrue(result.isHittable, "the first palette result is not reachable")
         capture("command-palette-smallest")
+        let last = try goToLastPaletteResult()
+        XCTAssertTrue(window.frame.insetBy(dx: -1, dy: -1).contains(last.frame), "the last palette result \(last.frame) leaves \(window.frame)")
+        XCTAssertTrue(element(last.identifier).isHittable, "the last palette result is not reachable")
+        capture("command-palette-last-result")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(waitUntil(5) { !element("CommandPaletteResultRow.0").exists }, "Escape closes the palette")
 
@@ -57,6 +61,30 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
         capture("main-window-large-text")
         app.typeKey("0", modifierFlags: .command)
         XCTAssertTrue(waitUntil(8) { (try? terminalColumns(terminal, "reset")) == columns }, "the text size did not go back")
+    }
+
+    /// Presses Down Arrow until the last palette result is selected, and returns its row. The selection stops
+    /// at the end, so it is there once Down was pressed more often than the highest row number in the list.
+    private func goToLastPaletteResult() throws -> XCUIElementSnapshot {
+        let prefix = "CommandPaletteResultRow."
+        func lowest() throws -> (index: Int, row: XCUIElementSnapshot) {
+            let rows = try app.snapshot().subtree.compactMap { row in
+                row.identifier.hasPrefix(prefix) ? Int(row.identifier.dropFirst(prefix.count)).map { (index: $0, row: row) } : nil
+            }
+            return try XCTUnwrap(rows.max { $0.index < $1.index }, "no palette results")
+        }
+        let start = try lowest()
+        for round in 1...10 {
+            for _ in 0..<30 { app.typeKey(.downArrow, modifierFlags: []) }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            let end = try lowest()
+            guard end.index < round * 30 else { continue }
+            if end.index == start.index, end.row.frame == start.row.frame {
+                throw WalkthroughError("the palette did not scroll past result \(start.index)")
+            }
+            return end.row
+        }
+        throw WalkthroughError("the palette did not end within 300 results")
     }
 
     // MARK: Keyboard
