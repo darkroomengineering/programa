@@ -20,12 +20,20 @@ internal sealed class GlobalChatProviderRunner : IGlobalChatRunner
         "plugins", "remote_control", "remote_plugin", "shell_snapshot", "shell_tool", "tool_suggest", "unified_exec",
     ];
 
+    /// <summary>Ends the providers that are running and refuses new ones, as macOS's endProvidersForQuit. The quit calls
+    /// it, so a chat first opened once the quit began is refused too.</summary>
+    internal static void EndProvidersForQuit() => ProviderProcess.Quit();
+
+    /// <summary>Lets a test undo <see cref="EndProvidersForQuit"/>; the quit state is process-wide.</summary>
+    internal static void ResetQuitForTesting() => ProviderProcess.ResetQuit();
+
     /// <summary>Runs on the thread pool, so starting and reading the CLI never holds up the UI.</summary>
     public Task<GlobalProviderReply> RunAsync(GlobalChatProvider provider, string prompt, string? sessionId, string directory, CancellationToken token) =>
         Task.Run(() => RunTurnAsync(provider, prompt, sessionId, directory, token), CancellationToken.None);
 
     private static async Task<GlobalProviderReply> RunTurnAsync(GlobalChatProvider provider, string prompt, string? sessionId, string directory, CancellationToken token)
     {
+        if (!ProviderProcess.Admits) throw new GlobalProviderException(GlobalProviderRunError.Failed);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(Deadline);
         if (ProviderUsage.FindExecutable(provider.Raw()) is not { } executable) throw new GlobalProviderException(GlobalProviderRunError.ExecutableUnavailable);
@@ -305,7 +313,7 @@ internal sealed class GlobalChatProviderRunner : IGlobalChatRunner
 
     /// <summary>A provider CLI with only the environment it needs (no PROGRAMA_* variables, so it does
     /// not report to a terminal), stdin and stdout piped, at most 4 MB read, killed with its children
-    /// when disposed.</summary>
+    /// when disposed or when Programa quits.</summary>
     private sealed class ProviderProcess : IDisposable
     {
         private static readonly string[] KeptVariables =
@@ -315,8 +323,33 @@ internal sealed class GlobalChatProviderRunner : IGlobalChatRunner
             "TEMP", "TMP", "USERNAME", "USERDOMAIN", "COMPUTERNAME", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS", "LANG", "LC_ALL",
         ];
 
+        private static readonly Lock Gate = new();
+        /// <summary>The running providers, or null once Programa is quitting: nothing new starts then.</summary>
+        private static HashSet<ProviderProcess>? _running = [];
+
         private readonly Process _process;
         private int _received;
+
+        internal static bool Admits
+        {
+            get { lock (Gate) return _running is not null; }
+        }
+
+        internal static void Quit()
+        {
+            HashSet<ProviderProcess>? owned;
+            lock (Gate)
+            {
+                owned = _running;
+                _running = null;
+            }
+            foreach (var provider in owned ?? []) provider.Kill();
+        }
+
+        internal static void ResetQuit()
+        {
+            lock (Gate) _running ??= [];
+        }
 
         private ProviderProcess(Process process) => _process = process;
 
@@ -345,7 +378,13 @@ internal sealed class GlobalChatProviderRunner : IGlobalChatRunner
             // stderr is read and dropped, so a chatty provider never fills the pipe and stalls.
             process.ErrorDataReceived += (_, _) => { };
             process.BeginErrorReadLine();
-            return new ProviderProcess(process);
+            var provider = new ProviderProcess(process);
+            bool admitted;
+            lock (Gate) admitted = _running?.Add(provider) ?? false;
+            if (admitted) return provider;
+            // The quit began while it was starting.
+            provider.Dispose();
+            throw new GlobalProviderException(GlobalProviderRunError.Failed);
         }
 
         internal async Task WriteAsync(byte[] bytes, CancellationToken token)
@@ -396,10 +435,16 @@ internal sealed class GlobalChatProviderRunner : IGlobalChatRunner
             if (_received > OutputLimit) throw new GlobalProviderException(GlobalProviderRunError.Failed);
         }
 
-        public void Dispose()
+        private void Kill()
         {
             try { if (!_process.HasExited) _process.Kill(entireProcessTree: true); }
-            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
+        }
+
+        public void Dispose()
+        {
+            lock (Gate) _running?.Remove(this);
+            Kill();
             _process.Dispose();
         }
     }

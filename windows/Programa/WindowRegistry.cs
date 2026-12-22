@@ -345,6 +345,7 @@ internal static class WindowRegistry
         // The last window: keep the windows that closed with it (a shutdown), then stop.
         SaveAll(includeRecentlyClosed: true, clean: true);
         Companion.WillTerminate();
+        GlobalChatProviderRunner.EndProvidersForQuit();
         AwakeKeeper.Stop();
         _autosave?.Stop();
         _control?.Dispose();
@@ -379,6 +380,7 @@ internal static class WindowRegistry
     {
         SaveAll(clean: true);
         Companion.WillTerminate();
+        GlobalChatProviderRunner.EndProvidersForQuit();
         AwakeKeeper.Stop();
         _quitting = true;
         _autosave?.Stop();
