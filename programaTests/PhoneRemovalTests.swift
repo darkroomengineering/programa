@@ -180,8 +180,17 @@ final class PhoneRemovalTests: XCTestCase {
             "timed out", "closed", "reset by peer", "closed by peer: 0", "closed by peer: 1",
             "aborted by peer: the server refused to accept a new connection",
             "ConnectionLost(ApplicationClosed(ApplicationClose { error_code: 0, reason: b\"\" }))",
+            // A transport close can come from anyone on the network before the Mac has proved who it is.
+            "aborted by peer: programa.access-removed (code 1)",
+            "ConnectionClosed(ConnectionClose { error_code: APPLICATION_ERROR, frame_type: None, reason: b\"programa.access-removed\" })",
         ] {
             XCTAssertFalse(MobileChatWire.saysAccessRemoved(text), text)
+        }
+        for text in [
+            "closed by peer: programa.access-removed (code 1)",
+            "ConnectionLost(ApplicationClosed(ApplicationClose { error_code: 1, reason: b\"programa.access-removed\" }))",
+        ] {
+            XCTAssertTrue(MobileChatWire.saysAccessRemoved(text), text)
         }
     }
 
