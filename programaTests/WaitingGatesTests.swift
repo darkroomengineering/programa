@@ -200,6 +200,12 @@ final class WaitingGatesTests: XCTestCase {
         }
     }
 
+    /// Whether something in the drawn list has the keyboard. The popover ignores plain keys otherwise.
+    private func listHasKeyboard(_ window: NSWindow) -> Bool {
+        let responders = sequence(first: window.firstResponder, next: { $0?.nextResponder }).prefix { $0 != nil }
+        return responders.contains { $0 === window.contentView }
+    }
+
     private func picture(_ window: NSWindow) throws -> Data {
         let view = try XCTUnwrap(window.contentView)
         view.layoutSubtreeIfNeeded()
@@ -248,16 +254,49 @@ final class WaitingGatesTests: XCTestCase {
         XCTAssertEqual(store.gate(id: second)?.state, .changesRequested(feedback: "hi"))
         XCTAssertEqual(store.gate(id: third)?.state, .pending, "a key reached another gate")
 
-        // The popover ignores plain keys once nothing in it has the keyboard.
-        try await wait("the third row takes the keyboard, not \(String(describing: window.firstResponder))") {
-            let responders = sequence(first: window.firstResponder, next: { $0?.nextResponder }).prefix { $0 != nil }
-            return responders.contains { $0 === window.contentView }
-        }
+        try await wait("the third row takes the keyboard, not \(String(describing: window.firstResponder))") { listHasKeyboard(window) }
         // Then Approve, Request Changes and Hold.
         try await tab(window, times: 3)
         try await type(" ", in: window)
         try await wait("the third gate is held") { gates.rows.isEmpty }
         XCTAssertEqual(store.gate(id: third)?.state, .held)
+    }
+
+    /// The gate was decided on the phone or in a terminal while one of its own controls had focus.
+    func testGateSettledElsewhereLeavesTheKeyboardInTheList() async throws {
+        let gates = try makeGates()
+        let first = try openGate("First")
+        let second = try openGate("Second")
+        let third = try openGate("Third")
+        try await wait("the gates") { gates.rows.count == 3 }
+        let window = try await drawForKeyboard(gates)
+        defer { window.orderOut(nil) }
+
+        // On the first row's Approve button when that row leaves.
+        try await tab(window, times: 2)
+        _ = try store.resolve(id: first, outcome: .hold, resolvedBy: .companion)
+        try await wait("the first gate leaves") { gates.rows.map(\.id) == [second, third] }
+        try await wait("the second row takes the keyboard, not \(String(describing: window.firstResponder))") { listHasKeyboard(window) }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(store.gate(id: second)?.state, .pending)
+
+        // From the second row: Approve, then Request Changes. Then in its field when it is settled.
+        try await tab(window, times: 2)
+        try await type(" ", in: window)
+        try await wait("the field takes the keyboard") { window.firstResponder is NSTextView }
+        try await type("hi", in: window)
+        _ = try store.resolve(id: second, outcome: .approve(), resolvedBy: .companion)
+        try await wait("the second gate shows how it ended") {
+            gates.rows.first?.phase == .ended(.settledElsewhere(.approved(note: nil)), feedback: "hi")
+        }
+        try await wait("the second row keeps the keyboard, not \(String(describing: window.firstResponder))") {
+            listHasKeyboard(window) && !(window.firstResponder is NSTextView)
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        try await tab(window)
+        try await type(" ", in: window)
+        try await wait("Dismiss is the next stop") { gates.rows.map(\.id) == [third] }
+        XCTAssertEqual(store.gate(id: third)?.state, .pending, "a key reached another gate")
     }
 
     /// With the real wait and the list on screen throughout: the row below the opened field is
