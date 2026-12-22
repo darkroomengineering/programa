@@ -24,7 +24,7 @@ enum ApprovalRedactor {
     private static let nameEnd = #"[\\"'\])]*\s*"#
 
     /// `sudo` told to read the password from its input.
-    private static let sudoStdin = #"\bsudo\s+(?:-[A-Za-z-]+(?:[=\s]+[^\s-]\S*)?\s+)*?(?:-[A-Za-z]*S|--stdin)(?![\w-])"#
+    private static let sudoStdin = #"\bsudo\s+(?:-[A-Za-z-]+(?:(?:=|\s+)[^\s-]\S*)?\s+)*?(?:-[A-Za-z]*S|--stdin)(?![\w-])"#
 
     /// Whether `text` hands a tool a secret from a place no pattern can point at, such as `cat file | sudo -S`.
     static func readsSecretElsewhere(_ text: String) -> Bool {
