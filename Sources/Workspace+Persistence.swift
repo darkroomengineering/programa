@@ -313,7 +313,8 @@ extension Workspace {
             terminalSnapshot = SessionTerminalPanelSnapshot(
                 workingDirectory: panelDirectories[panelId],
                 scrollback: resolvedScrollback,
-                programStatusTokenDigest: terminalPanel.surface.programStatusTokenDigest
+                programStatusTokenDigest: terminalPanel.surface.programStatusTokenDigest,
+                reviewComments: terminalPanel.unopenedReview.flatMap { $0.comments.isEmpty ? nil : $0.comments }
             )
             markdownSnapshot = nil
             reviewSnapshot = nil
@@ -881,6 +882,11 @@ extension Workspace {
 
         if snapshot.type == .terminal, let agentResume = snapshot.agentResume {
             AgentResumeStore.shared.restore(agentResume, panelId: panelId)
+        }
+
+        if let comments = snapshot.terminal?.reviewComments, let terminalPanel = terminalPanel(for: panelId) {
+            unopenedReview(for: terminalPanel, directory: panelDirectories[panelId] ?? currentDirectory)
+                .restoreComments(comments)
         }
 
         if let ttyName = normalizedSidebarTTYName(snapshot.ttyName) {

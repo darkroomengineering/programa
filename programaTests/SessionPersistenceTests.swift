@@ -113,6 +113,14 @@ final class SessionPersistenceTests: XCTestCase {
             ReviewComment(filePath: "App.swift", startLine: 1, text: "Draft")
         }
         XCTAssertNil(SessionPersistenceStore.decodeSnapshot(from: try JSONEncoder().encode(snapshot)))
+
+        // The comments a terminal keeps while its review is not open follow the same rules.
+        snapshot.windows[0].tabManager.workspaces[0].panels[index].review?.comments = []
+        let terminal = try XCTUnwrap(snapshot.windows[0].tabManager.workspaces[0].panels.firstIndex(where: { $0.type == .terminal }))
+        snapshot.windows[0].tabManager.workspaces[0].panels[terminal].terminal?.reviewComments = [comment]
+        XCTAssertNotNil(SessionPersistenceStore.decodeSnapshot(from: try JSONEncoder().encode(snapshot)))
+        snapshot.windows[0].tabManager.workspaces[0].panels[terminal].terminal?.reviewComments = [comment, comment]
+        XCTAssertNil(SessionPersistenceStore.decodeSnapshot(from: try JSONEncoder().encode(snapshot)))
     }
 
     private struct LegacyPersistedWindowGeometry: Codable {

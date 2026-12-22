@@ -6,6 +6,12 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 
 ## [Unreleased]
 
+### Changed
+- **Comment on a diff from the phone without opening Review (macOS):** A comment you add on the phone is now kept when the Review panel isn't open on your Mac, and nothing opens. Send Review and Ask to Fix use it, and the panel shows it when you open Review for that terminal. Comments survive a restart and go away when you close the terminal. This works with every value of `app.reviewPanel`; with `agentsToo` a phone comment still opens the panel.
+
+### Fixed
+- **Allow (Enter) on the phone waits while you type at the Mac (macOS):** When the phone answers an approval from the terminal view, it no longer sends Return into text someone is typing at that prompt. The phone says the prompt changed, nothing is sent, and the prompt stays open.
+
 ## [0.17.0] - 2026-12-17
 
 ### Added

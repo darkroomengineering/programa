@@ -163,10 +163,7 @@ final class CompanionWorkspaceService {
             if workspaces.isShowingAuthPrompt(workspaceID: workspaceID, surfaceID: surfaceID) {
                 return .failure(.authPrompt)
             }
-            if let promptID, !workspaces.isShowing(promptID: promptID, workspaceID: workspaceID, surfaceID: surfaceID) {
-                return .failure(.stale)
-            }
-            guard workspaces.deliver(input, id: id, workspaceID: workspaceID, surfaceID: surfaceID) else {
+            guard workspaces.deliver(input, id: id, workspaceID: workspaceID, surfaceID: surfaceID, promptID: promptID) else {
                 return .failure(.stale)
             }
             return .inputDelivered

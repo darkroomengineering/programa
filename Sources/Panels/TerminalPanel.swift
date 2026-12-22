@@ -17,6 +17,11 @@ final class TerminalPanel: Panel, ObservableObject {
 
     private(set) var workspaceId: UUID
 
+    /// The uncommitted review of this terminal while no pane shows it: it holds the comments the phone added.
+    /// `Workspace.newReviewSplit` opens this same panel when the person asks for the review. It lives here, not in
+    /// `Workspace.panels`, so it moves with the terminal and goes when the terminal closes.
+    var unopenedReview: ReviewPanel?
+
     @Published private(set) var title: String = "Terminal"
 
     @Published private(set) var directory: String = ""
@@ -117,6 +122,7 @@ final class TerminalPanel: Panel, ObservableObject {
     func updateWorkspaceId(_ newWorkspaceId: UUID) {
         workspaceId = newWorkspaceId
         surface.updateWorkspaceId(newWorkspaceId)
+        unopenedReview?.updateWorkspaceId(newWorkspaceId)
     }
 
     func focus() {
