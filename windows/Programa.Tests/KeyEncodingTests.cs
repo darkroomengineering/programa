@@ -53,6 +53,21 @@ public sealed class KeyEncodingTests
         Assert.AreEqual("", TerminalView.WithoutKeyEchoes("b", pending));
         Assert.AreEqual(0, pending.Count);
     }
+
+    [TestMethod]
+    public void AKeyTheTextBoxNeverReportedSwallowsNoLaterText()
+    {
+        var pending = new Queue<uint>(['a']);
+        // At the next key event the text box is still empty, so no copy of the key is coming.
+        Assert.AreEqual("", TerminalView.WithoutKeyEchoes("", pending));
+        Assert.AreEqual("apple", TerminalView.WithoutKeyEchoes("apple", pending));
+        for (var key = 0; key < 1000; key++)
+        {
+            Assert.AreEqual("", TerminalView.WithoutKeyEchoes("", pending));
+            pending.Enqueue('x');
+        }
+        Assert.AreEqual(1, pending.Count);
+    }
 }
 
 [TestClass]
