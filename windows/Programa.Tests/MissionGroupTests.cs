@@ -55,11 +55,12 @@ public sealed class MissionGroupTests
         public void Dispose() => _core.Dispose();
     }
 
-    private static void Refuses(Window window, string json, string code, string? elsewhere = null)
+    private static void Refuses(Window window, string json, string code, string? elsewhere = null, string? message = null)
     {
         var before = window.Snapshot;
         var error = Assert.ThrowsExactly<ControlException>(() => window.Set(json, elsewhere), json);
         Assert.AreEqual(code, error.Code, json);
+        if (message is not null) Assert.AreEqual(message, error.Message, json);
         Assert.AreSame(before, window.Snapshot, $"{json} must change nothing");
     }
 
@@ -126,7 +127,16 @@ public sealed class MissionGroupTests
         Refuses(window, """{"workspace_id":"gone","parent_workspace_id":"lead"}""", "not_found");
         Refuses(window, """{"workspace_id":"gone","parent_workspace_id":null}""", "not_found");
         Refuses(window, """{"workspace_id":"worker","parent_workspace_id":"gone"}""", "not_found");
-        Refuses(window, """{"workspace_id":"worker","parent_workspace_id":"there"}""", "invalid_params", elsewhere: "there");
+    }
+
+    [TestMethod]
+    public void WorkspacesOfDifferentWindowsAreRefusedAsOnMacOS()
+    {
+        using var window = new Window("lead", "worker");
+        Refuses(window, """{"workspace_id":"worker","parent_workspace_id":"there"}""", "invalid_params", elsewhere: "there",
+            message: "Both workspaces must be in the same window");
+        Assert.IsNull(window["worker"].ParentId);
+        Assert.IsNull(window.Groups.Saved());
     }
 
     [TestMethod]
@@ -159,10 +169,11 @@ public sealed class MissionGroupTests
         using var window = new Window("lead", "worker", "folder");
         window.Group("worker", "lead");
         Assert.IsFalse(window.IsFolder("lead"));
-        // A folder without worktrees of its own still cannot be nested.
+        // Only children keep a workspace from being nested, as on macOS: a folder still without any can be.
         window.Apply(new { command = "set_workspace_worktree_folder", workspace_id = "folder", repo = @"C:\src\repo" });
         Assert.IsTrue(window.IsFolder("folder"));
-        Refuses(window, """{"workspace_id":"folder","parent_workspace_id":"lead"}""", "invalid_params");
+        window.Group("folder", "lead");
+        Assert.AreEqual("lead", window["folder"].ParentId);
     }
 
     [TestMethod]
