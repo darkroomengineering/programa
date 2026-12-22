@@ -193,6 +193,58 @@ final class PhoneReviewCommentTests: XCTestCase {
         }
     }
 
+    /// The phone's view of the diff, held between git's answer and the moment it is used.
+    private func whileADiffWaits(_ fixture: Fixture, _ body: () async throws -> Void) async throws {
+        let (answered, answer) = AsyncStream<Void>.makeStream()
+        let (released, release) = AsyncStream<Void>.makeStream()
+        let workspaceID = fixture.workspace.id
+        let surfaceID = fixture.surfaceID
+        let waiting = Task { @MainActor in
+            await GlobalChatDiffActions.diff(
+                workspaceID: workspaceID, surfaceID: surfaceID, workspaces: .shared,
+                isAuthorized: {
+                    answer.finish()
+                    for await _ in released {}
+                    return true
+                }
+            )
+        }
+        for await _ in answered {}
+        do { try await body() } catch {
+            release.finish()
+            throw error
+        }
+        release.finish()
+        guard case .diff = await waiting.value else { return XCTFail("the diff that waited was refused") }
+    }
+
+    func testAnOlderDiffDoesNotReplaceANewerOne() async throws {
+        try await withFixture { fixture in
+            _ = await fixture.comment("a.txt", "check this line")
+            try await whileADiffWaits(fixture) {
+                try configFixtureGit(["restore", "a.txt"], in: fixture.repository)
+                let newer = await fixture.shown()
+                XCTAssertEqual(newer.map(\.isStale), [true])
+            }
+            // The panel opens with what the kept review knows, before its own diff arrives.
+            let panel = try XCTUnwrap(fixture.workspace.newReviewSplit(from: fixture.surfaceID, orientation: .horizontal))
+            XCTAssertEqual(panel.comments.map(\.isStale), [true], "the older diff still had the line")
+            XCTAssertFalse(panel.files.contains { $0.displayPath == "a.txt" }, "the older diff still had the file")
+        }
+    }
+
+    func testADiffOfTheFolderTheTerminalLeftMarksNothing() async throws {
+        try await withFixture { fixture in
+            let other = try XCTUnwrap(fixture.otherRoots().first)
+            _ = await fixture.comment("a.txt", "check this line")
+            try configFixtureGit(["restore", "a.txt"], in: fixture.repository)
+            try await whileADiffWaits(fixture) { fixture.move(to: other) }
+            fixture.move(to: fixture.repository)
+            let panel = try XCTUnwrap(fixture.workspace.newReviewSplit(from: fixture.surfaceID, orientation: .horizontal))
+            XCTAssertEqual(panel.comments.map(\.isStale), [false], "marked while the terminal was in another worktree")
+        }
+    }
+
     /// A comment belongs to the worktree it was made in. While the terminal is in another one it is not shown, sent
     /// or marked there, and it is back when the terminal is.
     func testAKeptCommentStaysWithItsWorktree() async throws {
