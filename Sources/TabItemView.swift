@@ -2403,8 +2403,13 @@ private struct SidebarMetadataEntryRow: View {
         if let raw = entry.color, let explicit = Color(hex: raw) {
             return explicit
         }
-        return isActive ? .white.opacity(0.8) : .secondary
+        return plainColor
     }
+
+    private var plainColor: Color { isActive ? .white.opacity(0.8) : .secondary }
+
+    /// Mission progress keeps its color on the icon, so its words stay readable at this size.
+    private var textColor: Color { entry.isMissionProgress ? plainColor : foregroundColor }
 
     private var iconView: AnyView? {
         guard let iconRaw = entry.icon?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -2442,11 +2447,11 @@ private struct SidebarMetadataEntryRow: View {
            ) {
             Text(attributed)
                 .underline(underlined)
-                .foregroundColor(foregroundColor)
+                .foregroundColor(textColor)
         } else {
             Text(display)
                 .underline(underlined)
-                .foregroundColor(foregroundColor)
+                .foregroundColor(textColor)
         }
     }
 }
