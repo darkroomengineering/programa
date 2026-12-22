@@ -205,28 +205,33 @@ extension WalkthroughUITestCase {
         return title.subtree.map(\.spokenText).first { !$0.isEmpty }
     }
 
-    /// Checks that VoiceOver has a name for every control: its own, or the title it is linked to. A control
-    /// that only has text beside it does not pass. It is listed as unverified, in the log and in an
-    /// attachment. A control without any text is returned as a problem.
+    /// Controls that may have nothing but text beside them, by their `summary`, each with the reason why.
+    /// Empty while every control of every pane has a name VoiceOver can read.
+    private static let namelessForAReason: [String: String] = [:]
+
+    /// Checks that VoiceOver has a name for every control: its own, or the title it is linked to. Any other
+    /// control is returned as a problem, unless `namelessForAReason` lists it.
     func checkNames(_ controls: [SettingsPane.Control], in what: String, of window: XCUIElement) -> [String] {
         var linked: [String] = []
-        var unverified: [String] = []
+        var excepted: [String] = []
         var problems: [String] = []
         for control in controls where !control.hasOwnName {
             if let title = linkedTitle(of: control, in: window) {
                 linked.append("\(control.summary): linked to “\(title)”")
             } else if control.name.isEmpty {
                 problems.append("\(what): control without a name: type \(control.type.rawValue) at \(control.frame)")
+            } else if let reason = Self.namelessForAReason[control.summary] {
+                excepted.append("\(control.summary): \(reason)")
             } else {
-                unverified.append(control.summary)
+                problems.append("\(what): only text beside it, no name: \(control.summary) at \(control.frame)")
             }
         }
         let own = controls.filter(\.hasOwnName)
         attach((own.map(\.summary) + linked).joined(separator: "\n"), named: "verified names: \(what)")
-        if !unverified.isEmpty { attach(unverified.joined(separator: "\n"), named: "unverified names: \(what)") }
+        if !excepted.isEmpty { attach(excepted.joined(separator: "\n"), named: "excepted names: \(what)") }
         // An activity's name is printed in the test's log.
-        XCTContext.runActivity(named: "Names in \(what): \(own.count) own, \(linked.count) linked, \(unverified.count) unverified"
-            + (unverified.isEmpty ? "" : ": " + unverified.joined(separator: "; "))) { _ in }
+        XCTContext.runActivity(named: "Names in \(what): \(own.count) own, \(linked.count) linked, \(excepted.count) excepted, "
+            + "\(problems.count) missing") { _ in }
         return problems
     }
 
