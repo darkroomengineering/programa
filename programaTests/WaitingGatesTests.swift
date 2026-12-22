@@ -25,6 +25,9 @@ final class WaitingGatesTests: XCTestCase {
     private var openWorkspaces: Set<UUID> = []
     private var announcements: [String] = []
     private var opened = 0
+    /// The double-click intervals under way while `holdsIntervals` is set. Otherwise each is over at once.
+    private var intervals: [@MainActor () -> Void] = []
+    private var holdsIntervals = false
 
     override func tearDown() {
         if let directory { try? FileManager.default.removeItem(at: directory) }
@@ -58,19 +61,32 @@ final class WaitingGatesTests: XCTestCase {
                     ? .init(workspaceID: gate.workspaceID, surfaceID: gate.surfaceID, workspaceTitle: "Mission")
                     : nil
             },
-            announce: { [unowned self] in announcements.append($0) }
+            announce: { [unowned self] in announcements.append($0) },
+            afterDoubleClick: { [unowned self] done in
+                if holdsIntervals { intervals.append(done) } else { done() }
+            }
         )
+    }
+
+    private func finishIntervals() {
+        let due = intervals
+        intervals = []
+        for done in due { done() }
     }
 
     /// Each gate is a minute newer than the one opened before it.
     @discardableResult
-    private func openGate(_ title: String, in workspaceID: UUID? = nil, supersede: Bool = false) throws -> UUID {
+    private func openGate(
+        _ title: String, summary: String = "Step finished", prLabel: String? = nil,
+        in workspaceID: UUID? = nil, supersede: Bool = false
+    ) throws -> UUID {
         opened += 1
         return try store.open(
             workspaceID: workspaceID ?? workspace,
             surfaceID: surface,
             title: title,
-            summary: "Summary of \(title)",
+            summary: summary,
+            prLabel: prLabel,
             supersedePending: supersede,
             createdAt: Date(timeIntervalSince1970: 1_760_000_000 + Double(opened) * 60)
         ).id
@@ -85,13 +101,13 @@ final class WaitingGatesTests: XCTestCase {
 
     // MARK: - What is listed
 
-    func testListsPendingGatesOfOpenWorkspacesNewestFirstAsTheyChange() async throws {
+    func testListsPendingGatesOfOpenWorkspacesLongestWaitingFirstAsTheyChange() async throws {
         let gates = try makeGates()
         XCTAssertEqual(titles(gates), [])
         try openGate("First")
         let second = try openGate("Second")
         try openGate("Elsewhere", in: UUID())
-        try await wait("both gates") { titles(gates) == ["Second", "First"] }
+        try await wait("both gates") { titles(gates) == ["First", "Second"] }
         XCTAssertEqual(gates.rows.first?.place.workspaceTitle, "Mission")
 
         _ = try store.resolve(id: second, outcome: .hold, resolvedBy: .companion)
@@ -110,9 +126,9 @@ final class WaitingGatesTests: XCTestCase {
         let gates = try makeGates(privateWorkspaces: [secret])
         let id = try openGate("Private plan", in: secret)
         try openGate("Public plan")
-        try await wait("both gates") { titles(gates) == ["Public plan", "Private plan"] }
+        try await wait("both gates") { titles(gates) == ["Private plan", "Public plan"] }
 
-        gates.approve(id)
+        gates.approve(id, by: .pointer)
         try await wait("the approved gate leaves") { titles(gates) == ["Public plan"] }
         XCTAssertEqual(store.gate(id: id)?.state, .approved(note: nil))
         for file in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
@@ -128,9 +144,9 @@ final class WaitingGatesTests: XCTestCase {
         let held = try openGate("Hold me")
         try await wait("both gates") { gates.rows.count == 2 }
 
-        gates.approve(approved)
-        gates.approve(approved)
-        gates.hold(held)
+        gates.approve(approved, by: .pointer)
+        gates.approve(approved, by: .pointer)
+        gates.hold(held, by: .pointer)
         try await wait("both leave") { gates.rows.isEmpty }
         XCTAssertEqual(store.gate(id: approved)?.state, .approved(note: nil))
         XCTAssertEqual(store.gate(id: approved)?.resolvedBy, .desktop)
@@ -145,9 +161,9 @@ final class WaitingGatesTests: XCTestCase {
         let id = try openGate("Plan")
         try await wait("the gate") { gates.rows.count == 1 }
 
-        gates.beginFeedback(id)
+        gates.beginFeedback(id, by: .pointer)
         gates.editFeedback(id, "Add a test")
-        gates.sendFeedback(id)
+        gates.sendFeedback(id, by: .pointer)
         try await wait("the gate leaves") { gates.rows.isEmpty }
         XCTAssertEqual(store.gate(id: id)?.state, .changesRequested(feedback: "Add a test"))
         XCTAssertEqual(deliveries.all.count, 1)
@@ -159,19 +175,19 @@ final class WaitingGatesTests: XCTestCase {
         let id = try openGate("Plan")
         try await wait("the gate") { gates.rows.count == 1 }
 
-        gates.sendFeedback(id)
+        gates.sendFeedback(id, by: .pointer)
         XCTAssertEqual(gates.rows.first?.phase, .waiting)
-        gates.beginFeedback(id)
+        gates.beginFeedback(id, by: .pointer)
         let limit = WorkspaceApprovalGateStore.maxDeliveredFeedbackBytes
         for refused in ["", " \n ", "\u{1B}\u{07}", String(repeating: "a", count: limit + 1), String(repeating: "あ", count: limit / 3 + 1)] {
             gates.editFeedback(id, refused)
-            gates.sendFeedback(id)
+            gates.sendFeedback(id, by: .pointer)
             XCTAssertEqual(gates.rows.first?.phase, .composing(draft: refused))
         }
         XCTAssertNil(WaitingGate.problem(with: String(repeating: "a", count: limit)))
         XCTAssertEqual(store.gate(id: id)?.state, .pending)
 
-        gates.cancelFeedback(id)
+        gates.cancelFeedback(id, by: .pointer)
         XCTAssertEqual(gates.rows.first?.phase, .waiting)
     }
 
@@ -179,20 +195,119 @@ final class WaitingGatesTests: XCTestCase {
         let gates = try makeGates(delivery: .skippedAuthPrompt)
         let id = try openGate("Plan")
         try await wait("the gate") { gates.rows.count == 1 }
-        gates.beginFeedback(id)
+        gates.beginFeedback(id, by: .pointer)
         gates.editFeedback(id, "Add a test")
-        gates.sendFeedback(id)
+        gates.sendFeedback(id, by: .pointer)
 
         let ended = WaitingGate.Phase.ended(.notDelivered(.skippedAuthPrompt), feedback: "Add a test")
         try await wait("the outcome") { gates.rows.first?.phase == ended }
         XCTAssertEqual(announcements, [WaitingGates.message(for: .notDelivered(.skippedAuthPrompt))])
         gates.refresh()
-        gates.approve(id)
+        gates.approve(id, by: .pointer)
         XCTAssertEqual(gates.rows.first?.phase, ended)
-        gates.dismiss(id)
+        gates.dismiss(id, by: .pointer)
         XCTAssertTrue(gates.rows.isEmpty)
         gates.refresh()
         XCTAssertTrue(gates.rows.isEmpty)
+    }
+
+    // MARK: - A click meant for another row
+
+    func testSecondClickOfADoubleClickDoesNotDecideTheNextGate() async throws {
+        let gates = try makeGates()
+        let first = try openGate("First")
+        let second = try openGate("Second")
+        try await wait("both gates") { titles(gates) == ["First", "Second"] }
+
+        holdsIntervals = true
+        gates.approve(first, by: .pointer)
+        try await wait("the second gate moves up") { titles(gates) == ["Second"] }
+        XCTAssertEqual(gates.rows.first?.takesPointer, false)
+        gates.approve(second, by: .pointer)
+        gates.hold(second, by: .pointer)
+        gates.beginFeedback(second, by: .pointer)
+        XCTAssertEqual(gates.rows.first?.phase, .waiting)
+        XCTAssertEqual(store.gate(id: second)?.state, .pending)
+
+        finishIntervals()
+        XCTAssertEqual(gates.rows.first?.takesPointer, true)
+        gates.hold(second, by: .pointer)
+        try await wait("the held gate leaves") { gates.rows.isEmpty }
+        XCTAssertEqual(store.gate(id: second)?.state, .held)
+    }
+
+    func testNewGateGoesLastAndLeavesTheOthersClickable() async throws {
+        let gates = try makeGates()
+        try openGate("First")
+        try await wait("the first gate") { gates.rows.count == 1 }
+        holdsIntervals = true
+        try openGate("Second")
+        try await wait("the second gate") { titles(gates) == ["First", "Second"] }
+        XCTAssertEqual(gates.rows.map(\.takesPointer), [true, false])
+    }
+
+    func testReplacementGateDoesNotTakeAClickMeantForTheOneItReplaced() async throws {
+        let gates = try makeGates()
+        try openGate("Plan")
+        try await wait("the plan") { titles(gates) == ["Plan"] }
+        holdsIntervals = true
+        let replacement = try openGate("Other plan", supersede: true)
+        try await wait("the replacement") { titles(gates) == ["Other plan"] }
+        gates.approve(replacement, by: .pointer)
+        XCTAssertEqual(store.gate(id: replacement)?.state, .pending)
+    }
+
+    func testRowThatMovesAgainWaitsAWholeIntervalAgain() async throws {
+        let gates = try makeGates()
+        let first = try openGate("First")
+        let second = try openGate("Second")
+        try openGate("Third")
+        try await wait("three gates") { gates.rows.count == 3 }
+        holdsIntervals = true
+        _ = try store.resolve(id: first, outcome: .hold, resolvedBy: .companion)
+        try await wait("the first leaves") { gates.rows.count == 2 }
+        let earlier = intervals.removeFirst()
+        _ = try store.resolve(id: second, outcome: .hold, resolvedBy: .companion)
+        try await wait("the second leaves") { gates.rows.count == 1 }
+
+        earlier()
+        XCTAssertEqual(gates.rows.first?.takesPointer, false)
+        finishIntervals()
+        XCTAssertEqual(gates.rows.first?.takesPointer, true)
+    }
+
+    func testMovedRowKeepsItsDraftAndTakesTheKeyboard() async throws {
+        let gates = try makeGates()
+        let first = try openGate("First")
+        let second = try openGate("Second")
+        try await wait("both gates") { gates.rows.count == 2 }
+        gates.beginFeedback(second, by: .pointer)
+        gates.editFeedback(second, "Add a test")
+
+        holdsIntervals = true
+        _ = try store.resolve(id: first, outcome: .hold, resolvedBy: .companion)
+        try await wait("the first leaves") { titles(gates) == ["Second"] }
+        gates.sendFeedback(second, by: .pointer)
+        gates.cancelFeedback(second, by: .pointer)
+        XCTAssertEqual(gates.rows.first?.phase, .composing(draft: "Add a test"))
+        gates.editFeedback(second, "Add two tests")
+        gates.sendFeedback(second, by: .focused)
+        try await wait("the feedback is sent") { gates.rows.isEmpty }
+        XCTAssertEqual(store.gate(id: second)?.state, .changesRequested(feedback: "Add two tests"))
+    }
+
+    func testRowsPushedByTheRowAboveWaitToo() async throws {
+        let gates = try makeGates()
+        let first = try openGate("First")
+        try openGate("Second")
+        try await wait("both gates") { gates.rows.count == 2 }
+        holdsIntervals = true
+        gates.beginFeedback(first, by: .pointer)
+        XCTAssertEqual(gates.rows.map(\.takesPointer), [false, false], "the field pushed the second row down")
+        finishIntervals()
+        XCTAssertEqual(gates.rows.map(\.takesPointer), [true, true])
+        gates.toggleWholeSummary(first)
+        XCTAssertEqual(gates.rows.map(\.takesPointer), [false, false], "the summary moved the second row")
     }
 
     func testOnlyAKeyHeldDownCountsAsARepeat() throws {
@@ -212,6 +327,34 @@ final class WaitingGatesTests: XCTestCase {
         XCTAssertFalse(click.isKeyRepeat)
     }
 
+    // MARK: - What a row says
+
+    func testEveryKindOfLineBreakOffersTheWholeSummary() async throws {
+        let gates = try makeGates()
+        for lineBreak in ["\n", "\r\n", "\r", "\u{2028}", "\u{2029}", "\u{0085}"] {
+            try openGate("Four lines", summary: ["a", "b", "c", "d"].joined(separator: lineBreak))
+        }
+        try openGate("Three lines", summary: "a\r\nb\r\nc")
+        try await wait("every gate") { gates.rows.count == 7 }
+        XCTAssertEqual(gates.rows.map(\.summaryMayBeCut), [true, true, true, true, true, true, false])
+        XCTAssertEqual(Set(gates.rows.prefix(6).map(\.summary)), ["a\nb\nc\nd"])
+    }
+
+    func testHiddenCharactersAreShownAndHeadingsStayOnOneLine() async throws {
+        let gates = try makeGates()
+        try openGate("Merge\r\n\n\u{202E}evil", summary: "Zero\u{200B}width\nline", prLabel: "PR\u{2028}#1\u{2066}")
+        try await wait("the gate") { gates.rows.count == 1 }
+        let row = try XCTUnwrap(gates.rows.first)
+        XCTAssertEqual(row.title, "Merge  ⟨U+202E⟩evil")
+        XCTAssertEqual(row.summary, "Zero⟨U+200B⟩width\nline")
+        XCTAssertEqual(row.prLabel, "PR #1⟨U+2066⟩")
+    }
+
+    func testProofIsWordedAsTheAgentsReport() {
+        XCTAssertEqual(WaitingGates.verdict(.pass), String(localized: "waitingGate.proof.pass", defaultValue: "Reported proof: passed"))
+        XCTAssertEqual(Set([UltronProofVerdict.pass, .fail, .cannotTell].map(WaitingGates.verdict)).count, 3)
+    }
+
     // MARK: - Someone else decides first
 
     func testLosingTheRaceShowsTheOtherDecision() async throws {
@@ -221,7 +364,7 @@ final class WaitingGatesTests: XCTestCase {
 
         // Both land before the list hears of the first.
         _ = try store.resolve(id: id, outcome: .hold, resolvedBy: .companion)
-        gates.approve(id)
+        gates.approve(id, by: .pointer)
         try await wait("the outcome") { gates.rows.first?.phase == .ended(.settledElsewhere(.held), feedback: nil) }
         XCTAssertEqual(store.gate(id: id)?.state, .held)
         XCTAssertEqual(store.gate(id: id)?.resolvedBy, .companion)
@@ -231,16 +374,16 @@ final class WaitingGatesTests: XCTestCase {
         let gates = try makeGates()
         let id = try openGate("Plan")
         try await wait("the gate") { gates.rows.count == 1 }
-        gates.beginFeedback(id)
+        gates.beginFeedback(id, by: .pointer)
         gates.editFeedback(id, "Half a thought")
 
         try openGate("Newer")
         try await wait("the newer gate") { gates.rows.count == 2 }
-        XCTAssertEqual(gates.rows.last?.phase, .composing(draft: "Half a thought"))
+        XCTAssertEqual(gates.rows.first?.phase, .composing(draft: "Half a thought"))
 
         _ = try store.resolve(id: id, outcome: .approve(), resolvedBy: .companion)
         try await wait("the outcome") {
-            gates.rows.last?.phase == .ended(.settledElsewhere(.approved(note: nil)), feedback: "Half a thought")
+            gates.rows.first?.phase == .ended(.settledElsewhere(.approved(note: nil)), feedback: "Half a thought")
         }
         XCTAssertEqual(deliveries.all, [])
     }

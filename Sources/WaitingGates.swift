@@ -33,10 +33,53 @@ struct WaitingGate: Identifiable, Equatable {
     }
 
     let gate: WorkspaceApprovalGate
-    let place: Place
-    var phase: Phase = .waiting
+    /// The agent's words as the row shows them: whole, with every hidden character visible.
+    let title: String
+    let summary: String
+    let prLabel: String?
+    fileprivate(set) var place: Place
+    fileprivate(set) var phase: Phase = .waiting
+    fileprivate(set) var showsWholeSummary = false
+    /// The list change that put this row where it is, until a double-click could no longer carry
+    /// over from what was there before. Nil once the row's buttons take the pointer.
+    fileprivate var move: Int?
+
+    fileprivate init(gate: WorkspaceApprovalGate, place: Place) {
+        self.gate = gate
+        self.place = place
+        title = Self.oneLine(gate.title)
+        summary = Self.revealed(gate.summary)
+        prLabel = gate.prLabel.map(Self.oneLine)
+    }
 
     var id: UUID { gate.id }
+    var workspaceTitle: String { Self.oneLine(place.workspaceTitle) }
+    var takesPointer: Bool { move == nil }
+
+    /// Whether three lines at the popover's narrowest could cut the summary short. Bytes stand in
+    /// for width: a Japanese character is about two columns wide and three bytes long.
+    var summaryMayBeCut: Bool {
+        summary.utf8.count > 160 || summary.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count > 3
+    }
+
+    /// Every kind of line break becomes a plain one first, so none is shown as a hidden character.
+    private static func revealed(_ text: String, lineBreak: Character = "\n") -> String {
+        GlobalWorkspaceAccess.revealed(String(text.map { $0.isNewline ? lineBreak : $0 }), limit: .max)
+    }
+
+    private static func oneLine(_ text: String) -> String { revealed(text, lineBreak: " ") }
+
+    /// Two rows laid out alike put their buttons in the same place.
+    fileprivate func isLaidOutLike(_ other: WaitingGate) -> Bool {
+        guard id == other.id, showsWholeSummary == other.showsWholeSummary else { return false }
+        return switch (phase, other.phase) {
+        case (.waiting, .waiting), (.waiting, .settling), (.settling, .waiting), (.settling, .settling),
+             (.composing, .composing), (.ended, .ended):
+            true
+        default:
+            false
+        }
+    }
 
     /// Why this feedback cannot be sent whole, or nil when it can.
     static func problem(with feedback: String) -> FeedbackProblem? {
@@ -47,27 +90,40 @@ struct WaitingGate: Identifiable, Equatable {
     }
 }
 
-/// The approval gates waiting for a person in an open workspace, newest first, and the decisions
-/// made on them with the app's own buttons.
+/// The approval gates waiting for a person in an open workspace, and the decisions made on them
+/// with the app's own buttons. The gate that has waited longest is first, so a new one goes to the
+/// end and never moves a row someone is reading.
 @MainActor
 final class WaitingGates: ObservableObject {
     static let shared = WaitingGates()
+
+    /// How a button was pressed. The pointer acts on whatever is under it, so it waits for a row
+    /// that just moved. The keyboard and VoiceOver act on the focused row, which stays the same
+    /// gate wherever it moves, so they never have to.
+    enum Press {
+        case pointer
+        case focused
+    }
 
     @Published private(set) var rows: [WaitingGate] = []
 
     private let store: WorkspaceApprovalGateStore
     private let locate: @MainActor (WorkspaceApprovalGate) -> WaitingGate.Place?
     private let announce: @MainActor (String) -> Void
+    private let afterDoubleClick: @MainActor (@escaping @MainActor () -> Void) -> Void
+    private var moves = 0
     private var storeChanges: AnyCancellable?
 
     init(
         store: WorkspaceApprovalGateStore = .shared,
         locate: @escaping @MainActor (WorkspaceApprovalGate) -> WaitingGate.Place? = WaitingGates.openPlace,
-        announce: @escaping @MainActor (String) -> Void = WaitingGates.postAnnouncement
+        announce: @escaping @MainActor (String) -> Void = WaitingGates.postAnnouncement,
+        afterDoubleClick: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void = WaitingGates.waitOutADoubleClick
     ) {
         self.store = store
         self.locate = locate
         self.announce = announce
+        self.afterDoubleClick = afterDoubleClick
         storeChanges = NotificationCenter.default
             .publisher(for: WorkspaceApprovalGateStore.didChangeNotification, object: store)
             .receive(on: DispatchQueue.main)
@@ -84,14 +140,18 @@ final class WaitingGates: ObservableObject {
         // notifications. The store keeps private gates off disk and out of the history.
         let gates = store.list(includePrivate: true, limit: WorkspaceApprovalGateStore.maxEntries)
         let states = Dictionary(gates.map { ($0.id, $0.state) }, uniquingKeysWith: { first, _ in first })
-        let phases = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.phase) })
+        let shown = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
 
-        var next = gates.filter(\.state.isPending).compactMap { gate in
-            locate(gate).map { WaitingGate(gate: gate, place: $0, phase: phases[gate.id] ?? .waiting) }
+        var next = gates.filter(\.state.isPending).compactMap { gate -> WaitingGate? in
+            guard let place = locate(gate) else { return nil }
+            var row = shown[gate.id] ?? WaitingGate(gate: gate, place: place)
+            row.place = place
+            return row
         }
         for row in rows where states[row.id]?.isPending != true {
             guard let place = locate(row.gate) else { continue }
-            var kept = WaitingGate(gate: row.gate, place: place, phase: row.phase)
+            var kept = row
+            kept.place = place
             switch row.phase {
             case .settling, .ended:
                 break
@@ -103,24 +163,55 @@ final class WaitingGates: ObservableObject {
             }
             next.append(kept)
         }
-        next.sort { $0.gate.createdAt > $1.gate.createdAt }
-        if next != rows { rows = next }
+        // Saved times have whole seconds, so the id keeps gates from the same second in one order.
+        next.sort { ($0.gate.createdAt, $0.id.uuidString) < ($1.gate.createdAt, $1.id.uuidString) }
+        show(next)
+    }
+
+    /// Everything from the first row that is new, gone or laid out differently has moved, and does
+    /// not take the pointer until a second click aimed at the old list can no longer arrive.
+    private func show(_ list: [WaitingGate]) {
+        guard list != rows else { return }
+        var list = list
+        let still = zip(rows, list).prefix { $0.isLaidOutLike($1) }.count
+        guard still < list.count else {
+            rows = list
+            return
+        }
+        moves += 1
+        let move = moves
+        for index in list.indices.dropFirst(still) { list[index].move = move }
+        rows = list
+        afterDoubleClick { [weak self] in
+            guard let self else { return }
+            // A row that moved again since then waits for its own turn.
+            rows = rows.map { row in
+                var row = row
+                if row.move == move { row.move = nil }
+                return row
+            }
+        }
+    }
+
+    /// Lives here because opening or closing a summary moves the rows below it.
+    func toggleWholeSummary(_ id: UUID) {
+        change(id) { $0.showsWholeSummary.toggle() }
     }
 
     // MARK: - Decisions
 
-    func approve(_ id: UUID) {
-        guard phase(of: id) == .waiting else { return }
+    func approve(_ id: UUID, by press: Press) {
+        guard takes(press, id), phase(of: id) == .waiting else { return }
         settle(id, .approve())
     }
 
-    func hold(_ id: UUID) {
-        guard phase(of: id) == .waiting else { return }
+    func hold(_ id: UUID, by press: Press) {
+        guard takes(press, id), phase(of: id) == .waiting else { return }
         settle(id, .hold)
     }
 
-    func beginFeedback(_ id: UUID) {
-        guard phase(of: id) == .waiting else { return }
+    func beginFeedback(_ id: UUID, by press: Press) {
+        guard takes(press, id), phase(of: id) == .waiting else { return }
         setPhase(.composing(draft: ""), of: id)
     }
 
@@ -129,19 +220,23 @@ final class WaitingGates: ObservableObject {
         setPhase(.composing(draft: draft), of: id)
     }
 
-    func cancelFeedback(_ id: UUID) {
-        guard case .composing = phase(of: id) else { return }
+    func cancelFeedback(_ id: UUID, by press: Press) {
+        guard takes(press, id), case .composing = phase(of: id) else { return }
         setPhase(.waiting, of: id)
     }
 
-    func sendFeedback(_ id: UUID) {
-        guard case .composing(let draft) = phase(of: id), WaitingGate.problem(with: draft) == nil else { return }
+    func sendFeedback(_ id: UUID, by press: Press) {
+        guard takes(press, id), case .composing(let draft) = phase(of: id), WaitingGate.problem(with: draft) == nil else { return }
         settle(id, .changesRequested(feedback: draft), feedback: draft)
     }
 
-    func dismiss(_ id: UUID) {
-        guard case .ended = phase(of: id) else { return }
-        rows.removeAll { $0.id == id }
+    func dismiss(_ id: UUID, by press: Press) {
+        guard takes(press, id), case .ended = phase(of: id) else { return }
+        show(rows.filter { $0.id != id })
+    }
+
+    private func takes(_ press: Press, _ id: UUID) -> Bool {
+        press == .focused || rows.first { $0.id == id }?.takesPointer == true
     }
 
     private func settle(_ id: UUID, _ outcome: WorkspaceApprovalGateOutcome, feedback: String? = nil) {
@@ -162,7 +257,7 @@ final class WaitingGates: ObservableObject {
         case .success(let resolution):
             switch resolution.deliveryStatus {
             case .delivered, .notRequested:
-                rows.removeAll { $0.id == id }
+                show(rows.filter { $0.id != id })
                 return
             default:
                 ending = .notDelivered(resolution.deliveryStatus)
@@ -185,8 +280,14 @@ final class WaitingGates: ObservableObject {
     }
 
     private func setPhase(_ phase: WaitingGate.Phase, of id: UUID) {
+        change(id) { $0.phase = phase }
+    }
+
+    private func change(_ id: UUID, _ edit: (inout WaitingGate) -> Void) {
         guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
-        rows[index].phase = phase
+        var next = rows
+        edit(&next[index])
+        show(next)
     }
 
     private static func ending(for state: WorkspaceApprovalGate.State?) -> WaitingGate.Ending {
@@ -219,6 +320,12 @@ final class WaitingGates: ObservableObject {
             .announcement: message,
             .priority: NSAccessibilityPriorityLevel.medium.rawValue,
         ])
+    }
+
+    private static func waitOutADoubleClick(_ done: @escaping @MainActor () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval) {
+            MainActor.assumeIsolated(done)
+        }
     }
 
     // MARK: - Wording

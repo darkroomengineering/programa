@@ -50,7 +50,6 @@ private struct WaitingGateRow: View {
     let focus: FocusState<AttentionFocusID?>.Binding
     let onOpen: () -> Void
 
-    @State private var isExpanded = false
     @State private var isHovering = false
     /// Set by this row's own button, so a draft left open elsewhere never takes focus.
     @State private var startedFeedback = false
@@ -64,8 +63,8 @@ private struct WaitingGateRow: View {
             openButton
             summary
             switch row.phase {
-            case .waiting: decisions(enabled: true)
-            case .settling: decisions(enabled: false)
+            case .waiting: decisions
+            case .settling: decisions.disabled(true)
             case .composing(let draft): composer(draft)
             case .ended(let ending, let feedback): outcome(ending, feedback)
             }
@@ -93,9 +92,11 @@ private struct WaitingGateRow: View {
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(verbatim: row.gate.title)
+                    Text(verbatim: row.title)
                         .font(compact ? .subheadline.weight(.semibold) : .headline)
                         .foregroundColor(.primary)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Text(openTitle)
@@ -103,7 +104,7 @@ private struct WaitingGateRow: View {
                         .foregroundColor(programaAccentColor())
                 }
                 HStack(spacing: 10) {
-                    Text(verbatim: row.place.workspaceTitle)
+                    Text(verbatim: row.workspaceTitle)
                         .foregroundColor(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -114,7 +115,7 @@ private struct WaitingGateRow: View {
                             .foregroundColor(.primary)
                     }
                     .fixedSize()
-                    if let prLabel = row.gate.prLabel {
+                    if let prLabel = row.prLabel {
                         Text(verbatim: prLabel)
                             .foregroundColor(.secondary)
                             .lineLimit(1)
@@ -134,7 +135,7 @@ private struct WaitingGateRow: View {
         .onHover { isHovering = $0 }
         .accessibilityIdentifier("WaitingGateOpen.\(row.id.uuidString)")
         .accessibilityLabel(
-            [row.gate.title, row.place.workspaceTitle, WaitingGates.verdict(row.gate.proofVerdict), row.gate.prLabel]
+            [row.title, row.workspaceTitle, WaitingGates.verdict(row.gate.proofVerdict), row.prLabel]
                 .compactMap { $0 }.joined(separator: ", ")
         )
         .accessibilityHint(openTitle)
@@ -143,51 +144,45 @@ private struct WaitingGateRow: View {
 
     private var summary: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: row.gate.summary)
+            Text(verbatim: row.summary)
                 .font(.subheadline)
                 .foregroundColor(.secondary)
-                .lineLimit(isExpanded ? nil : 3)
+                .lineLimit(row.showsWholeSummary ? nil : 3)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 // The whole text, also while the row shows only its start.
-                .accessibilityLabel(row.gate.summary)
-            if mayBeCut {
+                .accessibilityLabel(row.summary)
+            if row.summaryMayBeCut {
                 action(
-                    isExpanded
+                    row.showsWholeSummary
                         ? String(localized: "notifications.showLess", defaultValue: "Show less")
                         : String(localized: "notifications.showMore", defaultValue: "Show full message"),
-                    id: "More"
-                ) { isExpanded.toggle() }
+                    id: "More",
+                    decides: false
+                ) { _ in gates.toggleWholeSummary(row.id) }
                     .buttonStyle(.link)
             }
         }
     }
 
-    /// Whether three lines at the popover's narrowest could cut the summary short. Bytes stand in
-    /// for width: a Japanese character is about two columns wide and three bytes long.
-    private var mayBeCut: Bool {
-        row.gate.summary.utf8.count > 160 || row.gate.summary.split(separator: "\n", omittingEmptySubsequences: false).count > 3
-    }
-
     // MARK: - Decisions
 
-    private func decisions(enabled: Bool) -> some View {
+    private var decisions: some View {
         HStack(spacing: 8) {
-            action(String(localized: "waitingGate.action.approve", defaultValue: "Approve"), id: "Approve") {
+            action(String(localized: "waitingGate.action.approve", defaultValue: "Approve"), id: "Approve") { press in
                 keepFocusInRow()
-                gates.approve(row.id)
+                gates.approve(row.id, by: press)
             }
-            action(String(localized: "waitingGate.action.requestChanges", defaultValue: "Request Changes…"), id: "RequestChanges") {
+            action(String(localized: "waitingGate.action.requestChanges", defaultValue: "Request Changes…"), id: "RequestChanges") { press in
                 startedFeedback = true
-                gates.beginFeedback(row.id)
+                gates.beginFeedback(row.id, by: press)
             }
-            action(String(localized: "waitingGate.action.hold", defaultValue: "Hold"), id: "Hold") {
+            action(String(localized: "waitingGate.action.hold", defaultValue: "Hold"), id: "Hold") { press in
                 keepFocusInRow()
-                gates.hold(row.id)
+                gates.hold(row.id, by: press)
             }
         }
         .buttonStyle(.bordered)
-        .disabled(!enabled)
     }
 
     private func composer(_ draft: String) -> some View {
@@ -202,7 +197,7 @@ private struct WaitingGateRow: View {
             .lineLimit(2...6)
             .textFieldStyle(.roundedBorder)
             .focused($isWriting)
-            .onSubmit(send)
+            .onSubmit { send(.focused) }
             .accessibilityLabel(label)
             .accessibilityIdentifier("WaitingGateFeedback.\(row.id.uuidString)")
             .onAppear {
@@ -217,9 +212,9 @@ private struct WaitingGateRow: View {
             HStack(spacing: 8) {
                 action(String(localized: "waitingGate.feedback.send", defaultValue: "Send Feedback"), id: "Send", perform: send)
                     .disabled(problem != nil)
-                action(String(localized: "waitingGate.feedback.cancel", defaultValue: "Cancel"), id: "Cancel") {
+                action(String(localized: "waitingGate.feedback.cancel", defaultValue: "Cancel"), id: "Cancel") { press in
                     keepFocusInRow()
-                    gates.cancelFeedback(row.id)
+                    gates.cancelFeedback(row.id, by: press)
                 }
             }
             .buttonStyle(.bordered)
@@ -240,9 +235,9 @@ private struct WaitingGateRow: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            action(String(localized: "waitingGate.action.dismiss", defaultValue: "Dismiss"), id: "Dismiss") {
+            action(String(localized: "waitingGate.action.dismiss", defaultValue: "Dismiss"), id: "Dismiss") { press in
                 keepFocusInRow()
-                gates.dismiss(row.id)
+                gates.dismiss(row.id, by: press)
             }
             .buttonStyle(.bordered)
         }
@@ -250,12 +245,16 @@ private struct WaitingGateRow: View {
 
     // MARK: - Actions
 
-    private func action(_ title: String, id: String, perform: @escaping () -> Void) -> some View {
-        Button(title, action: perform)
+    private func action(
+        _ title: String, id: String, decides: Bool = true, perform: @escaping (WaitingGates.Press) -> Void
+    ) -> some View {
+        Button(title) { perform(.pointer) }
             .controlSize(compact ? .small : .large)
-            .singleKeyboardStop(onActivate: perform)
+            // Inside the keyboard stop, so a row that moves does not take focus off its button.
+            .disabled(decides && !row.takesPointer)
+            .singleKeyboardStop { perform(.focused) }
             .accessibilityIdentifier("WaitingGate\(id).\(row.id.uuidString)")
-            .accessibilityAction(.default, perform)
+            .accessibilityAction { perform(.focused) }
     }
 
     private func open() {
@@ -265,10 +264,10 @@ private struct WaitingGateRow: View {
         onOpen()
     }
 
-    private func send() {
+    private func send(_ press: WaitingGates.Press) {
         guard case .composing(let draft) = row.phase, WaitingGate.problem(with: draft) == nil else { return }
         keepFocusInRow()
-        gates.sendFeedback(row.id)
+        gates.sendFeedback(row.id, by: press)
     }
 
     /// The pressed control is about to go; the row holds focus so the list can pass it on.

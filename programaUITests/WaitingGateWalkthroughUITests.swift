@@ -58,14 +58,15 @@ final class WaitingGateWalkthroughUITests: XCTestCase {
 
     func testDecidingGatesWithTheKeyboard() throws {
         let place = try openWorkspace("Mission lead")
-        let toHold = try openGate("Hold the release", in: place)
-        let toChange = try openGate("Review the plan", in: place)
         let toApprove = try openGate("Merge the branch", in: place)
+        let toChange = try openGate("Review the plan", in: place)
+        let toHold = try openGate("Hold the release", in: place)
         let before = try terminalText(place)
 
         app.typeKey("i", modifierFlags: .command)
         XCTAssertTrue(control("Open", toApprove).waitForExistence(timeout: 10), "the popover does not list the gate")
         XCTAssertTrue(control("Open", toApprove).label.contains("Reported proof: can’t tell"), control("Open", toApprove).label)
+        XCTAssertLessThan(control("Open", toApprove).frame.minY, control("Open", toHold).frame.minY, "the longest wait is not first")
         capture("waiting-for-you")
 
         press("Approve", toApprove)
