@@ -299,8 +299,8 @@ private struct WaitingGateRow: View {
     }
 
     /// The pressed control is about to go. If it still had focus then, SwiftUI would pick the next
-    /// focus itself, which can be another gate or nothing. The row holds it until the list or the feedback
-    /// field takes over.
+    /// focus itself: nothing, or another gate, where the next keys would decide the wrong request. So
+    /// the row holds it until the list or the feedback field takes over.
     private func keepFocusInRow() {
         focus.wrappedValue = focusID
     }
