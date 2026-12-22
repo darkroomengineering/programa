@@ -116,7 +116,6 @@ def _run(client: ProgramaClient, workspace_id: str, surface_id: str) -> None:
     _must(b"PROGRAMA_FLOOD_LINE_" in resumed_bytes, f"resumed bytes are not the flood: {resumed_bytes[:200]!r}")
 
     # 3. Detach: output printed while detached is not journaled, but its bytes still count.
-    time.sleep(0.5)
     detached = client._call("debug.terminal_stream.detach", target) or {}
     end_at_detach = int(detached.get("end"))
     quiet = f"PROGRAMA_DETACHED_{secrets.token_hex(4)}"
@@ -128,8 +127,8 @@ def _run(client: ProgramaClient, workspace_id: str, surface_id: str) -> None:
     except ProgramaClientError as exc:
         _must("not_found" in str(exc), f"read after detach failed with the wrong error: {exc}")
 
-    # Let the prompt land first: a chunk that races the attach is reported as a gap.
-    time.sleep(0.5)
+    # The shell may still be printing its prompt. A chunk that races the attach is either before
+    # `start` or in the journal, so the reads below hold whenever it lands.
     reattached = client._call("debug.terminal_stream.attach", target) or {}
     restart = int(reattached.get("start"))
     _must(restart >= end_at_detach + len(quiet), f"output printed while detached was not counted: detach={detached} reattach={reattached}")
