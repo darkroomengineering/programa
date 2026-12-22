@@ -16,6 +16,8 @@ enum SettingsWindowMetrics {
 struct SettingsRootView: View {
     @ObservedObject var navigation: SettingsNavigationModel
     @StateObject private var settingsFileStatus = SettingsFileStatusModel()
+    /// Height of the title bar and toolbar over the window's content.
+    @State private var titlebarHeight: CGFloat = 0
 
     var body: some View {
         NavigationSplitView {
@@ -24,6 +26,16 @@ struct SettingsRootView: View {
         } detail: {
             SettingsDetail(category: navigation.state.category)
                 .id(navigation.state.category)
+        }
+        // SwiftUI replaces the window's `contentMinSize` with this view's smallest size plus the title bar.
+        .frame(
+            minWidth: SettingsWindowMetrics.minContentSize.width,
+            minHeight: SettingsWindowMetrics.minContentSize.height - titlebarHeight
+        )
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+        } action: { height in
+            titlebarHeight = height
         }
         .toggleStyle(.switch)
         .environmentObject(navigation)
