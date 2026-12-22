@@ -280,9 +280,13 @@ final class MobileAccessPairingUITests: XCTestCase {
     }
 
     private func attachScreenshot(named name: String) {
-        // Shown beside the QR code, so while it is there the code is too.
-        guard !settings.buttons["Copy Pairing Code"].exists else { return }
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        // Shown beside the QR code, so while it is there the code is too. Looked for on both sides of the
+        // screenshot, because the code can appear or go while it is taken.
+        let code = settings.buttons["Copy Pairing Code"]
+        guard !code.exists else { return }
+        let screenshot = XCUIScreen.main.screenshot()
+        guard !code.exists else { return }
+        let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
