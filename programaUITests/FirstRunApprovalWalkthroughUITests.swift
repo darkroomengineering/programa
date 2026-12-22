@@ -266,20 +266,28 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         try launchApp()
 
-        // A background process stands in for the agent, so its death does not touch the prompt.
+        // A background process stands in for the agent, so its death does not touch the prompt. Its
+        // odd duration tells it apart from every other process.
+        let standIn = "sleep 600.\(Int.random(in: 100_000...999_999))"
         let stopped = try openWorkspace(work, title: "Stopped agent walkthrough")
-        let agentPid = try pid(from: "sh -c 'sleep 600 >/dev/null 2>&1 & echo $! > \(fixture.url("agent.pid").path)'",
+        let agentPid = try pid(from: "sh -c '\(standIn) >/dev/null 2>&1 & echo $! > \(fixture.url("agent.pid").path)'",
                                in: stopped, file: "agent.pid")
         let before = try settledText(stopped)
         try reportWorkingAgent(stopped, session: "walkthrough-stopped", pid: agentPid)
 
         let killed = try openWorkspace(work, title: "Killed pane walkthrough")
-        let shellPid = try pid(from: "echo $$ > '\(fixture.url("shell.pid").path)'", in: killed, file: "shell.pid")
+        let shellPid = try pid(from: "echo \"$(tty) $0\" > '\(fixture.url("shell.name").path)'; echo $$ > '\(fixture.url("shell.pid").path)'",
+                               in: killed, file: "shell.pid")
+        let shell = try String(contentsOf: fixture.url("shell.name"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
         _ = try settledText(killed)
         try reportWorkingAgent(killed, session: "walkthrough-killed", pid: nil)
 
         let home = try openWorkspace(work, title: "Home walkthrough")
         _ = try settledText(home)
+        try requireProcess(agentPid, "the stand-in agent “\(standIn)”", askedFrom: home) { _, command in command == standIn }
+        try requireProcess(shellPid, "the killed pane's shell “\(shell)”", askedFrom: home) { tty, command in
+            "/dev/\(tty) \(command) ".hasPrefix(shell + " ")
+        }
         _ = try socket.call("surface.send_text", ["surface_id": home.surface, "text": "kill -9 \(agentPid) \(shellPid)\n"])
 
         try selectWorkspace(stopped)
@@ -449,6 +457,7 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
     }
 
     /// Runs `command`, which writes a process id to the fixture file `file`, and returns that id.
+    /// 0, 1 and negative numbers fail the test: `kill` reads them as launchd or whole groups of processes.
     private func pid(from command: String, in terminal: Terminal, file: String) throws -> Int {
         _ = try settledText(terminal)
         _ = try socket.call("surface.send_text", ["surface_id": terminal.surface, "text": command + "\n"])
@@ -458,7 +467,30 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
                 .flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
             return found != nil
         }, "no process id in \(file)")
-        return try XCTUnwrap(found)
+        let id = try XCTUnwrap(found)
+        guard id > 1 else { throw failure("\(file) holds \(id), which is not the id of one ordinary process") }
+        return id
+    }
+
+    /// Stops the test unless process `pid` is the one `matches` describes, so a stale or wrong id is
+    /// never signalled. `ps` runs in a terminal because the test runner's sandbox does not allow it.
+    private func requireProcess(_ pid: Int, _ expected: String, askedFrom terminal: Terminal,
+                                matches: (_ tty: String, _ command: String) -> Bool) throws {
+        let answer = fixture.url("process-\(pid)")
+        _ = try socket.call("surface.send_text", [
+            "surface_id": terminal.surface,
+            "text": "ps -ww -o tty=,command= -p \(pid) > '\(answer.path).part'; mv '\(answer.path).part' '\(answer.path)'\n",
+        ])
+        XCTAssertTrue(waitUntil(10) { FileManager.default.fileExists(atPath: answer.path) }, "ps did not answer for process \(pid)")
+        let found = try String(contentsOf: answer, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        let fields = found.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+        guard fields.count == 2, matches(String(fields[0]), fields[1].trimmingCharacters(in: .whitespaces)) else {
+            throw failure("process \(pid) is not \(expected), so it is not killed: \(found.isEmpty ? "no such process" : found)")
+        }
+    }
+
+    private func failure(_ message: String) -> NSError {
+        NSError(domain: "WalkthroughFixture", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
 
     private func surfaces(in workspace: String) throws -> [String] {
