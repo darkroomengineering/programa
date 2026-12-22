@@ -159,29 +159,48 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
     }
 
     /// Tabs through a pane from its sidebar row until focus leaves it. Every control needs a name, each
-    /// stop lies below the one before or beside it, and no enabled control is passed over.
+    /// stop lies below the one before or beside it and shows that it has focus, and no enabled control is
+    /// passed over or stopped at twice.
     private func walkFocus(_ category: String, in window: XCUIElement, maxStops: Int) throws -> [String] {
         try selectPane(category, in: window)
         var stops: [(control: SettingsPane.Control, key: String, y: CGFloat)] = []
         var pane: SettingsPane
         var pressesOutside = 0
-        var outOfSight: [String] = []
+        var found: [String] = []
+        var held: (stop: String, key: String, frame: CGRect, top: CGFloat, picture: XCUIScreenshot)?
+        var repeats = 0
         while stops.count < maxStops, pressesOutside < 10 {
             // Tab types a tab in a text area; Control-Tab leaves it.
             app.typeKey(.tab, modifierFlags: stops.last?.control.type == .textView ? .control : [])
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
             let focus = try readFocus(window)
             pane = focus.pane
+            let picture = window.screenshot()
+            if let before = held, before.key != focus.stop?.key {
+                // A pane that scrolled looks different for another reason, so only a still one is compared.
+                if abs(pane.top - before.top) < 1, !looksDifferent(before.frame, before.picture, picture, in: window) {
+                    found.append("\(category): nothing shows that focus is on \(before.stop)")
+                }
+                held = nil
+            }
             guard let (key, control) = focus.stop else {
                 if !stops.isEmpty { break }
                 pressesOutside += 1
                 continue
             }
+            if stops.last?.key == key {
+                if repeats == 0 { found.append("\(category): Tab stops more than once at \(control.summary)") }
+                repeats += 1
+                if repeats < 4 { continue } else { break }
+            }
+            repeats = 0
             if stops.contains(where: { $0.key == key }) { break }
             stops.append((control, key, control.frame.midY - pane.top))
             if !control.frame.intersects(pane.viewport) {
-                outOfSight.append("\(category): focus is out of sight on \(control.summary)")
+                found.append("\(category): focus is out of sight on \(control.summary)")
                 capture("\(category)-focus-out-of-sight", window)
+            } else if pane.shows(control.frame) {
+                held = (control.summary, key, control.frame, pane.top, picture)
             }
             if stops.count == 1 { capture("\(category)-first-focus", window) }
         }
@@ -195,7 +214,7 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
         pane = try readPane(window)
         let keys = Set(pane.keys)
         var problems = checkNames(pane.controls + stops.filter { !keys.contains($0.key) }.map(\.control), in: category, of: window)
-            + outOfSight
+            + found
         guard let last = stops.last else { return problems + ["\(category): Tab never reached the pane"] }
         for (previous, next) in zip(stops, stops.dropFirst()) {
             let height = max(previous.control.frame.height, next.control.frame.height) / 2
@@ -212,6 +231,34 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
             problems.append("\(category): Tab passes over \(control.summary)")
         }
         return problems
+    }
+
+    /// Whether a control and the space around it, where a focus ring is drawn, differ between two pictures
+    /// of the window. Pictures that cannot be read count as different: they show nothing either way.
+    private func looksDifferent(_ frame: CGRect, _ one: XCUIScreenshot, _ other: XCUIScreenshot, in window: XCUIElement) -> Bool {
+        let origin = window.frame.origin
+        func pixels(_ shot: XCUIScreenshot) -> [UInt8]? {
+            guard let image = shot.image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+            let scale = CGFloat(image.width) / window.frame.width
+            let area = frame.insetBy(dx: -5, dy: -5).offsetBy(dx: -origin.x, dy: -origin.y)
+                .applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+            guard let crop = image.cropping(to: area), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+            var bytes = [UInt8](repeating: 0, count: crop.width * crop.height * 4)
+            let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+                guard let context = CGContext(data: buffer.baseAddress, width: crop.width, height: crop.height, bitsPerComponent: 8,
+                                              bytesPerRow: crop.width * 4, space: space,
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+                return true
+            }
+            return drawn ? bytes : nil
+        }
+        guard let first = pixels(one), let second = pixels(other), first.count == second.count else { return true }
+        var changed = 0
+        for index in stride(from: 0, to: first.count, by: 4)
+        where (0..<3).contains(where: { abs(Int(first[index + $0]) - Int(second[index + $0])) > 24 }) { changed += 1 }
+        // A blinking insertion point is one pixel wide and no taller than its line; a ring is far more.
+        return changed > 40
     }
 
     /// Fails once with everything that was found, so one gap does not hide the others.
