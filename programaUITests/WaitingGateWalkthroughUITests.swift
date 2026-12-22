@@ -77,7 +77,7 @@ final class WaitingGateWalkthroughUITests: XCTestCase {
         press("RequestChanges", toChange)
         let field = control("Feedback", toChange)
         XCTAssertTrue(field.waitForExistence(timeout: 5), "no feedback field")
-        XCTAssertTrue(waitUntil { hasFocus(field) }, "the feedback field did not take focus")
+        XCTAssertTrue(waitUntil { hasFocus(field) }, "the feedback field did not take focus; \(whereFocusIs())")
         XCTAssertFalse(control("Send", toChange).isEnabled, "blank feedback can be sent")
         capture("writing-feedback")
         app.typeText("Add a test\r")
@@ -208,6 +208,29 @@ final class WaitingGateWalkthroughUITests: XCTestCase {
 
     private func hasFocus(_ element: XCUIElement) -> Bool {
         element.exists && (element.value(forKey: "hasKeyboardFocus") as? Bool) == true
+    }
+
+    /// Every element that says it has the keyboard, with its role, for a failure message. Also keeps
+    /// the window's picture and the whole element tree, which marks the focused element itself.
+    private func whereFocusIs() -> String {
+        capture("focus-elsewhere")
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = "focus-elsewhere-elements"
+        tree.lifetime = .keepAlways
+        add(tree)
+        let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true"))
+            .allElementsBoundByIndex.map { element in
+                let role = switch element.elementType {
+                case .button: "button"
+                case .textField: "text field"
+                case .textView: "text view"
+                case .group: "group"
+                case .window: "window"
+                default: "element type \(element.elementType.rawValue)"
+                }
+                return "\(role) “\(element.label)” (\(element.identifier), \(element.isEnabled ? "enabled" : "disabled"))"
+            }
+        return focused.isEmpty ? "no element has it" : "it is on " + focused.joined(separator: ", ")
     }
 
     /// Tabs to the control and presses Space.
