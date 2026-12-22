@@ -183,6 +183,10 @@ int main(int argc, char **argv) {
         else if (!strcmp(mode, "menu") && key == 0x1b) snprintf(result, sizeof result, "escape");
     }
 
+    // An answer is one key. Anything right behind it would reach the shell, so it is recorded with the answer.
+    unsigned char extra;
+    for (int left = 64; left > 0 && !stopped && next_byte(keys, 500, &extra) == 1; left--) {}
+
     // Erases its menu, as Claude Code does. The app reads a menu left on the screen as an open prompt.
     printf("\033[?2004l\033[H\033[Jclaude: %s\n", result);
     fflush(stdout);
