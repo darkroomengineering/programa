@@ -127,7 +127,7 @@ final class AccessReviewWalkthroughUITests: WalkthroughUITestCase {
         let question = "Enable full open access?"
         let warning = "Warning: Full open access makes the control socket"
         try launchApp(arguments: Self.quitsWithoutAsking, storedSocketMode: true)
-        restoreAfterTest(savedMode: try askApp("mode"))
+        try restoreAfterTest(savedMode: try askApp("mode"))
         var window = try openSettings(at: "automation")
         let mode = try selectedMode(in: window)
         XCTAssertFalse(mode.hasPrefix("Full open access"), "full open access is already on")
@@ -156,7 +156,12 @@ final class AccessReviewWalkthroughUITests: WalkthroughUITestCase {
 
     /// Puts the saved socket mode back however the test ends, and fails if it did not take. It writes the
     /// preference from a new launch, because the test can stop with the app closed or a question open.
-    private func restoreAfterTest(savedMode: String) {
+    /// Throws, before the test changes anything, for a value that is none of the app's modes.
+    private func restoreAfterTest(savedMode: String) throws {
+        // The raw values of SocketControlMode.
+        guard ["unset", "off", "programaOnly", "automation", "password", "allowAll"].contains(savedMode) else {
+            throw WalkthroughError("the saved socket mode is not one the app knows: \(savedMode)")
+        }
         addTeardownBlock { [self] in
             do {
                 try launchApp(arguments: Self.quitsWithoutAsking, storedSocketMode: true)
@@ -231,7 +236,7 @@ final class AccessReviewWalkthroughUITests: WalkthroughUITestCase {
     /// synthetic: they name a phone that never existed and hold no key.
     private func launchWithInterruptedAccess() throws {
         try relaunch()
-        restoreAfterTest(savedAccess: try askApp("read"))
+        try restoreAfterTest(savedAccess: try askApp("read"))
         var saved: [String: Any] = ["repositoryIDs": [String: String](), "enabled": true, "pairingID": "walkthrough-phone",
                                     "sessionID": UUID().uuidString]
         for key in ["viewWorkspaces", "controlWorkspaces", "shareGlobalChat", "shareBrowserControl"] { saved[key] = true }
@@ -242,11 +247,13 @@ final class AccessReviewWalkthroughUITests: WalkthroughUITestCase {
     }
 
     /// Puts back the Mobile Access settings from before the test however it ends, so the next test does not
-    /// find this one's phone waiting for a review, and fails if they did not take.
-    private func restoreAfterTest(savedAccess: String) {
+    /// find this one's phone waiting for a review, and fails if they did not take. Throws, before the test
+    /// changes anything, for settings it could not write back.
+    private func restoreAfterTest(savedAccess: String) throws {
+        let hex = savedAccess == "unset" ? savedAccess : Data(base64Encoded: savedAccess)?.hex
+        guard let hex else { throw WalkthroughError("the saved Mobile Access settings are not data: \(savedAccess)") }
         addTeardownBlock { [self] in
             do {
-                let hex = savedAccess == "unset" ? savedAccess : try XCTUnwrap(Data(base64Encoded: savedAccess)).hex
                 try relaunch()
                 XCTAssertEqual(try askApp("restore-access", hex), savedAccess, "the saved Mobile Access settings were not put back")
             } catch {
@@ -285,29 +292,39 @@ final class AccessReviewWalkthroughUITests: WalkthroughUITestCase {
 
     /// Runs one action on the app from a terminal inside it, because the test runner's sandbox may not
     /// signal it or read its preferences. The app is found by the control socket only this test uses, so
-    /// no other copy of Programa can be touched.
+    /// no other copy of Programa can be touched. Throws when a preference could not be read: a value nobody
+    /// could read is not the same as none, and only a value that was read can be put back.
     private func askApp(_ action: String, _ argument: String = "", waits: Bool = true) throws -> String {
         try fixture.write("""
         #!/bin/sh
         reply() { printf '%s\\n' "$1" > "$2.part"; mv "$2.part" "$2"; }
-        app=$(/usr/sbin/lsof -t -- '\(socketPath)')
+        app=$(/usr/sbin/lsof -t -- \(socketPath.shellQuoted))
         case "$app" in ''|*[!0-9]*) reply "error: socket owner '$app'" "$2"; exit 1 ;; esac
         path=$(ps -ww -o comm= -p "$app")
         case "$path" in *.app/Contents/MacOS/*) ;; *) reply "error: owner is $path" "$2"; exit 1 ;; esac
         id=$(defaults read "${path%/Contents/MacOS/*}/Contents/Info" CFBundleIdentifier)
-        # A saved preference, or "unset" for an app that has none.
+        # A saved preference of the given type, "unset" for an app that has none, or an error. A failed
+        # extraction does not say why, so the key is looked for among the top-level ones first.
         stored() {
-          saved=$(defaults export "$id" -)
-          case "$saved" in *'<plist'*) ;; *) echo "error: preferences of $id cannot be read"; return ;; esac
-          if value=$(printf '%s' "$saved" | plutil -extract "$1" raw -o - - 2>/dev/null); then echo "$value"; else echo unset; fi
+          saved=$(defaults export "$id" - | plutil -convert xml1 -o - -) || { echo "error: preferences of $id cannot be read"; return; }
+          case $(printf '%s\\n' "$saved" | grep -cxF "$(printf '\\t')<key>$1</key>") in
+            0) echo unset ;;
+            1)
+              keypath=$(printf '%s' "$1" | sed 's/[.]/\\\\./g')
+              printf '%s\\n' "$saved" | plutil -extract "$keypath" raw -expect "$2" -o - - 2>/dev/null ||
+                echo "error: $1 of $id is saved but cannot be read" ;;
+            *) echo "error: preferences of $id cannot be searched for $1" ;;
+          esac
         }
-        mode() { stored socketControlMode; }
-        access() { stored 'mobileChatCompanion\\.configuration'; }
+        mode() { stored socketControlMode string; }
+        access() { stored mobileChatCompanion.configuration data; }
+        # Deletes a preference that was not there before, and nothing when what is there cannot be read.
+        clear() { case "$2" in unset|error:*) ;; *) defaults delete "$id" "$1" ;; esac; }
         case "$1" in
           mode) reply "$(mode)" "$2" ;;
           restore-mode)
             if [ "$3" != unset ]; then defaults write "$id" socketControlMode -string "$3"
-            elif [ "$(mode)" != unset ]; then defaults delete "$id" socketControlMode; fi
+            else clear socketControlMode "$(mode)"; fi
             reply "$(mode)" "$2" ;;
           save) defaults write "$id" mobileChatCompanion.configuration -data "$3" && reply saved "$2" ;;
           read) reply "$(access)" "$2" ;;
@@ -318,7 +335,7 @@ final class AccessReviewWalkthroughUITests: WalkthroughUITestCase {
             tries=0
             while kill -0 "$app" 2>/dev/null && [ "$tries" -lt 50 ]; do sleep 0.1; tries=$((tries + 1)); done
             if [ "$3" != unset ]; then defaults write "$id" mobileChatCompanion.configuration -data "$3"
-            elif [ "$(access)" != unset ]; then defaults delete "$id" mobileChatCompanion.configuration; fi
+            else clear mobileChatCompanion.configuration "$(access)"; fi
             reply "$(access)" "$2" ;;
           crash) kill -9 "$app" ;;
         esac
@@ -326,17 +343,23 @@ final class AccessReviewWalkthroughUITests: WalkthroughUITestCase {
         let terminal = try openWorkspace(fixture.root, title: "Walkthrough helper")
         _ = try settledText(terminal)
         let answer = fixture.url("answer-\(UUID().uuidString.prefix(8))")
-        _ = try socket.call("surface.send_text", [
-            "surface_id": terminal.surface, "text": "sh '\(fixture.url("app.sh").path)' \(action) '\(answer.path)' \(argument)\n",
-        ])
+        let command = ["sh", fixture.url("app.sh").path, action, answer.path, argument].map(\.shellQuoted).joined(separator: " ")
+        _ = try socket.call("surface.send_text", ["surface_id": terminal.surface, "text": command + "\n"])
         guard waits else { return "" }
-        XCTAssertTrue(waitUntil(15) { FileManager.default.fileExists(atPath: answer.path) }, "“\(action)” did not finish")
+        guard waitUntil(15, { FileManager.default.fileExists(atPath: answer.path) }) else {
+            throw WalkthroughError("“\(action)” did not finish")
+        }
         let text = try String(contentsOf: answer, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-        XCTAssertFalse(text.hasPrefix("error:"), text)
+        if text.hasPrefix("error:") { throw WalkthroughError("“\(action)”: \(text)") }
         return text
     }
 }
 
 private extension Data {
     var hex: String { map { String(format: "%02x", $0) }.joined() }
+}
+
+private extension String {
+    /// One word of a shell command, whatever is in it.
+    var shellQuoted: String { "'" + replacingOccurrences(of: "'", with: "'\\''") + "'" }
 }
