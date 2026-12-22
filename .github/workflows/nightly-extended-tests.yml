@@ -527,7 +527,7 @@ jobs:
       - name: Clean up
         if: always()
         run: |
-          rm -rf "$RUNNER_TEMP"/programa-phone-harness.*
+          rm -rf "$RUNNER_TEMP"/programa-phone-harness.* "$PROGRAMA_PHONE_HARNESS_DIR"
           if [ -n "${VDISPLAY_PID:-}" ]; then
             kill "$VDISPLAY_PID" >/dev/null 2>&1 || true
           fi
