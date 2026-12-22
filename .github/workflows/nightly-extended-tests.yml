@@ -622,20 +622,27 @@ jobs:
             echo "::error::Could not read the runner's display settings, so they could not be put back after the tests"
             exit 1
           fi
-          # Prints true, false, or nothing for a key that is not set. Fails for a key that is there but
-          # cannot be read, because without its value it could not be put back.
-          saved_display() {
+          # Prints the value of a key in an exported domain, or nothing for a key that is not set. Fails
+          # for a key that is there but cannot be read, because without its value it could not be put back.
+          saved_value() {
             local value
-            case "$(grep -cxF "$(printf '\t')<key>$1</key>" "$DISPLAY_PLIST")" in
+            case "$(grep -cxF "$(printf '\t')<key>$2</key>" "$1")" in
               0) return 0 ;;
               1) ;;
-              *) echo "::error::Could not look for $1 in the runner's display settings" >&2; return 1 ;;
+              *) echo "::error::Could not look for $2 in the runner's settings" >&2; return 1 ;;
             esac
-            if ! value="$(plutil -extract "$1" raw -o - "$DISPLAY_PLIST")"; then
-              echo "::error::$1 is set in the runner's display settings but could not be read" >&2
+            if ! value="$(plutil -extract "$2" raw -o - "$1")" || [ -z "$value" ]; then
+              echo "::error::$2 is set on the runner but could not be read" >&2
               return 1
             fi
+            echo "$value"
+          }
+          # Prints true, false, or nothing for a key that is not set.
+          saved_display() {
+            local value
+            value="$(saved_value "$DISPLAY_PLIST" "$1")" || return 1
             case "$value" in
+              '') ;;
               true|1) echo true ;;
               false|0) echo false ;;
               *) echo "::error::Unexpected value for $1 in the runner's display settings: $value" >&2; return 1 ;;
@@ -659,7 +666,15 @@ jobs:
           export TEST_RUNNER_PROGRAMA_UI_DISPOSABLE_RUNNER=1
           # Keyboard walkthroughs Tab through every control, which needs Full Keyboard Access.
           # Other classes keep the runner's own setting.
-          KBD_MODE="$(defaults read -g AppleKeyboardUIMode 2>/dev/null || true)"
+          GLOBAL_PLIST="$RUNNER_TEMP/global-settings.plist"
+          if ! defaults export -g - > "$GLOBAL_PLIST" || ! plutil -convert xml1 "$GLOBAL_PLIST"; then
+            echo "::error::Could not read the runner's keyboard setting, so it could not be put back after the tests"
+            exit 1
+          fi
+          KBD_MODE="$(saved_value "$GLOBAL_PLIST" AppleKeyboardUIMode)" || exit 1
+          case "$KBD_MODE" in
+            *[!0-9]*) echo "::error::Unexpected value for AppleKeyboardUIMode on the runner: $KBD_MODE"; exit 1 ;;
+          esac
           restore_kbd() {
             if [ -n "$KBD_MODE" ]; then defaults write -g AppleKeyboardUIMode -int "$KBD_MODE"; else defaults delete -g AppleKeyboardUIMode 2>/dev/null || true; fi
           }
