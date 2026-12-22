@@ -84,6 +84,8 @@ actor CompanionClient {
         let normalized = Self.normalizePairingCode(text)
         guard let code = MobileChatPairingCode.parse(normalized) else { throw CompanionIssue.malformedCode }
         let mac = PairedMac(ticket: code.ticket, name: code.macName)
+        // The Mac ends a connection whose code it refused, so another code needs a new one.
+        closePooledRPC()
         let response: MobileChatResponse
         do {
             response = try await exchangeWithRetry(.pair(code: code.token, deviceName: deviceName), with: mac)
@@ -197,6 +199,7 @@ actor CompanionClient {
             } catch {
                 let error = Self.refusal(error, on: connection)
                 closePooledRPC()
+                if case CompanionIssue.refused(.unauthorized) = error { throw error }
                 if reused && attempt == 0 && !(error is CancellationError) {
                     continue
                 }

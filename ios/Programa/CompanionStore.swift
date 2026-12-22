@@ -893,6 +893,7 @@ nonisolated enum WorkspaceCache: Sendable {
         guard !accessDenied else { return }
         pairingGeneration = UUID()
         clearSharedContent()
+        notifications.clearDelivered()
         receiveWorkspace(.failure(.disabled))
         receiveGlobal(.failure(.disabled))
         connection = .offline(mac, .refused(.unauthorized))

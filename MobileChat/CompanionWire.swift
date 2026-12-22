@@ -23,8 +23,10 @@ enum MobileChatWire {
     }
 
     /// Whether the transport's description of an error or a closed connection says the Mac doesn't know this phone.
+    /// A transport-level close never does, whatever its reason: it can be forged before the Mac is authenticated.
     static func saysAccessRemoved(_ transportText: String) -> Bool {
-        transportText.contains(accessRemovedReason)
+        guard !transportText.contains("aborted by peer"), !transportText.contains("ConnectionClosed(") else { return false }
+        return transportText.contains(accessRemovedReason)
     }
 }
 
