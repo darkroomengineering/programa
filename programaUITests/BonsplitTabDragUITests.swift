@@ -54,10 +54,22 @@ final class BonsplitTabDragUITests: XCTestCase {
         XCTAssertLessThan(alphaTab.frame.minX, betaTab.frame.minX, "Expected beta tab to start to the right of alpha")
         let windowFrameBeforeDrag = window.frame
 
-        let start = CGPoint(x: betaTab.frame.midX, y: betaTab.frame.midY)
-        let destination = CGPoint(x: alphaTab.frame.midX - 14, y: alphaTab.frame.midY)
+        // Resolve both points in Quartz space before pressing. AppKit mouse locations
+        // use a different Y axis and the virtual desktop need not start at zero.
+        let desktopBounds = NSScreen.screens.reduce(CGRect.null) { $0.union($1.frame) }
+        XCTAssertFalse(desktopBounds.isNull, "Expected at least one screen when converting raw mouse coordinates")
+        let center = CGVector(dx: 0.5, dy: 0.5)
+        alphaTab.coordinate(withNormalizedOffset: center).withOffset(CGVector(dx: -14, dy: 0)).hover()
+        guard let destination = CGEvent(source: nil)?.location else {
+            return XCTFail("Expected the Alpha drop position")
+        }
+        betaTab.coordinate(withNormalizedOffset: center).hover()
+        guard let start = CGEvent(source: nil)?.location else {
+            return XCTFail("Expected the Beta drag position")
+        }
+        XCTAssertGreaterThan(start.x, destination.x)
         guard let dragSession = beginMouseDrag(
-            fromAccessibilityPoint: start,
+            from: start,
             holdDuration: 0.20
         ) else {
             XCTFail("Expected raw mouse drag session to start")
@@ -65,15 +77,19 @@ final class BonsplitTabDragUITests: XCTestCase {
         }
         continueMouseDrag(
             dragSession,
-            toAccessibilityPoint: destination,
+            to: destination,
             steps: 28,
             dragDuration: 0.45
         )
+        let dropIndicatorShown = waitForCondition(timeout: 2.0) { dropIndicator.exists }
+        // A screen capture needs no accessibility snapshot, which a drag in progress can block.
+        attach(XCUIScreen.main.screenshot(), named: "tab-drag-drop-indicator")
         XCTAssertTrue(
-            waitForCondition(timeout: 2.0) { dropIndicator.exists },
+            dropIndicatorShown,
             "Expected dragging beta onto alpha to reveal the Bonsplit drop indicator."
         )
-        endMouseDrag(dragSession, atAccessibilityPoint: destination)
+        endMouseDrag(dragSession, at: destination)
+        attach(window.screenshot(), named: "tab-drag-after-drop")
 
         XCTAssertTrue(
             waitForJSONKey("trackedPaneTabTitles", equals: reorderedOrder, atPath: dataPath, timeout: 5.0) != nil,
@@ -85,6 +101,66 @@ final class BonsplitTabDragUITests: XCTestCase {
         )
         XCTAssertEqual(window.frame.origin.x, windowFrameBeforeDrag.origin.x, accuracy: 2.0, "Expected tab drag not to move the window horizontally")
         XCTAssertEqual(window.frame.origin.y, windowFrameBeforeDrag.origin.y, accuracy: 2.0, "Expected tab drag not to move the window vertically")
+    }
+
+    /// The pointer stays over Beta between the drags, so the app gets no new hover event
+    /// that would tell it to hold the window still for the next one.
+    func testMinimalModeKeepsWindowStillWhenSameTabIsDraggedAgain() throws {
+        let (app, dataPath) = launchConfiguredApp()
+        XCTAssertTrue(ensureForegroundAfterLaunch(app, timeout: launchTimeout))
+        let ready = try XCTUnwrap(waitForJSONKey("ready", equals: "1", atPath: dataPath, timeout: setupTimeout))
+        XCTAssertTrue((ready["setupError"] ?? "").isEmpty, "Setup failed: \(ready)")
+        let alphaTitle = ready["alphaTitle"] ?? "UITest Alpha"
+        let betaTitle = ready["betaTitle"] ?? "UITest Beta"
+        let window = app.windows.firstMatch
+        let alpha = app.buttons[alphaTitle]
+        let beta = app.buttons[betaTitle]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+        XCTAssertTrue(alpha.waitForExistence(timeout: 5))
+        XCTAssertTrue(beta.waitForExistence(timeout: 5))
+        let initialOrder = "\(alphaTitle)|\(betaTitle)"
+        let reorderedOrder = "\(betaTitle)|\(alphaTitle)"
+        XCTAssertNotNil(waitForJSONKey("trackedPaneTabTitles", equals: initialOrder, atPath: dataPath, timeout: 5))
+        XCTAssertGreaterThan(beta.frame.width, 80, "Expected room to drag inside the Beta pill")
+        let before = window.frame
+
+        let center = CGVector(dx: 0.5, dy: 0.5)
+        alpha.coordinate(withNormalizedOffset: center).withOffset(CGVector(dx: -14, dy: 0)).hover()
+        let alphaDrop = try XCTUnwrap(CGEvent(source: nil)?.location)
+        beta.coordinate(withNormalizedOffset: center).hover()
+        let start = try XCTUnwrap(CGEvent(source: nil)?.location)
+        XCTAssertGreaterThan(start.x, alphaDrop.x)
+
+        // Dropped where it began: the order stays and the pointer never leaves the pill.
+        let nudged = CGPoint(x: start.x + 14, y: start.y)
+        let inPlace = try XCTUnwrap(beginMouseDrag(from: start, holdDuration: 0.20))
+        continueMouseDrag(inPlace, to: nudged, steps: 14, dragDuration: 0.30)
+        endMouseDrag(inPlace, at: nudged)
+        // A refused drop slides back to the pill before its drag session ends.
+        RunLoop.current.run(until: Date().addingTimeInterval(1.0))
+        assertOrigin(of: window, matches: before, after: "the drag inside the pill")
+        XCTAssertEqual(loadJSON(atPath: dataPath)?["trackedPaneTabTitles"], initialOrder)
+
+        let reorder = try XCTUnwrap(beginMouseDrag(from: nudged, holdDuration: 0.20))
+        continueMouseDrag(reorder, to: alphaDrop, steps: 28, dragDuration: 0.45)
+        endMouseDrag(reorder, at: alphaDrop)
+        XCTAssertNotNil(
+            waitForJSONKey("trackedPaneTabTitles", equals: reorderedOrder, atPath: dataPath, timeout: 5),
+            "Expected the second drag to reorder the tabs. data=\(loadJSON(atPath: dataPath) ?? [:])"
+        )
+        XCTAssertTrue(waitForCondition(timeout: 5) { beta.frame.minX < alpha.frame.minX })
+        assertOrigin(of: window, matches: before, after: "the second drag")
+
+        // The drop moved Beta under the resting pointer. Drag it back from there.
+        let pastAlpha = CGPoint(x: start.x + 30, y: start.y)
+        let dragBack = try XCTUnwrap(beginMouseDrag(from: alphaDrop, holdDuration: 0.20))
+        continueMouseDrag(dragBack, to: pastAlpha, steps: 28, dragDuration: 0.45)
+        endMouseDrag(dragBack, at: pastAlpha)
+        XCTAssertNotNil(
+            waitForJSONKey("trackedPaneTabTitles", equals: initialOrder, atPath: dataPath, timeout: 5),
+            "Expected the third drag to restore the order. data=\(loadJSON(atPath: dataPath) ?? [:])"
+        )
+        assertOrigin(of: window, matches: before, after: "the third drag")
     }
 
     func testStandardModeEmptyTopTabBarDragsWindowWithoutChangingTabs() throws {
@@ -121,6 +197,45 @@ final class BonsplitTabDragUITests: XCTestCase {
         let screenshot = XCTAttachment(screenshot: window.screenshot())
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+
+    /// The pointer rests where the tab drag ended, off the pill, so the press that follows
+    /// must find the window movable again.
+    func testStandardModeWindowDragsAgainAfterTabDragEndsOffThePill() throws {
+        let (app, dataPath) = launchConfiguredApp(presentationMode: .standard)
+        XCTAssertTrue(ensureForegroundAfterLaunch(app, timeout: launchTimeout))
+        let ready = try XCTUnwrap(waitForJSONKey("ready", equals: "1", atPath: dataPath, timeout: setupTimeout))
+        XCTAssertTrue((ready["setupError"] ?? "").isEmpty, "Setup failed: \(ready)")
+        let window = app.windows.firstMatch
+        let beta = app.buttons[ready["betaTitle"] ?? "UITest Beta"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+        XCTAssertTrue(beta.waitForExistence(timeout: 5))
+        let before = window.frame
+
+        // Stay beyond the last tab and its plus button, before the trailing controls.
+        let x = min(before.maxX - 180, beta.frame.maxX + 90)
+        XCTAssertGreaterThan(x, beta.frame.maxX + 44, "Expected empty tab-strip space")
+        window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: x - before.minX, dy: beta.frame.midY - before.minY))
+            .hover()
+        let emptyStrip = try XCTUnwrap(CGEvent(source: nil)?.location)
+        beta.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).hover()
+        let start = try XCTUnwrap(CGEvent(source: nil)?.location)
+
+        let tabDrag = try XCTUnwrap(beginMouseDrag(from: start, holdDuration: 0.20))
+        continueMouseDrag(tabDrag, to: emptyStrip, steps: 28, dragDuration: 0.45)
+        endMouseDrag(tabDrag, at: emptyStrip)
+        // A refused drop slides back to the pill before its drag session ends.
+        RunLoop.current.run(until: Date().addingTimeInterval(1.0))
+        assertOrigin(of: window, matches: before, after: "the tab drag")
+
+        let windowDrag = try XCTUnwrap(beginMouseDrag(from: emptyStrip, holdDuration: 0.20))
+        let end = CGPoint(x: emptyStrip.x + 40, y: emptyStrip.y + 35)
+        continueMouseDrag(windowDrag, to: end, steps: 28, dragDuration: 0.45)
+        endMouseDrag(windowDrag, at: end)
+        XCTAssertTrue(waitForCondition(timeout: 5) {
+            hypot(window.frame.minX - before.minX, window.frame.minY - before.minY) >= 20
+        }, "Empty tab-strip space should move the window after a tab drag. before=\(before), after=\(window.frame)")
     }
 
     func testMinimalModePlacesPaneTabBarAtTopEdge() {
@@ -632,82 +747,55 @@ final class BonsplitTabDragUITests: XCTestCase {
         return min(gapIfOriginIsBottomLeft, gapIfOriginIsTopLeft)
     }
 
+    private func assertOrigin(
+        of window: XCUIElement,
+        matches before: CGRect,
+        after step: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let frame = window.frame
+        XCTAssertEqual(frame.minX, before.minX, accuracy: 2, "Window moved horizontally after \(step)", file: file, line: line)
+        XCTAssertEqual(frame.minY, before.minY, accuracy: 2, "Window moved vertically after \(step)", file: file, line: line)
+    }
+
+    private func attach(_ screenshot: XCUIScreenshot, named name: String) {
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     private struct RawMouseDragSession {
-        let source: CGEventSource
+        let mouse: UITestMouseDriver
     }
 
     private func beginMouseDrag(
-        fromAccessibilityPoint start: CGPoint,
+        from start: CGPoint,
         holdDuration: TimeInterval = 0.15
     ) -> RawMouseDragSession? {
-        let source = CGEventSource(stateID: .hidSystemState)
-        XCTAssertNotNil(source, "Expected CGEventSource for raw mouse drag")
-        guard let source else { return nil }
-
-        let quartzStart = quartzPoint(fromAccessibilityPoint: start)
-
-        postMouseEvent(type: .mouseMoved, at: quartzStart, source: source)
-        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-
-        postMouseEvent(type: .leftMouseDown, at: quartzStart, source: source)
+        guard let mouse = UITestMouseDriver.make() else { return nil }
+        mouse.press(at: start)
+        addTeardownBlock { mouse.releaseIfPressed() }
         RunLoop.current.run(until: Date().addingTimeInterval(holdDuration))
-        return RawMouseDragSession(source: source)
+        return RawMouseDragSession(mouse: mouse)
     }
 
     private func continueMouseDrag(
         _ session: RawMouseDragSession,
-        toAccessibilityPoint end: CGPoint,
+        to end: CGPoint,
         steps: Int = 20,
         dragDuration: TimeInterval = 0.30
     ) {
-        let currentLocation = NSEvent.mouseLocation
-        let quartzEnd = quartzPoint(fromAccessibilityPoint: end)
-        let clampedSteps = max(2, steps)
-        for step in 1...clampedSteps {
-            let progress = CGFloat(step) / CGFloat(clampedSteps)
-            let point = CGPoint(
-                x: currentLocation.x + ((quartzEnd.x - currentLocation.x) * progress),
-                y: currentLocation.y + ((quartzEnd.y - currentLocation.y) * progress)
-            )
-            postMouseEvent(type: .leftMouseDragged, at: point, source: session.source)
-            RunLoop.current.run(until: Date().addingTimeInterval(dragDuration / Double(clampedSteps)))
-        }
+        session.mouse.move(to: end, steps: steps, duration: dragDuration)
     }
 
     private func endMouseDrag(
         _ session: RawMouseDragSession,
-        atAccessibilityPoint end: CGPoint
+        at end: CGPoint
     ) {
-        let quartzEnd = quartzPoint(fromAccessibilityPoint: end)
-        postMouseEvent(type: .leftMouseUp, at: quartzEnd, source: session.source)
+        session.mouse.release(at: end)
         RunLoop.current.run(until: Date().addingTimeInterval(0.2))
     }
 
-    private func postMouseEvent(
-        type: CGEventType,
-        at point: CGPoint,
-        source: CGEventSource
-    ) {
-        guard let event = CGEvent(
-            mouseEventSource: source,
-            mouseType: type,
-            mouseCursorPosition: point,
-            mouseButton: .left
-        ) else {
-            XCTFail("Expected CGEvent for mouse type \(type.rawValue) at \(point)")
-            return
-        }
-
-        event.setIntegerValueField(.mouseEventClickState, value: 1)
-        event.post(tap: .cghidEventTap)
-    }
-
-    private func quartzPoint(fromAccessibilityPoint point: CGPoint) -> CGPoint {
-        let desktopBounds = NSScreen.screens.reduce(CGRect.null) { partialResult, screen in
-            partialResult.union(screen.frame)
-        }
-        XCTAssertFalse(desktopBounds.isNull, "Expected at least one screen when converting raw mouse coordinates")
-        guard !desktopBounds.isNull else { return point }
-        return CGPoint(x: point.x, y: desktopBounds.maxY - point.y)
-    }
 }

@@ -34,6 +34,8 @@ internal sealed record AppSettings(string Appearance, bool WarnBeforeQuit, strin
 
     /// <summary>app.autoResumeAgents: a restored terminal whose shell did not survive starts the agent it ran at quit again.</summary>
     internal bool AutoResumeAgents { get; init; } = true;
+    /// <summary>app.resumeAgentsAfterRestore: at launch those agents wait until the restored windows have loaded.</summary>
+    internal bool ResumeAgentsAfterRestore { get; init; } = true;
     /// <summary>app.reapLeftoverAgentProcesses: a Claude Code session that exits takes what it started down with it.</summary>
     internal bool ReapLeftoverAgentProcesses { get; init; } = true;
     /// <summary>app.keepMacAwake (the macOS key): while an agent works and a phone is paired, this PC does not idle-sleep.</summary>
@@ -136,6 +138,7 @@ internal sealed record AppSettings(string Appearance, bool WarnBeforeQuit, strin
                 HoldAgentTextWhileTyping = Flag(root?["automation"]?["holdAgentTextWhileTyping"], true),
                 ProtectApprovalPrompts = Flag(root?["automation"]?["protectApprovalPrompts"], true),
                 AutoResumeAgents = Flag(app?["autoResumeAgents"], true),
+                ResumeAgentsAfterRestore = Flag(app?["resumeAgentsAfterRestore"], true),
                 ReapLeftoverAgentProcesses = Flag(app?["reapLeftoverAgentProcesses"], true),
                 KeepMacAwake = Flag(app?["keepMacAwake"], true),
                 SaveScrollbackOnQuit = Flag(app?["saveScrollbackOnQuit"], true),

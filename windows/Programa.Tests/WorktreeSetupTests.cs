@@ -152,6 +152,37 @@ public sealed class WorktreeSetupTests
     }
 
     [TestMethod]
+    public async Task AListedPathInsideASubmoduleDoesNotStopTheOthers()
+    {
+        var repo = InitRepo("submodule");
+        File.WriteAllText(Path.Combine(repo, ".gitignore"), "*.secret\n");
+        File.WriteAllText(Path.Combine(repo, "programa.json"),
+            """{"worktreeSetup":{"copyIgnored":["a.secret","lib/demo/b.secret","lib/demo-local/c.secret"]}}""");
+        Git(repo, "add -A");
+        // A gitlink in the index is all git needs to call lib/demo a submodule.
+        Git(repo, "update-index --add --cacheinfo 160000,1234567890123456789012345678901234567890,lib/demo");
+        Git(repo, "-c user.email=t@t -c user.name=t commit -q -m setup");
+        foreach (var listed in new[] { "a.secret", "lib/demo/b.secret", "lib/demo-local/c.secret" })
+        {
+            var file = Path.Combine(repo, listed.Replace('/', '\\'));
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, listed);
+        }
+        var plan = WorktreeSetupJob.Load(repo).Plan!;
+        ProgramaConfig.ApproveWorktreeSetup(plan.ConfigPath, plan.Digest);
+
+        var (worktree, _) = Create(repo, "mixed");
+        var done = (WorktreeSetupPhase.Done)await Run(repo, worktree, false, null);
+        CollectionAssert.AreEquivalent(new[] { "a.secret", "lib/demo-local/c.secret" }, done.Copy.CopiedPaths);
+        Assert.AreEqual(new WorktreeFileCopier.Problem("lib/demo/b.secret", "the path is inside a submodule"), done.Copy.Problems.Single());
+        Assert.IsFalse(File.Exists(Path.Combine(worktree.Path, "lib", "demo", "b.secret")));
+
+        // Only paths inside the submodule: nothing is left to ask git about.
+        var only = WorktreeSetupJob.IgnoredPaths(["LIB/demo/b.secret", "lib/demo/b.secret"], worktree.Path)!;
+        Assert.AreEqual((0, 2), (only.Ignored.Count, only.InsideSubmodule.Count));
+    }
+
+    [TestMethod]
     public async Task AFailingOrSlowScriptFailsWithItsLog()
     {
         var repo = InitRepo("fails");

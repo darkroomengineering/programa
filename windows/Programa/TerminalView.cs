@@ -201,6 +201,9 @@ public sealed partial class TerminalView : UserControl, IDisposable
         _canvas.Invalidate();
     }
 
+    /// <summary>Whether what you type goes to this terminal.</summary>
+    internal bool HasInputFocus => _focused;
+
     public string SurfaceId { get; }
 
     /// <summary>The workspace this terminal opened in; exported to the shell as PROGRAMA_WORKSPACE_ID.</summary>
@@ -272,6 +275,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
     {
         EnsureStarted();
         if (_session is null) throw new ControlException("unavailable", "The terminal has not started.");
+        AgentResumeLaunchGate.Current?.Release(SurfaceId);
         var normalized = text.Replace("\r\n", "\r", StringComparison.Ordinal).Replace('\n', '\r');
         NativeTerminal.Write(_session, Encoding.UTF8.GetBytes(normalized));
     }
@@ -283,6 +287,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
     {
         EnsureStarted();
         if (_session is not { } session) return;
+        AgentResumeLaunchGate.Current?.Release(SurfaceId);
         if (_cwdGeneration > 0)
         {
             NativeTerminal.Write(session, Encoding.UTF8.GetBytes(command.TrimEnd('\r', '\n') + "\r"));
@@ -298,6 +303,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
     {
         EnsureStarted();
         if (_session is null) throw new ControlException("unavailable", "The terminal has not started.");
+        AgentResumeLaunchGate.Current?.Release(SurfaceId);
         var mode = NativeTerminal.Mode(_session);
         if ((mode & NativeTerminal.ModeWin32Input) != 0)
         {
@@ -340,6 +346,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
     {
         EnsureStarted();
         if (_session is null) throw new ControlException("unavailable", "The terminal has not started.");
+        AgentResumeLaunchGate.Current?.Release(SurfaceId);
         NativeTerminal.Paste(_session, Encoding.UTF8.GetBytes(text.Replace("\r\n", "\n")), true);
     }
 
@@ -635,7 +642,9 @@ public sealed partial class TerminalView : UserControl, IDisposable
         // cmd.exe and PowerShell never enable bracketed paste, so a multi-line
         // clipboard would run every line at once.
         if (NativeTerminal.PasteNeedsConfirmation(session, bytes) && !await ConfirmPasteAsync(text)) return;
-        if (ReferenceEquals(_session, session)) NativeTerminal.Paste(session, bytes, true);
+        if (!ReferenceEquals(_session, session)) return;
+        AgentResumeLaunchGate.Current?.Release(SurfaceId);
+        NativeTerminal.Paste(session, bytes, true);
     }
 
     private async Task<bool> ConfirmPasteAsync(string text)
@@ -674,6 +683,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        AgentResumeLaunchGate.Current?.Cancel(SurfaceId);
         RetireCurrentSession();
         _canvas.Draw -= DrawTerminal;
         _canvas.RemoveFromVisualTree();
@@ -749,7 +759,11 @@ public sealed partial class TerminalView : UserControl, IDisposable
         // before this launch is reattached as it is, so its start command does not run again.
         var host = TerminalHost.Current is { } connection ? new { pipe = connection.Pipe, token = connection.Token, id = SurfaceId } : null;
         var reattach = TerminalHost.LiveAtLaunch.Remove(SurfaceId);
-        if (reattach) _initialCommand = null;
+        if (reattach)
+        {
+            _initialCommand = null;
+            AgentResumeLaunchGate.Current?.Cancel(SurfaceId);
+        }
         // Ghostty's command picks the program; initial-command replaces it for the first terminal
         // this launch starts, as Ghostty does on macOS. windows.shell replaces Ghostty's command.
         var command = reattach ? null : (Interlocked.Exchange(ref _shellStarted, 1) == 0 ? _appearance.InitialCommand : null) ?? terminalSettings.Command ?? _appearance.Command;
@@ -781,6 +795,8 @@ public sealed partial class TerminalView : UserControl, IDisposable
     private void WriteInitialCommand(NativeTerminal.SafeSessionHandle session)
     {
         if (_disposed || !ReferenceEquals(_session, session) || _initialCommand is not { Length: > 0 } command) return;
+        // app.resumeAgentsAfterRestore: a resume held at launch is typed when its gate lets it go.
+        if (AgentResumeLaunchGate.Current?.Defer(SurfaceId, () => WriteInitialCommand(session)) == true) return;
         _initialCommand = null;
         NativeTerminal.Write(session, Encoding.UTF8.GetBytes(command.TrimEnd('\r', '\n') + "\r"));
     }
@@ -1141,6 +1157,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
             TypeInCopyMode(text);
             return;
         }
+        AgentResumeLaunchGate.Current?.Release(SurfaceId);
         if ((NativeTerminal.Mode(_session) & NativeTerminal.ModeWin32Input) != 0)
         {
             if (fromComposition) _win32PendingEchoes.Clear();
@@ -1204,6 +1221,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
                 args.KeyStatus.IsExtendedKey,
                 Math.Max(1u, args.KeyStatus.RepeatCount));
             NoteWin32Key(args.Key, ctrl, alt, uc);
+            AgentResumeLaunchGate.Current?.Release(SurfaceId);
             NativeTerminal.Write(_session, win32Bytes);
             args.Handled = true;
             return;
@@ -1218,6 +1236,7 @@ public sealed partial class TerminalView : UserControl, IDisposable
             (mode & NativeTerminal.ModeModifyOtherKeys2) != 0);
         if (bytes is null) return;
         NoteKeyBytes(bytes);
+        AgentResumeLaunchGate.Current?.Release(SurfaceId);
         NativeTerminal.Write(_session, bytes);
         args.Handled = true;
     }

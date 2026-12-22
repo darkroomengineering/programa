@@ -138,11 +138,12 @@ extension Workspace {
             let directory = panelDirectories[panelId] ?? terminalPanel(for: panelId)?.requestedWorkingDirectory
             guard let paneId = paneId(forPanelId: panelId),
                   let line = agentResumeLine(panelId: panelId, paneDirectory: directory),
-                  newTerminalSurface(inPane: paneId, focus: true, workingDirectory: directory, initialInput: line + "\n") != nil
+                  let resumed = newTerminalSurface(inPane: paneId, focus: true, workingDirectory: directory, initialInput: line + "\n")
             else {
                 NSSound.beep()
                 return
             }
+            BrowseeTrustOrigins.shared.carry(fromDeadPanelId: panelId, toPanelId: resumed.id)
             closeDeadPanel(panelId)
         case (.dismiss, .shellAlive):
             interruptedAgentPanels.removeValue(forKey: panelId)
