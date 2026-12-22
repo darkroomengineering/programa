@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 
 #if canImport(Programa_DEV)
@@ -98,6 +99,56 @@ final class WaitingGatesTests: XCTestCase {
     }
 
     private func titles(_ gates: WaitingGates) -> [String] { gates.rows.map(\.gate.title) }
+
+    /// Draws the section in a window that never goes on screen, at its own height as the scroll
+    /// views around it do. Keep the window while it is measured.
+    private func draw(_ gates: WaitingGates, width: CGFloat, compact: Bool) -> NSWindow {
+        let host = NSHostingView(
+            rootView: WaitingGateSection(gates: gates, compact: compact)
+                .frame(width: width)
+                .fixedSize(horizontal: false, vertical: true)
+        )
+        host.safeAreaRegions = []
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: width, height: 900), styleMask: .borderless, backing: .buffered, defer: true
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        return window
+    }
+
+    /// The section's height once drawing it no longer changes it.
+    private func settledHeight(_ window: NSWindow, file: StaticString = #filePath, line: UInt = #line) async throws -> CGFloat {
+        let host = try XCTUnwrap(window.contentView, file: file, line: line)
+        var last: CGFloat = -1, stable = 0
+        for _ in 0..<100 where stable < 3 {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+            let next = host.fittingSize.height
+            stable = next == last ? stable + 1 : 0
+            last = next
+        }
+        XCTAssertEqual(stable, 3, "the section never settled", file: file, line: line)
+        return last
+    }
+
+    private func rowHeight(
+        _ title: String = "Gate", summary: String, width: CGFloat, compact: Bool, in gates: WaitingGates
+    ) async throws -> CGFloat {
+        let id = try openGate(title, summary: summary)
+        try await wait("the gate") { gates.rows.map(\.id) == [id] }
+        let height = try await settledHeight(draw(gates, width: width, compact: compact))
+        _ = try store.resolve(id: id, outcome: .hold, resolvedBy: .companion)
+        try await wait("the gate leaves") { gates.rows.isEmpty }
+        return height
+    }
+
+    /// Whether the row offers the rest of its summary, which makes it taller than a row with three
+    /// lines and nothing more to show.
+    private func offersMore(_ summary: String, width: CGFloat, compact: Bool, in gates: WaitingGates) async throws -> Bool {
+        let nothingMore = try await rowHeight(summary: "a\nb\nc", width: width, compact: compact, in: gates)
+        return try await rowHeight(summary: summary, width: width, compact: compact, in: gates) > nothingMore + 8
+    }
 
     // MARK: - What is listed
 
@@ -348,13 +399,52 @@ final class WaitingGatesTests: XCTestCase {
 
     func testEveryKindOfLineBreakOffersTheWholeSummary() async throws {
         let gates = try makeGates()
-        for lineBreak in ["\n", "\r\n", "\r", "\u{2028}", "\u{2029}", "\u{0085}"] {
-            try openGate("Four lines", summary: ["a", "b", "c", "d"].joined(separator: lineBreak))
+        let summaries = ["\n", "\r\n", "\r", "\u{2028}", "\u{2029}", "\u{0085}"]
+            .map { ["a", "b", "c", "d"].joined(separator: $0) } + ["a\r\nb\r\nc"]
+        for (compact, width) in [(true, 420), (false, 760)] as [(Bool, CGFloat)] {
+            var offers: [Bool] = []
+            for summary in summaries {
+                offers.append(try await offersMore(summary, width: width, compact: compact, in: gates))
+            }
+            XCTAssertEqual(offers, [true, true, true, true, true, true, false], "at \(width)")
         }
-        try openGate("Three lines", summary: "a\r\nb\r\nc")
+        for summary in summaries { try openGate("Lines", summary: summary) }
         try await wait("every gate") { gates.rows.count == 7 }
-        XCTAssertEqual(gates.rows.map(\.summaryMayBeCut), [true, true, true, true, true, true, false])
         XCTAssertEqual(Set(gates.rows.prefix(6).map(\.summary)), ["a\nb\nc\nd"])
+    }
+
+    func testTextCutAtTheDrawnWidthAlwaysOffersTheRest() async throws {
+        let gates = try makeGates()
+        let summary = "Done.\nThe second step dropped the old table before the backup of the new one had finished on the server.\nApprove?"
+        XCTAssertLessThan(summary.utf8.count, 160)
+        let popover = try await offersMore(summary, width: 420, compact: true, in: gates)
+        XCTAssertTrue(popover, "the last line is cut")
+        let page = try await offersMore(summary, width: 760, compact: false, in: gates)
+        XCTAssertFalse(page, "everything fits")
+    }
+
+    func testCutTitleOffersTheRest() async throws {
+        let gates = try makeGates()
+        let title = String(repeating: "Merge the branch and publish it. ", count: 20)
+        for (compact, width) in [(true, 420), (false, 760)] as [(Bool, CGFloat)] {
+            let cutTitle = try await rowHeight(title, summary: "a\nb\nc", width: width, compact: compact, in: gates)
+            let bothCut = try await rowHeight(title, summary: "a\nb\nc\nd", width: width, compact: compact, in: gates)
+            XCTAssertEqual(cutTitle, bothCut, "both offer the rest at \(width)")
+        }
+    }
+
+    func testWholeTextIsShownAndCanBeClosedAgain() async throws {
+        let gates = try makeGates()
+        let id = try openGate(String(repeating: "Merge the branch and publish it. ", count: 20), summary: "a\nb\nc\nd\ne\nf")
+        try await wait("the gate") { gates.rows.count == 1 }
+        let window = draw(gates, width: 420, compact: true)
+        let cut = try await settledHeight(window)
+        gates.toggleWholeSummary(id)
+        let whole = try await settledHeight(window)
+        XCTAssertGreaterThan(whole, cut + 60, "three more lines of the summary and at least as many of the title")
+        gates.toggleWholeSummary(id)
+        let closed = try await settledHeight(window)
+        XCTAssertEqual(closed, cut)
     }
 
     func testHiddenCharactersAreShownAndHeadingsStayOnOneLine() async throws {
