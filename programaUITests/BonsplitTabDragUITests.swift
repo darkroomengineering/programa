@@ -199,6 +199,45 @@ final class BonsplitTabDragUITests: XCTestCase {
         add(screenshot)
     }
 
+    /// The pointer rests where the tab drag ended, off the pill, so the press that follows
+    /// must find the window movable again.
+    func testStandardModeWindowDragsAgainAfterTabDragEndsOffThePill() throws {
+        let (app, dataPath) = launchConfiguredApp(presentationMode: .standard)
+        XCTAssertTrue(ensureForegroundAfterLaunch(app, timeout: launchTimeout))
+        let ready = try XCTUnwrap(waitForJSONKey("ready", equals: "1", atPath: dataPath, timeout: setupTimeout))
+        XCTAssertTrue((ready["setupError"] ?? "").isEmpty, "Setup failed: \(ready)")
+        let window = app.windows.firstMatch
+        let beta = app.buttons[ready["betaTitle"] ?? "UITest Beta"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+        XCTAssertTrue(beta.waitForExistence(timeout: 5))
+        let before = window.frame
+
+        // Stay beyond the last tab and its plus button, before the trailing controls.
+        let x = min(before.maxX - 180, beta.frame.maxX + 90)
+        XCTAssertGreaterThan(x, beta.frame.maxX + 44, "Expected empty tab-strip space")
+        window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: x - before.minX, dy: beta.frame.midY - before.minY))
+            .hover()
+        let emptyStrip = try XCTUnwrap(CGEvent(source: nil)?.location)
+        beta.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).hover()
+        let start = try XCTUnwrap(CGEvent(source: nil)?.location)
+
+        let tabDrag = try XCTUnwrap(beginMouseDrag(from: start, holdDuration: 0.20))
+        continueMouseDrag(tabDrag, to: emptyStrip, steps: 28, dragDuration: 0.45)
+        endMouseDrag(tabDrag, at: emptyStrip)
+        // A refused drop slides back to the pill before its drag session ends.
+        RunLoop.current.run(until: Date().addingTimeInterval(1.0))
+        assertOrigin(of: window, matches: before, after: "the tab drag")
+
+        let windowDrag = try XCTUnwrap(beginMouseDrag(from: emptyStrip, holdDuration: 0.20))
+        let end = CGPoint(x: emptyStrip.x + 40, y: emptyStrip.y + 35)
+        continueMouseDrag(windowDrag, to: end, steps: 28, dragDuration: 0.45)
+        endMouseDrag(windowDrag, at: end)
+        XCTAssertTrue(waitForCondition(timeout: 5) {
+            hypot(window.frame.minX - before.minX, window.frame.minY - before.minY) >= 20
+        }, "Empty tab-strip space should move the window after a tab drag. before=\(before), after=\(window.frame)")
+    }
+
     func testMinimalModePlacesPaneTabBarAtTopEdge() {
         let (app, dataPath) = launchConfiguredApp()
 
