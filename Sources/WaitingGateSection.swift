@@ -178,6 +178,9 @@ private struct WaitingGateRow: View {
             }
             action(String(localized: "waitingGate.action.requestChanges", defaultValue: "Request Changes…"), id: "RequestChanges") { press in
                 startedFeedback = true
+                // The pressed button is about to go. If it still has focus then, SwiftUI picks a row to
+                // focus itself, which overrides the field.
+                keepFocusInRow()
                 gates.beginFeedback(row.id, by: press)
             }
             action(String(localized: "waitingGate.action.hold", defaultValue: "Hold"), id: "Hold") { press in
