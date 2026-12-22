@@ -261,7 +261,9 @@ private struct WaitingGateRow: View {
             }
             action(String(localized: "waitingGate.action.dismiss", defaultValue: "Dismiss"), id: "Dismiss") { press in
                 keepFocusInRow()
-                gates.dismiss(row.id, by: press)
+                // Not in the update that moves focus here: macOS 26 then has no row to pass it on from,
+                // and the popover ignores Tab until it is opened again.
+                DispatchQueue.main.async { gates.dismiss(row.id, by: press) }
             }
             .buttonStyle(.bordered)
         }
@@ -295,7 +297,7 @@ private struct WaitingGateRow: View {
     }
 
     /// The pressed control is about to go. If it still had focus then, SwiftUI would pick the next
-    /// focus itself, which can be another gate. The row holds it until the list or the feedback
+    /// focus itself, which can be another gate or nothing. The row holds it until the list or the feedback
     /// field takes over.
     private func keepFocusInRow() {
         focus.wrappedValue = focusID
