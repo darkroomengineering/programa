@@ -23,6 +23,12 @@ final class WorkspaceApprovalGateTests: XCTestCase {
             return entries.count
         }
 
+        var targets: [[UUID]] {
+            lock.lock()
+            defer { lock.unlock() }
+            return entries.map { [$0.workspaceID, $0.surfaceID] }
+        }
+
         var isEmpty: Bool { count == 0 }
     }
 
@@ -60,6 +66,24 @@ final class WorkspaceApprovalGateTests: XCTestCase {
             onMutation: {}
         )
         return (gateStore, historyStore, gateFile, historyFile)
+    }
+
+    // MARK: - Delivery After a Relaunch
+
+    func testFeedbackReachesTheTerminalThatSurvivedARelaunch() throws {
+        let recorder = DeliveryRecorder()
+        let (store, _, _, _) = makeIsolatedStores(dir: try makeTempDir()) { workspaceID, surfaceID, message in
+            recorder.record(workspaceID: workspaceID, surfaceID: surfaceID, message: message)
+            return .delivered
+        }
+        // The gate keeps the ids its agent had before the relaunch gave the restored pane new ones.
+        let oldWorkspace = UUID(), oldSurface = UUID(), liveWorkspace = UUID(), liveSurface = UUID()
+        RestoredSessionIdAliases.shared.registerReattach(
+            .init(surfaceId: oldSurface, workspaceId: oldWorkspace), panelId: liveSurface, workspaceId: liveWorkspace
+        )
+        let gate = try store.open(workspaceID: oldWorkspace, surfaceID: oldSurface, title: "Ship it", summary: "Ready")
+        _ = try store.resolve(id: gate.id, outcome: .changesRequested(feedback: "Add a test"), resolvedBy: .desktop)
+        XCTAssertEqual(recorder.targets, [[liveWorkspace, liveSurface]])
     }
 
     // MARK: - Fail-Closed Proof Rollup
