@@ -59,7 +59,11 @@ for test in json.loads((exported / "manifest.json").read_text()):
         name = re.match(r"((?:phone|mac)-[a-z-]+)_", attachment["suggestedHumanReadableName"])
         if name:
             source = exported / attachment["exportedFileName"]
-            shutil.copy(source, upload / (name.group(1) + source.suffix))
+            target, number = upload / (name.group(1) + source.suffix), 1
+            while target.exists():
+                number += 1
+                target = upload / f"{name.group(1)}-{number}{source.suffix}"
+            shutil.copy(source, target)
 PY
 }
 
@@ -263,6 +267,27 @@ refuses_while_typing() {
   fi
 }
 
+refuses_enter_while_typing() {
+  # The hook hides the path, so the phone shows the command only up to it.
+  start_agent bash "cat docs/notes.txt" || return 1
+  phone_while type_at_the_mac testAllowEnterIsRefusedWhileThePersonTypesAtTheMac "COMMAND=cat" || return 1
+  if [[ "$(received)" != "xyz" || -s "$RECORD.result" ]]; then
+    echo "The refused Return reached the agent: \"$(received)\"." >&2
+    return 1
+  fi
+}
+
+# With the default setting nothing opens on the Mac by itself; the panel shows the comment once it is opened.
+comments_without_a_review_panel() {
+  local comment="kept until review opens"
+  mac_step expect-no-review || return 1
+  phone testCommentsOnAChangedLine "LINE=phone change A" "OTHER_LINE=phone change B" "COMMENT=$comment" || return 1
+  mac_step expect-no-review || return 1
+  mac_step open-review a.txt || return 1
+  mac_step expect-text "$comment" || return 1
+  phone testDeletesItsComment "COMMENT=$comment"
+}
+
 comments_on_a_line() {
   mac_step open-review a.txt || return 1
   phone testCommentsOnAChangedLine "LINE=phone change A" "OTHER_LINE=phone change B" "COMMENT=check this line" || return 1
@@ -430,6 +455,8 @@ pair() {
     check "a question shows its options and takes a pick" picks_an_option
     check "a menu takes a typed reply and Esc" replies_and_escapes
     check "Allow is refused while the person types at the Mac" refuses_while_typing
+    check "Allow (Enter) is refused while the person types at the Mac" refuses_enter_while_typing
+    check "a comment waits on the Mac until Review is opened" comments_without_a_review_panel
     check "a comment from the phone shows on the Mac" comments_on_a_line
     check "both comments reach the agent as one message" sends_the_review
     check "Ask the Agent to Fix names the file" asks_for_a_fix

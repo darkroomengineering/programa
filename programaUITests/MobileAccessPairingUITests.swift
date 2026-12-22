@@ -80,6 +80,9 @@ final class MobileAccessPairingUITests: XCTestCase {
         case "type":
             focusTerminal()
             app.typeText(argument)
+        case "expect-no-review":
+            XCTAssertFalse(app.buttons["Refresh diff"].waitForExistence(timeout: 5), "A Review panel opened by itself")
+            attachScreenshot(named: "mac-no-review")
         case "open-review":
             openReviewPanel(showing: argument)
         case "expect-text":
@@ -123,7 +126,9 @@ final class MobileAccessPairingUITests: XCTestCase {
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.7)).click()
     }
 
+    /// The palette opens another panel each time, so one that is already open stays the only one.
     private func openReviewPanel(showing file: String) {
+        guard !app.buttons["Refresh diff"].exists else { return }
         focusTerminal()
         app.typeKey("p", modifierFlags: [.command, .shift])
         let search = app.textFields["CommandPaletteSearchField"]

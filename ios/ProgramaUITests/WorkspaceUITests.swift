@@ -89,6 +89,24 @@ final class WorkspaceUITests: PhoneUITestCase {
         XCTAssertTrue(app.buttons["Allow"].firstMatch.exists, "The prompt can no longer be answered")
     }
 
+    /// A command with a path has no Allow on its card, so it is answered from the terminal, with the same rule.
+    func testAllowEnterIsRefusedWhileThePersonTypesAtTheMac() throws {
+        let app = launch()
+        let card = element(app.buttons, containing: "Permission to run: \(try setting("COMMAND"))")
+        require(card, "the approval", in: app, timeout: 120)
+        XCTAssertFalse(app.buttons["Allow"].exists, "A command that is not shown whole must be reviewed first")
+        app.buttons["Review"].firstMatch.tap()
+        let allow = app.buttons["Allow (Enter)"]
+        require(allow, "Allow (Enter)", in: app)
+        try waitForTheMac()
+        XCTAssertTrue(allow.exists, "Typing at the Mac closed the prompt on the phone")
+        allow.tap()
+        let refusal = element(app.staticTexts, containing: "This changed on your computer.")
+        require(refusal, "a refusal", in: app)
+        attachScreenshot(named: "phone-enter-refused")
+        XCTAssertTrue(allow.exists, "The refused answer closed the prompt")
+    }
+
     // MARK: - Changes
 
     func testCommentsOnAChangedLine() throws {
@@ -109,6 +127,16 @@ final class WorkspaceUITests: PhoneUITestCase {
         require(app.buttons["Send 1 comment to the agent"], "the comment to be pending", in: app)
         require(app.staticTexts[comment], "the comment under its line", in: app)
         attachScreenshot(named: "phone-comment")
+    }
+
+    func testDeletesItsComment() throws {
+        let app = launch()
+        openChanges(in: app)
+        let comment = app.staticTexts[try setting("COMMENT")]
+        require(comment, "the comment", in: app)
+        app.buttons["Delete Comment"].firstMatch.tap()
+        XCTAssertTrue(comment.waitForNonExistence(timeout: 30), "The comment is still there")
+        attachScreenshot(named: "phone-comment-deleted")
     }
 
     func testSendsBothCommentsToTheAgent() throws {
