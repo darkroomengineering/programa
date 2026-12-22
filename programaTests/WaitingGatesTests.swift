@@ -474,7 +474,8 @@ final class WaitingGatesTests: XCTestCase {
         for (compact, width) in [(true, 420), (false, 760)] as [(Bool, CGFloat)] {
             let cutTitle = try await rowHeight(title, summary: "a\nb\nc", width: width, compact: compact, in: gates)
             let bothCut = try await rowHeight(title, summary: "a\nb\nc\nd", width: width, compact: compact, in: gates)
-            XCTAssertEqual(cutTitle, bothCut, "both offer the rest at \(width)")
+            // Less than the control is tall, not equal: macOS 26 draws a cut line 1 point shorter.
+            XCTAssertLessThan(abs(cutTitle - bothCut), 8, "both offer the rest at \(width): \(cutTitle), \(bothCut)")
         }
     }
 
