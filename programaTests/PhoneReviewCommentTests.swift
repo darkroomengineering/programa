@@ -45,6 +45,28 @@ final class PhoneReviewCommentTests: XCTestCase {
             return diff.comments ?? []
         }
 
+        /// What `cd` in the terminal does.
+        func move(to folder: URL) {
+            workspace.updatePanelDirectory(panelId: surfaceID, directory: folder.path)
+        }
+
+        /// Another repository, and a linked worktree of this one: both hold an a.txt with a second line.
+        func otherRoots() throws -> [URL] {
+            let root = repository.deletingLastPathComponent()
+            let other = root.appendingPathComponent("\(repository.lastPathComponent)-other", isDirectory: true)
+            try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+            try configFixtureGit(["init", "-q", "-b", "main"], in: other)
+            try "base\n".write(to: other.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
+            try configFixtureGit(["add", "-A"], in: other)
+            try configFixtureGit(["commit", "-q", "-m", "base"], in: other)
+            let linked = root.appendingPathComponent("\(repository.lastPathComponent)-linked", isDirectory: true)
+            try configFixtureGit(["worktree", "add", "-q", "-b", "linked", linked.path], in: repository)
+            for folder in [other, linked] {
+                try "base\nadded\n".write(to: folder.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
+            }
+            return [other, linked]
+        }
+
         var openReviews: Int { workspace.panels.values.filter { $0 is ReviewPanel }.count }
     }
 
@@ -62,7 +84,11 @@ final class PhoneReviewCommentTests: XCTestCase {
         let repository = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent("programa-phone-review-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: repository) }
+        defer {
+            for suffix in ["", "-other", "-linked"] {
+                try? FileManager.default.removeItem(atPath: repository.path + suffix)
+            }
+        }
         try configFixtureGit(["init", "-q", "-b", "main"], in: repository)
         for name in ["a", "b"] {
             try "base\n".write(to: repository.appendingPathComponent("\(name).txt"), atomically: true, encoding: .utf8)
@@ -164,6 +190,85 @@ final class PhoneReviewCommentTests: XCTestCase {
             let panel = try XCTUnwrap(fixture.workspace.newReviewSplit(from: fixture.surfaceID, orientation: .horizontal))
             XCTAssertEqual(panel.directory, folder.path)
             XCTAssertEqual(panel.comments.map(\.text), ["from the phone"])
+        }
+    }
+
+    /// A comment belongs to the worktree it was made in. While the terminal is in another one it is not shown, sent
+    /// or marked there, and it is back when the terminal is.
+    func testAKeptCommentStaysWithItsWorktree() async throws {
+        try await withFixture { fixture in
+            for other in try fixture.otherRoots() {
+                let name = other.lastPathComponent
+                fixture.move(to: fixture.repository)
+                _ = await fixture.comment("a.txt", "made in the first")
+                let kept = await fixture.shown()
+                XCTAssertEqual(kept.map(\.text), ["made in the first"], name)
+
+                fixture.move(to: other)
+                let elsewhere = await fixture.shown()
+                XCTAssertEqual(elsewhere, [], "\(name): the phone shows it in another worktree")
+                guard case .failure(.stale) = await fixture.perform(.send) else {
+                    return XCTFail("\(name): there is nothing to send here")
+                }
+                guard case .failure(.stale) = await fixture.perform(.removeComment(try XCTUnwrap(kept.first).id)) else {
+                    return XCTFail("\(name): there is nothing to remove here")
+                }
+                guard case .diff = await fixture.perform(.askToFix(path: "a.txt")) else {
+                    return XCTFail("\(name): Ask to Fix was refused")
+                }
+                let panel = try XCTUnwrap(fixture.workspace.newReviewSplit(from: fixture.surfaceID, orientation: .horizontal))
+                XCTAssertEqual(panel.comments, [], "\(name): the Review panel shows it in another worktree")
+                _ = await fixture.comment("a.txt", "made in the second")
+                XCTAssertEqual(panel.comments.map(\.text), ["made in the second"], name)
+
+                // The panel still shows the second worktree; the phone is back to the first one's diff.
+                fixture.move(to: fixture.repository)
+                let back = await fixture.shown()
+                XCTAssertEqual(back, kept, "\(name): the comment is there again, unchanged")
+                guard case .diff = await fixture.perform(.send) else { return XCTFail("\(name): Send Review was refused") }
+                XCTAssertEqual(panel.comments.map(\.text), ["made in the second"], "\(name): sent with the other's")
+                XCTAssertTrue(fixture.workspace.closePanel(panel.id, force: true))
+            }
+        }
+    }
+
+    func testKeptCommentsAreSavedWithTheirWorktree() async throws {
+        try await withFixture { fixture in
+            let other = try XCTUnwrap(fixture.otherRoots().first)
+            _ = await fixture.comment("a.txt", "made in the first")
+            fixture.move(to: other)
+            _ = await fixture.comment("a.txt", "made in the second")
+            let data = try JSONEncoder().encode(fixture.workspace.sessionSnapshot(includeScrollback: false))
+
+            let restored = Workspace()
+            restored.restoreSessionSnapshot(try JSONDecoder().decode(SessionWorkspaceSnapshot.self, from: data))
+            fixture.manager.tabs.append(restored)
+            let surfaceID = try XCTUnwrap(restored.focusedPanelId)
+            let here = await fixture.shown(in: restored, surfaceID: surfaceID)
+            XCTAssertEqual(here.map(\.text), ["made in the second"])
+            restored.updatePanelDirectory(panelId: surfaceID, directory: fixture.repository.path)
+            let there = await fixture.shown(in: restored, surfaceID: surfaceID)
+            XCTAssertEqual(there.map(\.text), ["made in the first"])
+        }
+    }
+
+    func testASavedCommentWithoutAWorktreeBelongsToNoFolder() async throws {
+        try await withFixture { fixture in
+            _ = await fixture.comment("a.txt", "from nowhere")
+            func withoutRoots(_ value: Any) -> Any {
+                if let list = value as? [Any] { return list.map(withoutRoots) }
+                guard let object = value as? [String: Any] else { return value }
+                return object.filter { $0.key != "root" }.mapValues(withoutRoots)
+            }
+            let saved = try JSONEncoder().encode(fixture.workspace.sessionSnapshot(includeScrollback: false))
+            let data = try JSONSerialization.data(withJSONObject: withoutRoots(try JSONSerialization.jsonObject(with: saved)))
+            XCTAssertTrue(String(decoding: data, as: UTF8.self).contains("from nowhere"))
+
+            let restored = Workspace()
+            restored.restoreSessionSnapshot(try JSONDecoder().decode(SessionWorkspaceSnapshot.self, from: data))
+            fixture.manager.tabs.append(restored)
+            let shown = await fixture.shown(in: restored, surfaceID: try XCTUnwrap(restored.focusedPanelId))
+            XCTAssertEqual(shown, [])
         }
     }
 
