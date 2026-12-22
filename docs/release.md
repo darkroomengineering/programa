@@ -20,8 +20,9 @@ app.
 - **Injection.** Both values are written into `Info.plist` at build time and never committed.
 - **The `rolling` release.** Each ship overwrites a single GitHub release named `rolling`
   (titled `Programa <effective version>`, for example `Programa 0.7.573`) and marks it
-  "latest". Its notes are the CHANGELOG.md section for the current major.minor above the
-  generated list of merged PRs, followed by an iPhone app section. The releases page shows
+  "latest". The notes list merged PRs since the previous release, followed by an iPhone
+  app section. If `CHANGELOG.md` has a section for the exact effective version, the publisher
+  puts it first. Milestone notes stay in the changelog. The releases page shows
   exactly one entry, and `releases/latest/download/*` always resolves to the newest green build.
 - **Release note style.** Write `CHANGELOG.md` and Sparkle release notes in short,
   conversational, plain-English user terms describing what changed for the person using
