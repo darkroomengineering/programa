@@ -1394,6 +1394,7 @@ extension ProgramaCLI {
             if !compactToolInput.isEmpty {
                 compact["tool_input"] = compactToolInput
             }
+            if !Self.commandCardInputs.isSuperset(of: toolInput.keys) { compact[Self.omittedInputsKey] = true }
         }
 
         for key in ["notification", "data"] {
