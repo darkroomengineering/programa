@@ -36943,13 +36943,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Proof can’t tell"
+            "value": "Reported proof: can’t tell"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "検証では判断できません"
+            "value": "報告された検証: 判断できません"
           }
         }
       }
@@ -36960,13 +36960,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Proof failed"
+            "value": "Reported proof: failed"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "検証に失敗"
+            "value": "報告された検証: 失敗"
           }
         }
       }
@@ -36977,13 +36977,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Proof passed"
+            "value": "Reported proof: passed"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "検証に合格"
+            "value": "報告された検証: 合格"
           }
         }
       }

@@ -65,7 +65,7 @@ final class WaitingGateWalkthroughUITests: XCTestCase {
 
         app.typeKey("i", modifierFlags: .command)
         XCTAssertTrue(control("Open", toApprove).waitForExistence(timeout: 10), "the popover does not list the gate")
-        XCTAssertTrue(control("Open", toApprove).label.contains("Proof can’t tell"), control("Open", toApprove).label)
+        XCTAssertTrue(control("Open", toApprove).label.contains("Reported proof: can’t tell"), control("Open", toApprove).label)
         capture("waiting-for-you")
 
         press("Approve", toApprove)

@@ -223,11 +223,12 @@ final class WaitingGates: ObservableObject {
 
     // MARK: - Wording
 
+    /// The agent reports its own receipts, so the words say whose claim this is.
     static func verdict(_ verdict: UltronProofVerdict) -> String {
         switch verdict {
-        case .pass: String(localized: "waitingGate.proof.pass", defaultValue: "Proof passed")
-        case .fail: String(localized: "waitingGate.proof.fail", defaultValue: "Proof failed")
-        case .cannotTell: String(localized: "waitingGate.proof.cannotTell", defaultValue: "Proof can’t tell")
+        case .pass: String(localized: "waitingGate.proof.pass", defaultValue: "Reported proof: passed")
+        case .fail: String(localized: "waitingGate.proof.fail", defaultValue: "Reported proof: failed")
+        case .cannotTell: String(localized: "waitingGate.proof.cannotTell", defaultValue: "Reported proof: can’t tell")
         }
     }
 
