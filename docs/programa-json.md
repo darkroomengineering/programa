@@ -433,7 +433,8 @@ route does not load.
 surface, with the same title suffix the built-in notifications use. All three fields may be
 templated, and a placeholder for an absent field renders empty. When the workspace is already
 closed, the notification is an app-level one instead. A `notify` route for a `needs_input` event
-honours `notification.claim_banners`, as the built-in notification does.
+honours `notification.claim_banners`, as the built-in notification does. For a permission prompt,
+paths in `title`, `subtitle` and `body` render as `<path>`, since a banner can show on the lock screen.
 
 A notify route also decides the built-in banner of the `agent.needs_input` call it matches:
 
