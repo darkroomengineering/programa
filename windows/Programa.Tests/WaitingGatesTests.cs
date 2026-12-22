@@ -120,15 +120,46 @@ public sealed class WaitingGatesTests
     {
         var gate = Open(Api, "push");
         _waiting.StartWriting(gate.Id);
-        foreach (var blank in new[] { "", "  ", "\t\n" })
+        foreach (var blank in new[] { "", "  ", "\t\n", "\u001b\u0007" })
         {
             _waiting.RequestChanges(gate.Id, blank);
-            Assert.AreEqual(new Writing(blank, Refused: true), _waiting.Rows().Single().Stage);
+            Assert.AreEqual(new Writing(blank, FeedbackProblem.Blank), _waiting.Rows().Single().Stage);
         }
         Assert.IsTrue(_store.Gate(gate.Id)!.State.IsPending);
         Assert.AreEqual(0, _typed.Count);
         _waiting.KeepDraft(gate.Id, "Now with words");
         Assert.AreEqual(new Writing("Now with words"), _waiting.Rows().Single().Stage);
+    }
+
+    [TestMethod]
+    public void FeedbackTooLongToTypeWholeIsRefusedAndKept()
+    {
+        const int limit = ApprovalGateStore.MaxDeliveredFeedbackBytes;
+        var gate = Open(Api, "push");
+        _waiting.StartWriting(gate.Id);
+        // The limit counts UTF-8 bytes: a Japanese character is three, an emoji four.
+        foreach (var tooLong in new[] { new string('a', limit + 1), new string('あ', limit / 3 + 1), string.Concat(Enumerable.Repeat("🙂", limit / 4 + 1)) })
+        {
+            // Said while it is written, and again when it is sent.
+            Assert.AreEqual(FeedbackProblem.TooLong, _waiting.KeepDraft(gate.Id, tooLong));
+            _waiting.RequestChanges(gate.Id, tooLong);
+            Assert.AreEqual(new Writing(tooLong, FeedbackProblem.TooLong), _waiting.Rows().Single().Stage);
+        }
+        Assert.IsTrue(_store.Gate(gate.Id)!.State.IsPending);
+        Assert.AreEqual(0, _typed.Count);
+
+        var longest = new string('あ', limit / 3);
+        Assert.IsNull(_waiting.KeepDraft(gate.Id, longest));
+        _waiting.RequestChanges(gate.Id, longest);
+        StringAssert.EndsWith(_typed.Single(), longest);
+    }
+
+    [TestMethod]
+    public void LineBreaksFromTheTextBoxReachTheTerminal()
+    {
+        var gate = Open(Api, "push");
+        _waiting.RequestChanges(gate.Id, "Add a test\rRename the file\r\nThen push");
+        StringAssert.EndsWith(_typed.Single(), "Add a test\nRename the file\nThen push");
     }
 
     [TestMethod]
@@ -176,6 +207,31 @@ public sealed class WaitingGatesTests
         Assert.AreEqual(new Writing("Half a sent"), _waiting.Rows()[1].Stage);
         _store.Supersede(gate.Id);
         Assert.AreEqual(new SettledElsewhere(new ApprovalGateState.Superseded(), "Half a sent"), _waiting.Rows()[1].Stage);
+        // Only the person puts away what they wrote.
+        _waiting.PanelClosed();
+        Assert.AreEqual("another,push", Titles());
+        _waiting.Dismiss(gate.Id);
+        Assert.AreEqual("another", Titles());
+    }
+
+    [TestMethod]
+    public void AnEmptyFeedbackBoxNobodyIsInLeavesWithItsGate()
+    {
+        var gate = Open(Api, "push");
+        _waiting.StartWriting(gate.Id);
+        _store.Supersede(gate.Id);
+        Assert.AreEqual("", Titles());
+    }
+
+    [TestMethod]
+    public void FeedbackIsKeptWhenTheStoreDropsTheGate()
+    {
+        var gate = Open(Api, "oldest", -1);
+        _waiting.StartWriting(gate.Id);
+        _waiting.KeepDraft(gate.Id, "Half a sent");
+        for (var index = 0; index < ApprovalGateStore.MaxEntries; index++) Open(Guid.NewGuid(), "filler", index);
+        Assert.IsNull(_store.Gate(gate.Id));
+        Assert.AreEqual(new SettledElsewhere(null, "Half a sent"), _waiting.Rows().Single().Stage);
     }
 
     [TestMethod]
@@ -188,7 +244,7 @@ public sealed class WaitingGatesTests
         Assert.AreEqual(new ApprovalGateState.Approved("fine"), _store.Gate(gate.Id)!.State);
         Assert.AreEqual(GlobalChatDecisionResolver.Companion, _store.Gate(gate.Id)!.ResolvedBy);
         Assert.AreEqual(0, _typed.Count);
-        // A gate the store has dropped is no row and no crash.
+        // A gate the store never had is no row and no crash.
         _waiting.Approve(Guid.NewGuid());
         Assert.AreEqual(1, _waiting.Rows().Count);
     }

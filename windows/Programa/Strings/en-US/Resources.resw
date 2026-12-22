@@ -595,6 +595,7 @@
   <data name="GateGoToWorkspace" xml:space="preserve"><value>Go to Workspace</value></data>
   <data name="GateFeedbackLabel" xml:space="preserve"><value>What should change?</value></data>
   <data name="GateFeedbackRequired" xml:space="preserve"><value>Write what should change first.</value></data>
+  <data name="GateFeedbackTooLong" xml:space="preserve"><value>Too long to send whole. Shorten it.</value></data>
   <data name="GateSendFeedback" xml:space="preserve"><value>Send</value></data>
   <data name="GateDismiss" xml:space="preserve"><value>Dismiss</value></data>
   <data name="GateProofPassed" xml:space="preserve"><value>Proof passed</value></data>
@@ -609,4 +610,5 @@
   <data name="GateAlreadyChangesRequested" xml:space="preserve"><value>Changes were already requested elsewhere.</value></data>
   <data name="GateAlreadyHeld" xml:space="preserve"><value>Already put on hold elsewhere.</value></data>
   <data name="GateAlreadySuperseded" xml:space="preserve"><value>No longer needed: a newer request replaced it or it was cancelled.</value></data>
+  <data name="GateGone" xml:space="preserve"><value>This request is no longer open.</value></data>
 </root>

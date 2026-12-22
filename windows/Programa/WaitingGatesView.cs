@@ -1,3 +1,4 @@
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -5,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
+using Windows.UI.Core;
 
 namespace Programa;
 
@@ -107,6 +109,7 @@ internal sealed partial class WaitingGatesView : StackPanel
         }),
         WaitingGateStage.SettledElsewhere { State: var state } => Localizer.Get(state switch
         {
+            null => "GateGone",
             ApprovalGateState.Approved => "GateAlreadyApproved",
             ApprovalGateState.ChangesRequested => "GateAlreadyChangesRequested",
             ApprovalGateState.Held => "GateAlreadyHeld",
@@ -243,22 +246,19 @@ internal sealed partial class WaitingGatesView : StackPanel
         private StackPanel FeedbackForm(WaitingGateStage.Writing writing, out Control box)
         {
             var id = _gate.Id;
-            // What reaches the terminal is cut to 3400 bytes (ApprovalGateStore.FormatChangesRequestedMessage).
-            var feedback = new TextBox { Header = Localizer.Get("GateFeedbackLabel"), Text = writing.Draft, TextWrapping = TextWrapping.Wrap, MaxLength = 3400, MaxHeight = 160 };
+            // Takes any length and line breaks, so a paste arrives whole; WaitingGates.Problem says when it is too long to send.
+            var feedback = new TextBox { Header = Localizer.Get("GateFeedbackLabel"), Text = writing.Draft, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 160 };
             void Send() => _gates.RequestChanges(id, feedback.Text);
             AutomationProperties.SetName(feedback, $"{Localizer.Get("GateFeedbackLabel")} {_gate.Title}");
-            feedback.TextChanged += (_, _) =>
+            feedback.TextChanged += (_, _) => ShowRefusal(_gates.KeepDraft(id, feedback.Text));
+            // Enter sends, Shift+Enter breaks the line.
+            feedback.PreviewKeyDown += (_, args) =>
             {
-                _gates.KeepDraft(id, feedback.Text);
-                if (!string.IsNullOrWhiteSpace(feedback.Text)) ShowRefusal(false);
-            };
-            feedback.KeyDown += (_, args) =>
-            {
-                if (args.Key != VirtualKey.Enter) return;
+                if (args.Key != VirtualKey.Enter || InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down)) return;
                 args.Handled = true;
                 Send();
             };
-            _refusal = new TextBlock { Text = Localizer.Get("GateFeedbackRequired"), Foreground = ThemeBrush("SystemFillColorCriticalBrush"), TextWrapping = TextWrapping.Wrap };
+            _refusal = new TextBlock { Visibility = Visibility.Collapsed, Foreground = ThemeBrush("SystemFillColorCriticalBrush"), TextWrapping = TextWrapping.Wrap };
             _feedback = feedback;
             ShowRefusal(writing.Refused);
             var form = new StackPanel { Spacing = 8 };
@@ -269,13 +269,24 @@ internal sealed partial class WaitingGatesView : StackPanel
             return form;
         }
 
-        /// <summary>Says that blank feedback was refused, back in the box, whose help text a screen reader then reads.</summary>
-        private void ShowRefusal(bool refused)
+        /// <summary>Says why the feedback cannot be sent, back in the box, whose help text a screen reader then reads. One that
+        /// is already in the box is told once, when the reason appears.</summary>
+        private void ShowRefusal(FeedbackProblem? problem)
         {
             if (_feedback is null || _refusal is null) return;
-            _refusal.Visibility = refused ? Visibility.Visible : Visibility.Collapsed;
-            AutomationProperties.SetHelpText(_feedback, refused ? _refusal.Text : "");
-            if (refused && HasFocusInside) _feedback.Focus(FocusState.Programmatic);
+            var words = problem switch
+            {
+                FeedbackProblem.Blank => Localizer.Get("GateFeedbackRequired"),
+                FeedbackProblem.TooLong => Localizer.Get("GateFeedbackTooLong"),
+                _ => "",
+            };
+            var isNew = words != _refusal.Text;
+            _refusal.Text = words;
+            _refusal.Visibility = problem is null ? Visibility.Collapsed : Visibility.Visible;
+            AutomationProperties.SetHelpText(_feedback, words);
+            if (problem is null || !HasFocusInside) return;
+            _feedback.Focus(FocusState.Programmatic);
+            if (isNew) FrameworkElementAutomationPeer.FromElement(_feedback)?.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.ImportantMostRecent, words, "gate-feedback");
         }
 
         private StackPanel Notice(WaitingGateStage stage)

@@ -121,6 +121,8 @@ internal sealed class ApprovalGateException(ApprovalGateError error, ApprovalGat
 internal sealed class ApprovalGateStore
 {
     internal const int MaxEntries = 200, MaxReceiptsPerGate = 32;
+    /// <summary>Feedback past this many UTF-8 bytes is cut before it is typed into the terminal.</summary>
+    internal const int MaxDeliveredFeedbackBytes = 3400;
 
     private sealed class ReceiptWire
     {
@@ -352,7 +354,7 @@ internal sealed class ApprovalGateStore
     }
 
     internal static string FormatChangesRequestedMessage(string title, string feedback) =>
-        $"Changes requested on approval gate \"{SanitizeForSurfaceDelivery(title, 256)}\": {SanitizeForSurfaceDelivery(feedback, 3400)}";
+        $"Changes requested on approval gate \"{SanitizeForSurfaceDelivery(title, 256)}\": {SanitizeForSurfaceDelivery(feedback, MaxDeliveredFeedbackBytes)}";
 
     /// <summary>Keeps the newest gates; the oldest settled ones go first, so open gates survive.</summary>
     private void Trim()

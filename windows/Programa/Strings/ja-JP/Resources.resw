@@ -595,6 +595,7 @@
   <data name="GateGoToWorkspace" xml:space="preserve"><value>ワークスペースへ移動</value></data>
   <data name="GateFeedbackLabel" xml:space="preserve"><value>どこを変更しますか？</value></data>
   <data name="GateFeedbackRequired" xml:space="preserve"><value>変更してほしい内容を入力してください。</value></data>
+  <data name="GateFeedbackTooLong" xml:space="preserve"><value>長すぎるため全文を送信できません。短くしてください。</value></data>
   <data name="GateSendFeedback" xml:space="preserve"><value>送信</value></data>
   <data name="GateDismiss" xml:space="preserve"><value>閉じる</value></data>
   <data name="GateProofPassed" xml:space="preserve"><value>検証: 合格</value></data>
@@ -609,4 +610,5 @@
   <data name="GateAlreadyChangesRequested" xml:space="preserve"><value>別の場所ですでに変更が依頼されました。</value></data>
   <data name="GateAlreadyHeld" xml:space="preserve"><value>別の場所ですでに保留にされました。</value></data>
   <data name="GateAlreadySuperseded" xml:space="preserve"><value>この依頼は新しい依頼に置き換えられたか、取り消されたため、対応は不要です。</value></data>
+  <data name="GateGone" xml:space="preserve"><value>このリクエストはもう開いていません。</value></data>
 </root>
