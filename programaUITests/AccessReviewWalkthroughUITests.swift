@@ -231,13 +231,28 @@ final class AccessReviewWalkthroughUITests: WalkthroughUITestCase {
     /// synthetic: they name a phone that never existed and hold no key.
     private func launchWithInterruptedAccess() throws {
         try relaunch()
+        restoreAfterTest(savedAccess: try askApp("read"))
         var saved: [String: Any] = ["repositoryIDs": [String: String](), "enabled": true, "pairingID": "walkthrough-phone",
                                     "sessionID": UUID().uuidString]
         for key in ["viewWorkspaces", "controlWorkspaces", "shareGlobalChat", "shareBrowserControl"] { saved[key] = true }
         let data = try JSONSerialization.data(withJSONObject: saved)
-        _ = try askApp("save", data.map { String(format: "%02x", $0) }.joined())
+        _ = try askApp("save", data.hex)
         try crash()
         try relaunch()
+    }
+
+    /// Puts back the Mobile Access settings from before the test however it ends, so the next test does not
+    /// find this one's phone waiting for a review, and fails if they did not take.
+    private func restoreAfterTest(savedAccess: String) {
+        addTeardownBlock { [self] in
+            do {
+                let hex = savedAccess == "unset" ? savedAccess : try XCTUnwrap(Data(base64Encoded: savedAccess)).hex
+                try relaunch()
+                XCTAssertEqual(try askApp("restore-access", hex), savedAccess, "the saved Mobile Access settings were not put back")
+            } catch {
+                XCTFail("the saved Mobile Access settings were not put back: \(error)")
+            }
+        }
     }
 
     private func relaunch() throws {
@@ -280,12 +295,14 @@ final class AccessReviewWalkthroughUITests: WalkthroughUITestCase {
         path=$(ps -ww -o comm= -p "$app")
         case "$path" in *.app/Contents/MacOS/*) ;; *) reply "error: owner is $path" "$2"; exit 1 ;; esac
         id=$(defaults read "${path%/Contents/MacOS/*}/Contents/Info" CFBundleIdentifier)
-        # The saved socket mode, or "unset" for an app that has none.
-        mode() {
+        # A saved preference, or "unset" for an app that has none.
+        stored() {
           saved=$(defaults export "$id" -)
           case "$saved" in *'<plist'*) ;; *) echo "error: preferences of $id cannot be read"; return ;; esac
-          if value=$(printf '%s' "$saved" | plutil -extract socketControlMode raw -o - - 2>/dev/null); then echo "$value"; else echo unset; fi
+          if value=$(printf '%s' "$saved" | plutil -extract "$1" raw -o - - 2>/dev/null); then echo "$value"; else echo unset; fi
         }
+        mode() { stored socketControlMode; }
+        access() { stored 'mobileChatCompanion\\.configuration'; }
         case "$1" in
           mode) reply "$(mode)" "$2" ;;
           restore-mode)
@@ -293,7 +310,16 @@ final class AccessReviewWalkthroughUITests: WalkthroughUITestCase {
             elif [ "$(mode)" != unset ]; then defaults delete "$id" socketControlMode; fi
             reply "$(mode)" "$2" ;;
           save) defaults write "$id" mobileChatCompanion.configuration -data "$3" && reply saved "$2" ;;
-          read) reply "$(defaults export "$id" - | plutil -extract 'mobileChatCompanion\\.configuration' raw -o - -)" "$2" ;;
+          read) reply "$(access)" "$2" ;;
+          restore-access)
+            # The app goes first, so it cannot save its own copy afterwards. That closes this terminal too.
+            trap '' HUP
+            kill -9 "$app"
+            tries=0
+            while kill -0 "$app" 2>/dev/null && [ "$tries" -lt 50 ]; do sleep 0.1; tries=$((tries + 1)); done
+            if [ "$3" != unset ]; then defaults write "$id" mobileChatCompanion.configuration -data "$3"
+            elif [ "$(access)" != unset ]; then defaults delete "$id" mobileChatCompanion.configuration; fi
+            reply "$(access)" "$2" ;;
           crash) kill -9 "$app" ;;
         esac
         """, to: "app.sh")
@@ -309,4 +335,8 @@ final class AccessReviewWalkthroughUITests: WalkthroughUITestCase {
         XCTAssertFalse(text.hasPrefix("error:"), text)
         return text
     }
+}
+
+private extension Data {
+    var hex: String { map { String(format: "%02x", $0) }.joined() }
 }
