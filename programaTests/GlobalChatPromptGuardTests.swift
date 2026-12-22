@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 #if canImport(Programa_DEV)
@@ -115,5 +116,97 @@ final class GlobalChatPromptGuardTests: XCTestCase {
     func testAutopilotConsidersCodexApprovalsOnly() {
         XCTAssertEqual(GlobalChatAutopilot.candidate(text: "Permission to run: git status", agent: "codex"), "git status")
         XCTAssertNil(GlobalChatAutopilot.candidate(text: "Permission to run: git status", agent: "claude-code"))
+    }
+}
+
+/// A phone's Allow, Deny or pick is one key typed into the terminal, so it must not land in text the person at the
+/// Mac typed at that prompt.
+@MainActor
+final class GlobalChatAnswerDraftTests: XCTestCase {
+    private let t0: TimeInterval = 1_000
+
+    private func gate(after events: [PersonDraftEvent]) -> PersonDraftGate {
+        events.reduce(.open) { PersonDraftGate.next($0, $1) }
+    }
+
+    func testAnAnswerWaitsWhileThePersonTypesAtThePrompt() {
+        let approval = gate(after: [.agentPrompt(.permission, at: t0), .typed(at: t0 + 1), .typed(at: t0 + 2)])
+        XCTAssertTrue(GlobalChatAnswerGate.refuses(approval), "\(approval)")
+        let question = gate(after: [.agentPrompt(.question, at: t0), .typed(at: t0 + 1)])
+        XCTAssertTrue(GlobalChatAnswerGate.refuses(question), "\(question)")
+        // Text from before the prompt that the person went on typing at it.
+        for kind in [ProgramStatusKind.permission, .question] {
+            let resumed = gate(after: [.typed(at: t0), .agentPrompt(kind, at: t0 + 1), .typed(at: t0 + 2)])
+            XCTAssertTrue(GlobalChatAnswerGate.refuses(resumed), "\(resumed)")
+        }
+    }
+
+    func testAnAnswerGoesThroughWhenTheTextWasTypedBeforeThePrompt() {
+        for kind in [ProgramStatusKind.permission, .question] {
+            let untouched = gate(after: [.agentPrompt(kind, at: t0)])
+            XCTAssertFalse(GlobalChatAnswerGate.refuses(untouched), "\(untouched)")
+            let drawnOver = gate(after: [.typed(at: t0), .agentPrompt(kind, at: t0 + 1)])
+            XCTAssertFalse(GlobalChatAnswerGate.refuses(drawnOver), "\(drawnOver)")
+        }
+    }
+
+    /// Runs `body` with a live approval in a real workspace the phone can reach. `before` runs before the agent reports it.
+    private func withApproval(
+        before: (TerminalSurface) -> Void = { _ in },
+        _ body: (_ promptID: UUID, _ surface: TerminalSurface) -> Void
+    ) throws {
+        let original = AppDelegate.shared
+        let app = AppDelegate()
+        AppDelegate.shared = app
+        defer { AppDelegate.shared = original }
+        let manager = TabManager()
+        app.tabManager = manager
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 500, height: 300), styleMask: [.titled], backing: .buffered, defer: false
+        )
+        app.registerMainWindow(
+            window, windowId: UUID(), tabManager: manager, sidebarState: SidebarState(), sidebarSelectionState: SidebarSelectionState()
+        )
+        defer { withExtendedLifetime(window) {} }
+
+        let workspace = try XCTUnwrap(manager.selectedWorkspace)
+        let panelID = try XCTUnwrap(workspace.focusedPanelId)
+        let surface = try XCTUnwrap(workspace.panels[panelID] as? TerminalPanel).surface
+        defer { AgentResumeStore.shared.forget(panelId: panelID) }
+
+        before(surface)
+        let session = AgentSessionKey(provider: "claude-code", sessionId: UUID().uuidString, pid: nil)
+        workspace.updatePanelAgentState(
+            panelId: panelID, state: .blocked, source: .hooks, sessionKey: session, promptKind: .permission
+        )
+        let access = GlobalWorkspaceAccess.shared
+        access.notePrompt(
+            workspace: workspace, surfaceID: panelID, kind: "permission", session: session, text: "Permission to run: ls -la"
+        )
+        let shown = access.snapshot().flatMap(\.surfaces).first { $0.id == panelID }?.prompt
+        body(try XCTUnwrap(shown, "the phone must be shown the approval").id, surface)
+    }
+
+    func testAllowAndDenyLeaveTheApprovalOpenWhileThePersonTypesAtIt() throws {
+        try withApproval { promptID, surface in
+            let now = ProcessInfo.processInfo.systemUptime
+            surface.noteDraftEvent(.typed(at: now))
+            surface.noteDraftEvent(.typed(at: now))
+            for allow in [true, false] {
+                XCTAssertFalse(GlobalWorkspaceAccess.shared.answer(promptID: promptID, allow: allow), "allow: \(allow)")
+                // Every key the phone sends resolves the prompt, so one still live was sent nothing.
+                XCTAssertTrue(GlobalWorkspaceAccess.shared.isLive(promptID: promptID), "allow: \(allow)")
+            }
+            XCTAssertTrue(surface.draftGate.isDrafting, "the person's text is still theirs")
+        }
+    }
+
+    func testAllowAndDenyAnswerAnApprovalDrawnOverEarlierText() throws {
+        for allow in [true, false] {
+            try withApproval(before: { $0.noteDraftEvent(.typed(at: ProcessInfo.processInfo.systemUptime)) }) { promptID, _ in
+                XCTAssertTrue(GlobalWorkspaceAccess.shared.answer(promptID: promptID, allow: allow), "allow: \(allow)")
+                XCTAssertFalse(GlobalWorkspaceAccess.shared.isLive(promptID: promptID), "allow: \(allow)")
+            }
+        }
     }
 }
