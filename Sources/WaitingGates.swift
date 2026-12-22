@@ -65,7 +65,8 @@ struct WaitingGate: Identifiable, Equatable {
 
     private static func oneLine(_ text: String) -> String { revealed(text, lineBreak: " ") }
 
-    /// Two rows laid out alike put their buttons in the same place.
+    /// Two rows laid out alike put their buttons in the same place, as far as the list can tell.
+    /// `rowChangedHeight` covers what only drawing them shows.
     fileprivate func isLaidOutLike(_ other: WaitingGate) -> Bool {
         guard id == other.id, showsWholeSummary == other.showsWholeSummary else { return false }
         return switch (phase, other.phase) {
@@ -170,16 +171,30 @@ final class WaitingGates: ObservableObject {
     /// scrolls back, which moves them too.
     private func show(_ list: [WaitingGate]) {
         guard list != rows else { return }
-        var list = list
         let alike = zip(rows, list).prefix { $0.isLaidOutLike($1) }.count
         guard alike < max(rows.count, list.count), !list.isEmpty else {
             rows = list
             return
         }
-        let still = list.count > rows.count ? alike : 0
+        move(list, from: list.count > rows.count ? alike : 0)
+    }
+
+    /// The row was drawn taller or shorter without the list changing, which only its view can see:
+    /// feedback wrapped, the length warning came or went, or the width changed. A row that grew
+    /// leaves the ones above it in place, unless it grew because someone is typing: the field can
+    /// scroll itself into view.
+    func rowChangedHeight(_ id: UUID, by change: CGFloat) {
+        guard abs(change) >= 1, let index = rows.firstIndex(where: { $0.id == id }) else { return }
+        var isComposing = false
+        if case .composing = rows[index].phase { isComposing = true }
+        move(rows, from: change > 0 && !isComposing ? index : 0)
+    }
+
+    private func move(_ list: [WaitingGate], from first: Int) {
+        var list = list
         moves += 1
         let move = moves
-        for index in list.indices.dropFirst(still) { list[index].move = move }
+        for index in list.indices.dropFirst(first) { list[index].move = move }
         rows = list
         afterDoubleClick { [weak self] in
             guard let self else { return }

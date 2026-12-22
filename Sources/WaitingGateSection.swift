@@ -51,6 +51,8 @@ private struct WaitingGateRow: View {
     let onOpen: () -> Void
 
     @State private var isHovering = false
+    /// Kept per drawn row: the popover and the page draw the same gate at different widths.
+    @State private var height: CGFloat?
     @State private var titleIsCut = false
     @State private var summaryIsCut = false
     /// Set by this row's own button, so a draft left open elsewhere never takes focus.
@@ -80,6 +82,10 @@ private struct WaitingGateRow: View {
                         .strokeBorder(programaAccentColor(), lineWidth: (isHovering || isFocused) ? 1.5 : 0)
                 )
         )
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { drawn in
+            if let height { gates.rowChangedHeight(row.id, by: drawn - height) }
+            height = drawn
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("WaitingGate.\(row.id.uuidString)")
     }
