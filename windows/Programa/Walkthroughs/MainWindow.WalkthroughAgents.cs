@@ -206,7 +206,8 @@ public sealed partial class MainWindow
     {
         var path = Path.Combine(_walkthroughFixtures!, name + ".ps1");
         File.WriteAllText(path, script);
-        return $"powershell -NoProfile -ExecutionPolicy Bypass -File '{path}' '{output}'";
+        static string Quoted(string argument) => "'" + argument.Replace("'", "''", StringComparison.Ordinal) + "'";
+        return $"powershell -NoProfile -ExecutionPolicy Bypass -File {Quoted(path)} {Quoted(output)}";
     }
 
     /// <summary>Refuses a request in the terminal that asks, then leaves a draft there and comes back to it. The stand-in
@@ -366,9 +367,12 @@ public sealed partial class MainWindow
     /// <summary>A file a stand-in may be writing right now, or null when it is not there yet.</summary>
     private static string? WalkthroughReadShared(string path)
     {
-        if (!File.Exists(path)) return null;
-        using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
-        return reader.ReadToEnd();
+        try
+        {
+            using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            return reader.ReadToEnd();
+        }
+        catch (FileNotFoundException) { return null; }
     }
 
     /// <summary>Moves keyboard focus from a terminal to a button of the notice over it. The terminal sends Tab to its program,
