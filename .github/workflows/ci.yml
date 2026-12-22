@@ -1090,6 +1090,48 @@ jobs:
           PROGRAMA_LAG_KEY_COMBO="${{ inputs.lag_combo || 'up' }}" \
           python3 tests_v2/test_workspace_churn_up_arrow_lag.py
 
+      # On-demand only, and report only: the step fails when the measurement is
+      # broken, never because of a latency number. Runs in its own app instance so
+      # the tap and its background printer never touch the churn harness above.
+      - name: Measure typing latency with the terminal output tap (dispatch only)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+
+          APP="$(./scripts/locate-built-app.sh \
+            --configuration Debug \
+            --primary "Programa DEV" \
+            --derived-data-root "$PROGRAMA_DERIVED_DATA_DIR")"
+
+          TAG="ci-tap-latency"
+          SOCK="/tmp/programa-debug-${TAG}.sock"
+          BUNDLE_ID="$(
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist" 2>/dev/null \
+              || echo 'com.darkroom.programa.debug'
+          )"
+
+          pkill -x "Programa DEV" || true
+          rm -f "$SOCK" || true
+          defaults write "$BUNDLE_ID" socketControlMode -string full >/dev/null 2>&1 || true
+
+          PROGRAMA_TAG="$TAG" PROGRAMA_SOCKET_PATH="$SOCK" PROGRAMA_UI_TEST_MODE=1 \
+            "$APP/Contents/MacOS/Programa DEV" >/tmp/programa-ci-tap-latency.log 2>&1 &
+          APP_PID=$!
+          trap 'kill "$APP_PID" >/dev/null 2>&1 || true' EXIT
+
+          for _ in {1..240}; do
+            [ -S "$SOCK" ] && break
+            sleep 0.25
+          done
+          [ -S "$SOCK" ] || { echo "Socket not ready at $SOCK" >&2; exit 1; }
+
+          if ! PROGRAMA_SOCKET_PATH="$SOCK" \
+               python3 tests_v2/test_terminal_stream_tap_key_latency.py | tee -a "$GITHUB_STEP_SUMMARY"; then
+            echo "--- tail of /tmp/programa-ci-tap-latency.log ---"
+            tail -80 /tmp/programa-ci-tap-latency.log 2>/dev/null || echo "(no log)"
+            exit 1
+          fi
+
       - name: Compare Liquid Glass OFF and ON (report only)
         if: github.event_name == 'workflow_dispatch'
         run: |

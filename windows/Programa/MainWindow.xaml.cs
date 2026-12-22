@@ -188,9 +188,21 @@ public sealed partial class MainWindow : Window
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             _settlingFocus = false;
-            if (_dialogOpen || _footerFlyoutOpen) return;
-            ActiveTerminal()?.FocusTerminal();
+            RefocusTerminal();
         });
+    }
+
+    /// <summary>Focuses the selected terminal after a rebuild. When typing would not reach it, the log says why.</summary>
+    private void RefocusTerminal()
+    {
+        if (SelectedWorkspace()?.SelectedPane?.SelectedSurfaceId is not { } surfaceId || IsPanel(surfaceId)) return;
+        string reason;
+        if (_dialogOpen) reason = "a dialog is open";
+        else if (_footerFlyoutOpen) reason = "a footer menu or panel is open";
+        else if (ActiveTerminal() is not { } terminal) reason = "it has no view";
+        else if (terminal.FocusTerminal()) return;
+        else reason = $"WinUI refused it (loaded: {terminal.IsLoaded}, visible: {terminal.Visibility == Visibility.Visible}, enabled: {terminal.IsEnabled})";
+        LaunchLog.Write($"focus: terminal {surfaceId} not focused after a rebuild: {reason}");
     }
 
     private static void DetachTerminals(DependencyObject node)
@@ -393,7 +405,9 @@ public sealed partial class MainWindow : Window
         tabs.TabDragStarting += OnTabDragStarting;
         tabs.SelectionChanged += (_, _) =>
         {
-            if (tabs.SelectedItem is TabViewItem { Tag: SurfaceTag tag } && SurfaceElement(tag.SurfaceId) is { } shown)
+            // A rebuilt TabView reports its selection again as it loads. Border takes its child out and puts it back even
+            // when it is the same one, and focus in the terminal then moves on to the sidebar.
+            if (tabs.SelectedItem is TabViewItem { Tag: SurfaceTag tag } && SurfaceElement(tag.SurfaceId) is { } shown && !ReferenceEquals(host.Child, shown))
                 host.Child = shown;
         };
         tabs.SelectionChanged += OnTabSelectionChanged;
@@ -463,12 +477,15 @@ public sealed partial class MainWindow : Window
         // A layout leaves a spec per surface; other creations leave the next terminal's directory and command.
         _pendingTerminals.Remove(surfaceId, out var spec);
         var settings = saved is null ? null : AppSettings.Load();
+        var resume = _nextTerminalCommand is null && spec is null ? AgentSessions.AutoResumeCommand(saved, settings?.AutoResumeAgents == true) : null;
         var terminal = spec is not null
             ? new TerminalView(surfaceId, workspaceId, spec.Cwd, null, spec.Command, spec.Env)
             // app.autoResumeAgents: the agent it ran at quit starts again, unless its shell reattaches (TerminalView drops the command then).
             // app.saveScrollbackOnQuit off: no saved output is shown, even from a session saved while it was on.
             : new TerminalView(surfaceId, workspaceId, saved?.Cwd ?? _nextTerminalDirectory, settings?.SaveScrollbackOnQuit == true ? saved?.Text : null,
-                _nextTerminalCommand ?? AgentSessions.AutoResumeCommand(saved, settings?.AutoResumeAgents == true));
+                _nextTerminalCommand ?? resume);
+        // app.resumeAgentsAfterRestore: at launch it waits for the restored windows to load.
+        if (resume is not null && settings?.ResumeAgentsAfterRestore == true) AgentResumeLaunchGate.HoldAtLaunch(surfaceId);
         if (saved?.FontSize is { } fontSize) terminal.SetFontSize(fontSize);
         terminal.LastAgentSession = saved?.Agent;
         _nextTerminalDirectory = null;

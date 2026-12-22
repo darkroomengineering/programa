@@ -1,5 +1,7 @@
 #Requires -Version 7.0
 # Runs every `programa.exe --walkthrough` scene on this desktop and fails when any check misses.
+# A <scene>-restarted scene is that scene's second launch, on the session the first one saved when it quit,
+# so it comes right after it.
 # Each scene writes report.json and its PNGs to <OutputDirectory>/<scene>; first-run-approvals runs a
 # second time at 200% text scale (HKCU Accessibility TextScaleFactor) into <scene>-enlarged.
 param(
@@ -10,7 +12,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$scenes = @('review-findings', 'run-inspector', 'first-run-approvals', 'mission-progress')
+$scenes = @('review-findings', 'review-findings-restarted', 'run-inspector', 'run-inspector-restarted', 'first-run-approvals', 'mission-progress')
 $enlargedScenes = @('first-run-approvals')
 $exe = (Resolve-Path -LiteralPath $Executable).Path
 # A fresh folder, so an old report or capture cannot stand in for a missing one.
@@ -92,7 +94,8 @@ foreach ($result in $results) {
         foreach ($check in $missed) { Write-Host "  MISS: $($check.name)`n    expected: $($check.expected)`n    actual:   $($check.actual)" }
         if ($report.crash) { Write-Host "  CRASH: $($report.crash)" }
     } else {
-        $log = Join-Path $out $result.Name 'data' 'launch-smoke.log'
+        # Both launches of a scene keep their files in the first one's folder.
+        $log = Join-Path $out ($result.Name -replace '-restarted$', '') 'data' 'launch-smoke.log'
         if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log | Select-Object -Last 30 | ForEach-Object { Write-Host "  log: $_" } }
     }
 }

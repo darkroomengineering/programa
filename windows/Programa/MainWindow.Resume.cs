@@ -118,7 +118,10 @@ public sealed partial class MainWindow
         if (session is null) throw new ControlException("not_found", "No agent session was recorded for this terminal.");
         var command = AgentSessions.ResumeCommand(session, terminal.WorkingDirectory);
         if (Flag(p, "print")) return new { command, sent = false };
-        if (IsBusy(terminal)) throw new ControlException("unavailable", "Something is still running in this terminal; resume once it is back at its prompt.");
+        // Held at launch (app.resumeAgentsAfterRestore): asking for that session starts it now; its line is typed once.
+        if (session == terminal.LastAgentSession && AgentResumeLaunchGate.Current?.Release(surfaceId) == true) return new { command, sent = true };
+        if (IsBusy(terminal) || AgentResumeLaunchGate.Current?.Holds(surfaceId) == true)
+            throw new ControlException("unavailable", "Something is still running in this terminal; resume once it is back at its prompt.");
         terminal.SendText(command + "\r");
         return new { command, sent = true };
     }
@@ -126,7 +129,9 @@ public sealed partial class MainWindow
     private void ResumeAgentFromPalette(TerminalView terminal)
     {
         if (terminal.LastAgentSession is not { } session || IsBusy(terminal)) return;
-        terminal.SendText(AgentSessions.ResumeCommand(session, terminal.WorkingDirectory) + "\r");
+        // One held at launch only needs letting go.
+        if (AgentResumeLaunchGate.Current?.Release(terminal.SurfaceId) != true)
+            terminal.SendText(AgentSessions.ResumeCommand(session, terminal.WorkingDirectory) + "\r");
         terminal.FocusTerminal();
     }
 }

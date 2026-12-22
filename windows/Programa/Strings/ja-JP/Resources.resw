@@ -274,6 +274,9 @@
   <data name="AutoResumeAgents" xml:space="preserve"><value>再起動時にエージェントを再開</value></data>
   <data name="AutoResumeAgentsOn" xml:space="preserve"><value>終了時に実行中だった Claude Code、Codex、OpenCode のセッションは、再起動後に各ペインで再開されます。</value></data>
   <data name="AutoResumeAgentsOff" xml:space="preserve"><value>復元されたペインは通常のシェルで起動します。手動で再開するには「エージェントセッションを再開」を使用してください。</value></data>
+  <data name="ResumeAgentsAfterRestore" xml:space="preserve"><value>ウィンドウの読み込み後にエージェントを再開</value></data>
+  <data name="ResumeAgentsAfterRestoreOn" xml:space="preserve"><value>起動時、復元したウィンドウの読み込みが終わるまでエージェントの再開を待ち、Programa の応答性を保ちます。待機は最大 10 秒で、ペインを選択したエージェントはすぐに開始します。</value></data>
+  <data name="ResumeAgentsAfterRestoreOff" xml:space="preserve"><value>各エージェントは、ペインのシェルの準備ができ次第再開します。</value></data>
   <data name="ReapLeftoverAgentProcesses" xml:space="preserve"><value>残ったエージェントのプロセスを停止</value></data>
   <data name="ReapLeftoverAgentProcessesOn" xml:space="preserve"><value>Claude Code の終了時に、起動したまま残っているプロセスを停止します。nohup で起動したプロセスは残ります。</value></data>
   <data name="ReapLeftoverAgentProcessesOff" xml:space="preserve"><value>Claude Code が起動したプロセスは、終了後も実行され続けます。</value></data><data name="KeepMacAwake" xml:space="preserve"><value>エージェント実行中は PC をスリープさせない</value></data><data name="KeepMacAwakeOn" xml:space="preserve"><value>エージェントが作業中でスマートフォンがペアリングされている間、スマートフォンから接続できるように PC が自動でスリープしないようにします。ディスプレイはスリープできます。最後のエージェントがアイドルになってから 2 分後に通常どおりスリープします。</value></data><data name="KeepMacAwakeOff" xml:space="preserve"><value>ペアリング済みのスマートフォンのためにエージェントが作業中でも、この PC は通常どおりスリープします。</value></data>

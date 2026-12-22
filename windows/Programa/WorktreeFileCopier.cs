@@ -43,6 +43,10 @@ internal static class WorktreeFileCopier
         };
     }
 
+    /// <summary>What git said about the listed files: the ones it ignores, and the ones inside a submodule, which
+    /// it cannot answer for.</summary>
+    internal sealed record IgnoreCheck(HashSet<string> Ignored, HashSet<string> InsideSubmodule);
+
     internal sealed record Limits(int Files = 10_000, long Bytes = 1L << 30);
 
     /// <summary>The listed path as clean `a/b/c` components, or why it is refused.</summary>
@@ -65,7 +69,7 @@ internal static class WorktreeFileCopier
     /// whose destination is unsafe or taken, asks <paramref name="ignoredPaths"/> once with the rest, then
     /// copies. <paramref name="ignoredPaths"/> returning null (git could not answer) copies nothing.</summary>
     internal static Report Copy(IReadOnlyList<string> entries, string sourceRoot, string destinationRoot, Limits? limits = null,
-        Func<IReadOnlyList<string>, HashSet<string>?>? ignoredPaths = null)
+        Func<IReadOnlyList<string>, IgnoreCheck?>? ignoredPaths = null)
     {
         limits ??= new Limits();
         var report = new Report();
@@ -92,21 +96,26 @@ internal static class WorktreeFileCopier
         var candidates = new List<Walk.File>();
         foreach (var file in walk.Files)
         {
-            var check = CheckDestination(file.Relative, realDestination);
-            if (check is null) candidates.Add(file);
-            else if (check.Length == 0) report.SkippedExistingCount++;
-            else report.Problems.Add(new Problem(file.Relative, check));
+            var refusal = CheckDestination(file.Relative, realDestination);
+            if (refusal is null) candidates.Add(file);
+            else if (refusal.Length == 0) report.SkippedExistingCount++;
+            else report.Problems.Add(new Problem(file.Relative, refusal));
         }
         if (ignoredPaths is not null && candidates.Count > 0)
         {
-            if (ignoredPaths(candidates.Select(file => file.Relative).ToList()) is not { } ignored)
+            if (ignoredPaths(candidates.Select(file => file.Relative).ToList()) is not { } check)
             {
                 report.IgnoreCheckFailed = true;
                 return report;
             }
             candidates.RemoveAll(file =>
             {
-                if (ignored.Contains(file.Relative)) return false;
+                if (check.InsideSubmodule.Contains(file.Relative))
+                {
+                    report.Problems.Add(new Problem(file.Relative, "the path is inside a submodule"));
+                    return true;
+                }
+                if (check.Ignored.Contains(file.Relative)) return false;
                 report.Problems.Add(new Problem(file.Relative, "the new worktree's branch does not git-ignore it"));
                 return true;
             });

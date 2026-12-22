@@ -74,6 +74,7 @@ internal static class SettingsCatalog
         ["notifications.usageWarning"] = SettingsCategory.Notifications,
         ["notifications.desktopNotifications"] = SettingsCategory.Notifications,
         ["app.autoResumeAgents"] = SettingsCategory.Agents,
+        ["app.resumeAgentsAfterRestore"] = SettingsCategory.Agents,
         ["app.reapLeftoverAgentProcesses"] = SettingsCategory.Agents,
         ["app.keepMacAwake"] = SettingsCategory.Agents,
         ["automation.agentScreenDetection"] = SettingsCategory.Agents,
