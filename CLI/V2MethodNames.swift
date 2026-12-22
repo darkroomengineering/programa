@@ -77,9 +77,14 @@ enum V2MethodNames {
     static let debugTerminalIsFocused = "debug.terminal.is_focused"
     static let debugTerminalReadText = "debug.terminal.read_text"
     static let debugTerminalRenderStats = "debug.terminal.render_stats"
+    static let debugTerminalStreamAllow = "debug.terminal_stream.allow"
     static let debugTerminalStreamAttach = "debug.terminal_stream.attach"
+    static let debugTerminalStreamClose = "debug.terminal_stream.close"
     static let debugTerminalStreamDetach = "debug.terminal_stream.detach"
+    static let debugTerminalStreamInput = "debug.terminal_stream.input"
+    static let debugTerminalStreamOpen = "debug.terminal_stream.open"
     static let debugTerminalStreamRead = "debug.terminal_stream.read"
+    static let debugTerminalStreamReceive = "debug.terminal_stream.receive"
     static let debugTerminals = "debug.terminals"
     static let debugType = "debug.type"
     static let debugWindowScreenshot = "debug.window.screenshot"
@@ -231,6 +236,8 @@ enum V2MethodNames {
         "debug.sidebar.visible",
         "debug.terminal_stream.attach",
         "debug.terminal_stream.detach",
+        "debug.terminal_stream.input",
+        "debug.terminal_stream.open",
         "feedback.open",
         "layout.apply",
         "layout.save",

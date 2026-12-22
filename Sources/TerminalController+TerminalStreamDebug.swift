@@ -1,5 +1,6 @@
 // debug.terminal_stream.* handlers: attach, read and detach a terminal's raw output journal
-// (`TerminalStreamHub`). DEBUG-only; nothing reaches them in release builds.
+// (`TerminalStreamHub`), and open, receive, allow, input and close a stream that has this process
+// for a phone (`TerminalStreamLoopback`). DEBUG-only; nothing reaches them in release builds.
 import Foundation
 
 extension TerminalController {
@@ -85,13 +86,105 @@ extension TerminalController {
         }
     }
 
+    /// Runs on the main actor: resolving the surface reads `TabManager` and `Workspace` state.
+    nonisolated func v2DebugTerminalStreamOpen(params: [String: Any]) -> V2CallResult {
+        var resume: TerminalStreamResume?
+        if params["resume_epoch"] != nil || params["resume_offset"] != nil {
+            guard let epoch = v2String(params, "resume_epoch").flatMap(UUID.init(uuidString:)),
+                  let offset = v2Int(params, "resume_offset"), offset >= 0 else {
+                return .err(code: "invalid_params", message: "resume needs a resume_epoch UUID and a non-negative resume_offset", data: nil)
+            }
+            resume = TerminalStreamResume(epoch: epoch, offset: UInt64(offset))
+        }
+        return v2MainSync {
+            switch v2DebugTerminalStreamPanel(params: params) {
+            case .failed(let error): return error
+            case .resolved(let (workspace, surfaceId)):
+                let stream = TerminalStreamLoopback(workspaceID: workspace.id, surfaceID: surfaceId, resume: resume)
+                return .ok(["stream_id": stream.id.uuidString, "surface_id": surfaceId.uuidString])
+            }
+        }
+    }
+
+    /// Takes the bytes off the main actor. Only the snapshot timings are read on it.
+    nonisolated func v2DebugTerminalStreamReceive(params: [String: Any]) -> V2CallResult {
+        let maxBytes = v2Int(params, "max") ?? Self.terminalStreamDebugDefaultReadBytes
+        guard (1...TerminalStreamHub.ringCapacityBytes).contains(maxBytes) else {
+            return .err(code: "invalid_params", message: "max must be between 1 and \(TerminalStreamHub.ringCapacityBytes)", data: nil)
+        }
+        return v2DebugWithTerminalStream(params: params) { stream in
+            let (bytes, status) = stream.read(max: maxBytes)
+            let snapshots = v2MainSync { stream.snapshots }
+            return .ok([
+                "base64": bytes.base64EncodedString(),
+                "status": status.rawValue,
+                "snapshot_ms": snapshots.milliseconds,
+                "snapshot_bytes": snapshots.bytes,
+            ])
+        }
+    }
+
+    /// Runs on the main actor, where the send loop reads the permission.
+    nonisolated func v2DebugTerminalStreamAllow(params: [String: Any]) -> V2CallResult {
+        guard let allowed = v2Bool(params, "allowed") else {
+            return .err(code: "invalid_params", message: "Missing or invalid allowed", data: nil)
+        }
+        return v2DebugWithTerminalStream(params: params) { stream in
+            v2MainSync { stream.setAllowed(allowed) }
+            return .ok(["allowed": allowed])
+        }
+    }
+
+    /// Types text the way a phone's request does. Runs on the main actor, like every terminal input.
+    nonisolated func v2DebugTerminalStreamInput(params: [String: Any]) -> V2CallResult {
+        guard let text = v2RawString(params, "text"), !text.isEmpty else {
+            return .err(code: "invalid_params", message: "Missing text", data: nil)
+        }
+        return v2MainSync {
+            switch v2DebugTerminalStreamPanel(params: params) {
+            case .failed(let error): return error
+            case .resolved(let (workspace, surfaceId)):
+                let delivered = GlobalWorkspaceAccess.shared.deliver(
+                    .text(text), id: UUID(), workspaceID: workspace.id, surfaceID: surfaceId
+                )
+                return .ok(["delivered": delivered])
+            }
+        }
+    }
+
+    nonisolated func v2DebugTerminalStreamClose(params: [String: Any]) -> V2CallResult {
+        v2DebugWithTerminalStream(params: params) { stream in
+            Task { await stream.close() }
+            return .ok(["stream_id": stream.id.uuidString])
+        }
+    }
+
+    nonisolated private func v2DebugWithTerminalStream(
+        params: [String: Any], _ body: (TerminalStreamLoopback) -> V2CallResult
+    ) -> V2CallResult {
+        guard let id = v2String(params, "stream_id").flatMap(UUID.init(uuidString:)) else {
+            return .err(code: "invalid_params", message: "Missing or invalid stream_id", data: nil)
+        }
+        guard let stream = TerminalStreamLoopback.find(id) else {
+            return .err(code: "not_found", message: "No such terminal stream", data: ["stream_id": id.uuidString])
+        }
+        return body(stream)
+    }
+
     private func v2DebugTerminalStreamTarget(params: [String: Any]) -> V2Resolution<UUID> {
+        switch v2DebugTerminalStreamPanel(params: params) {
+        case .failed(let error): return .failed(error)
+        case .resolved(let target): return .resolved(target.1)
+        }
+    }
+
+    private func v2DebugTerminalStreamPanel(params: [String: Any]) -> V2Resolution<(Workspace, UUID)> {
         guard let tabManager = v2ResolveTabManager(params: params) else {
             return .failed(.err(code: "unavailable", message: "TabManager not available", data: nil))
         }
         switch v2ResolveTerminalTarget(params: params, tabManager: tabManager) {
         case .failed(let error): return .failed(error)
-        case .resolved(let target): return .resolved(target.1)
+        case .resolved(let target): return .resolved((target.0, target.1))
         }
     }
 #endif
