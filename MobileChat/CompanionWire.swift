@@ -17,6 +17,9 @@ enum MobileChatWire {
     static func frameLength(_ header: Data) -> Int {
         header.reduce(0) { $0 << 8 | Int($1) }
     }
+
+    /// Whether the transport's description of an error or a closed connection says the Mac doesn't know this phone.
+    static func saysAccessRemoved(_ transportText: String) -> Bool { false }
 }
 
 nonisolated enum MobileChatRequest: Codable, Sendable {

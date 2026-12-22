@@ -131,6 +131,7 @@
 		MCPT000001 /* MobileChatPushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = MCPT000002 /* MobileChatPushTests.swift */; };
 		1C2299000000000000000023 /* TerminalPromptParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000024 /* TerminalPromptParserTests.swift */; };
 		1C2934000000000000000023 /* SendKeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2934000000000000000024 /* SendKeyTests.swift */; };
+		1C2934000000000000000033 /* PhoneRemovalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2934000000000000000034 /* PhoneRemovalTests.swift */; };
 		2652CA000000000000000005 /* CompanionWorkspaceServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */; };
 		2659CF000000000000000003 /* WorkspaceCIFailureTriggerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2659CF000000000000000004 /* WorkspaceCIFailureTriggerTests.swift */; };
 		2723BA000000000000000005 /* BrowseeChatAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2723BA000000000000000006 /* BrowseeChatAttentionTests.swift */; };
@@ -861,6 +862,7 @@
 		MCPT000002 /* MobileChatPushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatPushTests.swift; sourceTree = "<group>"; };
 		1C2299000000000000000024 /* TerminalPromptParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalPromptParserTests.swift; sourceTree = "<group>"; };
 		1C2934000000000000000024 /* SendKeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendKeyTests.swift; sourceTree = "<group>"; };
+		1C2934000000000000000034 /* PhoneRemovalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneRemovalTests.swift; sourceTree = "<group>"; };
 		2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionWorkspaceServiceTests.swift; sourceTree = "<group>"; };
 		2659CF000000000000000004 /* WorkspaceCIFailureTriggerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceCIFailureTriggerTests.swift; sourceTree = "<group>"; };
 		2723BA000000000000000006 /* BrowseeChatAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseeChatAttentionTests.swift; sourceTree = "<group>"; };
@@ -2121,6 +2123,7 @@
 					MCPT000002 /* MobileChatPushTests.swift */,
 					1C2299000000000000000024 /* TerminalPromptParserTests.swift */,
 					1C2934000000000000000024 /* SendKeyTests.swift */,
+					1C2934000000000000000034 /* PhoneRemovalTests.swift */,
 					2652CA000000000000000006 /* CompanionWorkspaceServiceTests.swift */,
 					2659CF000000000000000004 /* WorkspaceCIFailureTriggerTests.swift */,
 					2723BA000000000000000006 /* BrowseeChatAttentionTests.swift */,
@@ -2817,6 +2820,7 @@
 					MCPT000001 /* MobileChatPushTests.swift in Sources */,
 					1C2299000000000000000023 /* TerminalPromptParserTests.swift in Sources */,
 					1C2934000000000000000023 /* SendKeyTests.swift in Sources */,
+					1C2934000000000000000033 /* PhoneRemovalTests.swift in Sources */,
 					2652CA000000000000000005 /* CompanionWorkspaceServiceTests.swift in Sources */,
 					2659CF000000000000000003 /* WorkspaceCIFailureTriggerTests.swift in Sources */,
 					2723BA000000000000000005 /* BrowseeChatAttentionTests.swift in Sources */,

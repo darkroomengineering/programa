@@ -34,6 +34,7 @@ final class MacAwakeKeeper {
         case hold
         /// An agent often starts again within seconds, so the hold outlasts it by `releaseDelay`.
         case releaseLater
+        case releaseNow
 
         init(hasPairedPhone: Bool, agentIsActive: @autoclosure () -> Bool) {
             self = hasPairedPhone && agentIsActive() ? .hold : .releaseLater
@@ -93,6 +94,7 @@ final class MacAwakeKeeper {
         switch Demand(hasPairedPhone: MobileChatCompanionModel.shared.hasPairedPhone, agentIsActive: agentIsActive()) {
         case .hold: hold()
         case .releaseLater: scheduleRelease()
+        case .releaseNow: release(enabled: true)
         }
     }
 

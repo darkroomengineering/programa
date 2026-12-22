@@ -170,9 +170,14 @@ actor MobileChatHost: MobileChatHosting {
         // The QR stays usable across networks and carries no LAN addresses.
         let relayAddress = EndpointAddr(id: address.id(), relayUrl: relay, addresses: [])
         let ticket = try EndpointTicket.fromAddr(addr: relayAddress).description
+        return MobileChatPairingCode(ticket: ticket, token: try openInvitation(), macName: macName)
+    }
+
+    /// Lets one phone pair with the returned token during the next five minutes.
+    func openInvitation() throws -> String {
         let token = try MobileChatIdentityStore.randomSecret().map { String(format: "%02x", $0) }.joined()
         invitation = Invitation(token: token, expires: ContinuousClock.now + .seconds(300))
-        return MobileChatPairingCode(ticket: ticket, token: token, macName: macName)
+        return token
     }
 
     func cancelInvitation() {
