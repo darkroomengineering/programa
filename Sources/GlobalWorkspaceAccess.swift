@@ -1,3 +1,4 @@
+import Bonsplit
 import Darwin
 import Foundation
 
@@ -424,17 +425,35 @@ final class GlobalWorkspaceAccess {
         guard (1...9).contains(number),
               let (target, stored) = prompts.first(where: { $0.value.value.id == promptID }).map({ ($0.key, $0.value) }),
               number <= stored.value.optionCount ?? 9,
-              let (workspace, panel) = resolve(target),
-              shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])?.kind == .question,
-              !GlobalChatAnswerGate.refuses(panel.surface.draftGate),
-              agentBinding(workspaceID: target.workspaceID, surfaceID: target.surfaceID)?.session == stored.session,
-              panel.surface.activePromptHold()?.kind != .auth,
-              panel.programStatus.root?.kind != .auth else { return false }
+              let (workspace, panel) = resolve(target) else { return false }
+        if let refusal = pickRefusal(of: stored, target: target, workspace: workspace, panel: panel) {
+#if DEBUG
+            dlog("globalChat.pick.refused surface=\(panel.id.uuidString.prefix(5)) reason=\(refusal)")
+#endif
+            return false
+        }
         let digit = String(number)
         guard panel.surface.sendInput(digit) else { return false }
         TerminalController.shared.v2NoteSocketSubmit(text: digit, keys: [], terminalPanel: panel)
         panel.surface.forceRefresh(reason: "globalChat.pick")
         return true
+    }
+
+    private enum PickRefusal { case promptNotShown, draft, agentNotInForeground, otherAgent, signIn }
+
+    /// Why a digit for `stored` may not be typed now; nil when it may.
+    private func pickRefusal(
+        of stored: Prompt, target: Target, workspace: Workspace, panel: TerminalPanel
+    ) -> PickRefusal? {
+        guard shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])?.kind == .question
+        else { return .promptNotShown }
+        guard !GlobalChatAnswerGate.refuses(panel.surface.draftGate) else { return .draft }
+        guard let agent = agentBinding(workspaceID: target.workspaceID, surfaceID: target.surfaceID)
+        else { return .agentNotInForeground }
+        guard agent.session == stored.session else { return .otherAgent }
+        guard panel.surface.activePromptHold()?.kind != .auth, panel.programStatus.root?.kind != .auth
+        else { return .signIn }
+        return nil
     }
 
     /// The quick keys the phone may press in a terminal that waits for an answer, by their `sendNamedKey` names.
@@ -868,17 +887,18 @@ final class GlobalWorkspaceAccess {
     }
 
     /// The process `pid` when it is in the foreground group of `terminal`, the one that reads what is typed there.
+    /// The pane's own process says nothing about that: it is a launchd job without a terminal, or root's `login`,
+    /// which this app may not inspect.
     nonisolated static func foregroundProcess(
         pid: pid_t, terminal: (childPID: Int32?, ptyPath: String?)
     ) -> ProcessIdentity? {
         var agent = proc_bsdinfo()
-        var child = proc_bsdinfo()
+        var device = stat()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard let terminalChild = terminal.childPID,
+        guard let ptyPath = terminal.ptyPath, stat(ptyPath, &device) == 0,
               proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &agent, size) == size,
-              proc_pidinfo(terminalChild, PROC_PIDTBSDINFO, 0, &child, size) == size,
               agent.pbi_pgid > 1, agent.pbi_pgid == agent.e_tpgid,
-              agent.pbi_pgid == child.e_tpgid, agent.e_tdev == child.e_tdev,
+              agent.e_tdev == UInt32(bitPattern: device.st_rdev),
               agent.e_tdev != UInt32.max, agent.pbi_uid == getuid() else { return nil }
         return ProcessIdentity(
             pid: pid, group: agent.pbi_pgid, terminal: agent.e_tdev,
