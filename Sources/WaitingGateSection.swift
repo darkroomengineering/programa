@@ -87,7 +87,10 @@ private struct WaitingGateRow: View {
 
     /// The row's focus target, so Return on a focused row goes to the workspace and never decides.
     private var openButton: some View {
-        Button(action: open) {
+        Button {
+            // Return held down since the feedback was sent reaches the row that took over focus.
+            if NSApp.currentEvent?.isKeyRepeat != true { open() }
+        } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(verbatim: row.gate.title)

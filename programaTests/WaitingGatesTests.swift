@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 #if canImport(Programa_DEV)
@@ -192,6 +193,23 @@ final class WaitingGatesTests: XCTestCase {
         XCTAssertTrue(gates.rows.isEmpty)
         gates.refresh()
         XCTAssertTrue(gates.rows.isEmpty)
+    }
+
+    func testOnlyAKeyHeldDownCountsAsARepeat() throws {
+        func key(_ type: NSEvent.EventType, held: Bool) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(
+                with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: held, keyCode: 36
+            ))
+        }
+        XCTAssertTrue(try key(.keyDown, held: true).isKeyRepeat)
+        XCTAssertFalse(try key(.keyDown, held: false).isKeyRepeat)
+        // AppKit raises when a mouse event is asked for `isARepeat`.
+        let click = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        XCTAssertFalse(click.isKeyRepeat)
     }
 
     // MARK: - Someone else decides first

@@ -263,3 +263,8 @@ final class WaitingGates: ObservableObject {
         }
     }
 }
+
+extension NSEvent {
+    /// A key still held down from an earlier press. Only key events may be asked for `isARepeat`.
+    var isKeyRepeat: Bool { type == .keyDown && isARepeat }
+}

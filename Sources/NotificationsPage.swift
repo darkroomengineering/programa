@@ -54,6 +54,7 @@ struct NotificationsPage: View {
                             compact: false,
                             focusedItemId: $focusedItemId,
                             onReopen: { item, source in
+                                guard NSApp.currentEvent?.isKeyRepeat != true else { return }
                                 pendingReviewStore.reopen(item: item, source: source) { outcome in
                                     if outcome.didOpenOrFocus {
                                         selection = .tabs
@@ -72,6 +73,8 @@ struct NotificationsPage: View {
                                 notification: notification,
                                 tabTitle: tabTitle(for: notification.tabId),
                                 onOpen: {
+                                    // Focus can arrive here from a gate that was just settled with Return.
+                                    guard NSApp.currentEvent?.isKeyRepeat != true else { return }
                                     // SwiftUI action closures are not guaranteed to run on the main actor.
                                     // Ensure window focus + tab selection happens on the main thread.
                                     DispatchQueue.main.async {
