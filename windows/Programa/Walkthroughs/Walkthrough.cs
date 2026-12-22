@@ -98,6 +98,26 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
         return $"walkthrough stopped moving in: {_at}; the UI thread {(answers ? "still answers" : "does not answer")}";
     }
 
+    /// <summary>For the watchdog: saves every thread's stack and CPU time beside the log, so a stuck UI thread shows what it
+    /// waits in. Only stacks: the walkthrough artifact is public, and the whole memory would hold the runner's environment.</summary>
+    internal static void DumpStacks(Walkthrough.Request request)
+    {
+        const int WithUnloadedModules = 0x20, WithThreadInfo = 0x1000;
+        try
+        {
+            using var file = File.Create(Path.Combine(request.DataFolder, "stall.dmp"));
+            using var self = System.Diagnostics.Process.GetCurrentProcess();
+            var written = MiniDumpWriteDump(self.Handle, (uint)self.Id, file.SafeFileHandle, WithUnloadedModules | WithThreadInfo, 0, 0, 0);
+            LaunchLog.Write(written ? "walkthrough stacks: stall.dmp" : $"walkthrough stacks: not saved (error {Marshal.GetLastPInvokeError():X})");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { LaunchLog.Write($"walkthrough stacks: not saved ({error.Message})"); }
+    }
+
+    [LibraryImport("dbghelp.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool MiniDumpWriteDump(nint process, uint processId, Microsoft.Win32.SafeHandles.SafeFileHandle file, int type, nint exception, nint userStream, nint callback);
+
     /// <summary>Waits for a system call that has no time limit of its own; past ten seconds, throws naming it.</summary>
     private async Task Within(string what, Task work)
     {
@@ -124,6 +144,7 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
     internal bool Assert(string name, bool passed, string? expected = null, string? actual = null)
     {
         _step.Checks.Add(new Check(name, passed, expected, actual));
+        _at = $"step \"{_step.Name}\", after the check \"{name}\"";
         LaunchLog.Write($"walkthrough {request.Scene} [{_step.Name}] {(passed ? "pass" : "MISS")}: {name}{(passed ? "" : $" (expected {expected}, got {actual})")}");
         return passed;
     }
