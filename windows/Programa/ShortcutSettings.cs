@@ -412,6 +412,12 @@ public sealed class ShortcutSettings
         _ => "",
     };
 
+#if PROGRAMA_WALKTHROUGHS
+    // A walkthrough runs on the default settings: no file of yours is read, and none exists beside its report.
+    public static string SettingsPath => Walkthrough.Current is { } walkthrough ? Path.Combine(walkthrough.DataFolder, "settings.json") : UserSettingsPath;
+    private static string UserSettingsPath => Path.Combine(
+#else
     public static string SettingsPath => Path.Combine(
+#endif
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "programa", "settings.json");
 }
