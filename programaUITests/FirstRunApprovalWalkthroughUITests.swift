@@ -363,10 +363,10 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
             for text in step.texts { requireText(text) }
             for title in step.footer { _ = require(panel.buttons[title], "“\(title)” button") }
             requireUnclipped(step.footer.map { (panel.buttons[$0], $0) }, in: panel)
-            requireUnclipped(controls(in: panel).map { ($0, nil) }, in: panel)
+            requireUnclipped(controls(in: panel).map { ($0, shownTitle(of: $0)) }, in: panel)
             // Step content scrolls, so a control can be inside the panel and still be cut off.
             for scroller in panel.scrollViews.allElementsBoundByIndex {
-                requireUnclipped(controls(in: scroller).map { ($0, nil) }, in: scroller)
+                requireUnclipped(controls(in: scroller).map { ($0, shownTitle(of: $0)) }, in: scroller)
             }
             if byKeyboard {
                 // In reading order, which is the focus order, so one pass of Tab visits them all.
@@ -413,6 +413,18 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
 
     private func name(of control: XCUIElement) -> String {
         control.label.isEmpty ? control.title : control.label
+    }
+
+    /// The text a control shows, or nil when it shows only an icon and has no name. A pop-up shows its
+    /// choice, and an agent's install button shows less than its spoken name says.
+    private func shownTitle(of control: XCUIElement) -> String? {
+        if control.elementType == .popUpButton, let choice = control.value as? String, !choice.isEmpty { return choice }
+        let spokenName = name(of: control)
+        for agent in ["Claude Code", "Codex", "OpenCode"] {
+            if spokenName == "Install \(agent) integration" { return "Install…" }
+            if spokenName == "\(agent) の連携をインストール" { return "インストール…" }
+        }
+        return spokenName.isEmpty ? nil : spokenName
     }
 
     /// Every control lies inside `container`, can be clicked and is at least as wide as its visible
