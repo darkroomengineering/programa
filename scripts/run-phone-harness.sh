@@ -110,15 +110,13 @@ pair() {
   umask 077
   local derived_data="${PROGRAMA_DERIVED_DATA_DIR:?set PROGRAMA_DERIVED_DATA_DIR to the built Mac app}"
   local phone_finished mac_pid phone_status=0 mac_status=0
-  # Global: the exit trap needs both.
-  PHONE_ID="$(cat "$PHONE_ID_FILE")"
+  # Global: the exit trap needs it.
   SECRET_DIR="$(mktemp -d "$HARNESS_DIR/secret.XXXXXX")"
   phone_finished="$HARNESS_DIR/phone-finished"
   rm -f "$phone_finished"
 
   forget_code() {
     pbcopy < /dev/null || true
-    xcrun simctl pbcopy "$PHONE_ID" < /dev/null || true
     rm -rf "$SECRET_DIR"
   }
   trap forget_code EXIT
@@ -143,8 +141,8 @@ pair() {
 
   if grep -q '^programa-pair://' "$SECRET_DIR/code"; then
     echo "Got a pairing code ($(wc -c < "$SECRET_DIR/code" | tr -d ' ') bytes). Handing it to the phone."
-    xcrun simctl pbcopy "$PHONE_ID" < "$SECRET_DIR/code"
-    run_phone_test testPairsWithTheCodeOnThePasteboard || phone_status=$?
+    TEST_RUNNER_PROGRAMA_PHONE_HARNESS_CODE_FILE="$SECRET_DIR/code" \
+      run_phone_test testPairsWithThePastedCode || phone_status=$?
   else
     echo "The Mac test ended before it copied a pairing code." >&2
     phone_status=1
@@ -154,7 +152,7 @@ pair() {
   collect_screenshots "$WORK_DIR/mac.xcresult"
 
   publish_log "$WORK_DIR/mac.log" mac-test.log
-  publish_log "$WORK_DIR/testPairsWithTheCodeOnThePasteboard.log" phone-test.log
+  publish_log "$WORK_DIR/testPairsWithThePastedCode.log" phone-test.log
   local log
   for log in /tmp/programa-debug*.log; do
     publish_log "$log" "mac-app-$(basename "$log")"

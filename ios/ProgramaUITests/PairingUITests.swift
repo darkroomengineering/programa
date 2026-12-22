@@ -1,9 +1,10 @@
+import UIKit
 import XCTest
 
 /// The phone's side of scripts/run-phone-harness.sh, which pairs it with a Mac app on the same machine.
 ///
-/// The pairing code is a live credential. It reaches the phone on the simulator's pasteboard and this
-/// test never reads it, so it cannot end up in a failure message or in the test's activity log.
+/// The pairing code is a live credential. It goes from the script's file to the pasteboard and into the
+/// app with the Paste button, never as typed text, so the test's activity log does not hold it.
 @MainActor
 final class PairingUITests: XCTestCase {
     override func setUp() async throws {
@@ -16,13 +17,21 @@ final class PairingUITests: XCTestCase {
         attachScreenshot(named: "phone-launched")
     }
 
-    func testPairsWithTheCodeOnThePasteboard() {
+    func testPairsWithThePastedCode() throws {
+        let path = try XCTUnwrap(ProcessInfo.processInfo.environment["PROGRAMA_PHONE_HARNESS_CODE_FILE"])
+        // Before the app launches, while this process is still in front: simctl's pasteboard command times
+        // out on a busy runner. A simulator process can read the Mac's files.
+        UIPasteboard.general.string = try String(contentsOfFile: path, encoding: .utf8)
         let app = launch()
         let paste = app.buttons["Paste"]
         XCTAssertTrue(paste.waitForExistence(timeout: 60), "Expected the Paste button")
+        // Dimmed until the app sees text on the pasteboard.
+        let isEnabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: paste)
+        wait(for: [isEnabled], timeout: 20)
         paste.tap()
 
         let settings = app.buttons["Settings"]
+        defer { UIPasteboard.general.items = [] }
         if !settings.waitForExistence(timeout: 90) {
             attachScreenshot(named: "phone-not-paired")
             XCTFail("The phone did not pair. On screen: \(visibleText(in: app))")
