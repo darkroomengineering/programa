@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -194,6 +196,200 @@ public sealed partial class MainWindow
         }
         else run.Assert("the panel opens in a narrow window", false);
         await run.Resize(1320, 860);
+
+        await WalkthroughRefusal(run, api.WorkspaceId);
+        await WalkthroughStoppedAgent(run);
+    }
+
+    /// <summary>A PowerShell line that runs a fixture script as its own process: the stand-in for an agent.</summary>
+    private string WalkthroughStandIn(string name, string script, string output)
+    {
+        var path = Path.Combine(_walkthroughFixtures!, name + ".ps1");
+        File.WriteAllText(path, script);
+        return $"powershell -NoProfile -ExecutionPolicy Bypass -File '{path}' '{output}'";
+    }
+
+    /// <summary>Refuses a request in the terminal that asks, then leaves a draft there and comes back to it. The stand-in
+    /// agent writes down every key it receives, so what reached its process is read from it and not from the screen.</summary>
+    private async Task WalkthroughRefusal(WalkthroughRun run, string otherWorkspaceId)
+    {
+        run.Begin("refuse a request");
+        const string Request = "Run: drop table staging.orders. Target: db-migrate.";
+        const string Draft = "keep the staging rows";
+        var keys = Path.Combine(_walkthroughFixtures!, "db-migrate.keys");
+        var message = Convert.ToBase64String(Encoding.UTF8.GetBytes(Request));
+        var (workspaceId, surfaceId) = WalkthroughWorkspace("db-migrate", _walkthroughFixtures, WalkthroughStandIn("db-migrate", $$"""
+            $esc = [char]27
+            [IO.File]::WriteAllText($args[0], '')
+            [Console]::Write("$esc]7501;state=blocked:kind=permission:app=codex:msg={{message}}$esc\")
+            [Console]::WriteLine('{{Request}} Allow? (y/n)')
+            $asking = $true
+            while ($true) {
+                $key = [Console]::ReadKey($true)
+                $typed = [int] $key.KeyChar
+                [IO.File]::AppendAllText($args[0], $(if ($typed -ge 32) { [string] $key.KeyChar } else { "[$($key.Key)]" }))
+                if ($asking) {
+                    if ($key.Key -eq 'N') {
+                        $asking = $false
+                        [Console]::Write("$esc]7501;state=idle:app=codex$esc\")
+                        [Console]::WriteLine('Declined. Nothing ran.')
+                        [Console]::Write('reply> ')
+                    }
+                } elseif ($typed -ge 32) { [Console]::Write($key.KeyChar) }
+            }
+            """, keys));
+        var terminal = _terminals[surfaceId];
+        string Received() => WalkthroughReadShared(keys) ?? "(the stand-in agent did not start)";
+        if (!run.Assert("the agent asks for permission", await WalkthroughRun.Until(() => terminal.ProgramStatus is { State: "blocked", Kind: "permission" }, 25000),
+            "blocked/permission", $"{terminal.ProgramStatus?.State}/{terminal.ProgramStatus?.Kind}")) return;
+        var gate = (Dictionary<string, object?>)GateFromControl("gate.open", JsonSerializer.SerializeToElement(new
+        {
+            workspace_id = workspaceId, title = "Drop the staging table", summary = Request, receipts = new[] { new { kind = "command", summary = "Planned command", command = "drop table staging.orders" } },
+        }));
+        await WalkthroughSelectByKeys(run, workspaceId);
+        run.Assert("focus is in the terminal that asks", await WalkthroughRun.Until(() => WalkthroughInTerminalInput(run, terminal), 3000), "the db-migrate terminal", WalkthroughRun.Name(run.Focused));
+        run.Equal("selecting its workspace sends the agent nothing", "", Received());
+        await run.Capture("request");
+        await run.Press(VirtualKey.N);
+        run.Assert("N refuses it and the agent stops waiting", await WalkthroughRun.Until(() => terminal.ProgramStatus?.State == "idle", 5000), "idle", terminal.ProgramStatus?.State);
+        var cancelled = (Dictionary<string, object?>)GateFromControl("gate.resolve", JsonSerializer.SerializeToElement(new { gate_id = gate["gate_id"], outcome = "supersede" }));
+        run.Equal("cancelling its approval gate delivers nothing to the agent", "not_requested", cancelled["delivery_status"] as string);
+        run.Equal("the agent received the refusal only", "n", Received());
+
+        run.Begin("draft after a refusal");
+        await run.TypeKeys(Draft);
+        run.Assert("the typed text is a draft", terminal.HasDraft);
+        var screen = WalkthroughScreen(terminal);
+        run.Assert("the draft is on screen after the refusal", screen.EndsWith("reply>" + Draft.Replace(" ", ""), StringComparison.Ordinal), "reply> " + Draft, terminal.ScreenText());
+        await run.Capture("draft");
+        await WalkthroughSelectByKeys(run, otherWorkspaceId);
+        await WalkthroughRun.Pause(500);
+        await WalkthroughSelectByKeys(run, workspaceId);
+        run.Assert("focus is back in the terminal", await WalkthroughRun.Until(() => WalkthroughInTerminalInput(run, terminal), 3000), "the db-migrate terminal", WalkthroughRun.Name(run.Focused));
+        run.Equal("after switching workspaces and back, the screen and its draft are the same", screen, WalkthroughScreen(terminal));
+        run.Assert("it still counts as a draft", terminal.HasDraft);
+        string? refusal = null;
+        try { await PromptFromControlAsync(JsonSerializer.SerializeToElement(new { surface_id = surfaceId, text = "echo agent-command", timeout_ms = 1500 })); }
+        catch (ControlException error) { refusal = error.Code; }
+        run.Equal("a command sent to the agent waits behind the draft and is refused", "draft_in_progress", refusal);
+        run.Equal("the agent's process received the refusal and the draft: no Return, no command", "n" + Draft, Received());
+        await run.Capture("draft-kept");
+    }
+
+    /// <summary>An agent killed mid-session: the notice over its terminal, used with the keyboard only. The stand-in is a
+    /// process the scene starts and stops itself, and `claude` is a function in that shell, so Resume starts no agent.</summary>
+    private async Task WalkthroughStoppedAgent(WalkthroughRun run)
+    {
+        run.Begin("an agent stops");
+        var pidFile = Path.Combine(_walkthroughFixtures!, "report-writer.pid");
+        var standIn = WalkthroughStandIn("report-writer", "[IO.File]::WriteAllText($args[0], \"$PID\"); Start-Sleep -Seconds 900", pidFile);
+        var (workspaceId, surfaceId) = WalkthroughWorkspace("report-writer", _walkthroughFixtures, "function claude { \"RESUMED $args\" }; " + standIn);
+        var terminal = _terminals[surfaceId];
+        var transcripts = Directory.CreateDirectory(Path.Combine(AgentSessions.ClaudeProjects, "report-writer")).FullName;
+
+        // Reports the running stand-in as a Claude session, as Claude's hooks do, then kills it: no session end follows.
+        async Task<string?> StopAgent()
+        {
+            uint pid = 0;
+            if (!run.Assert("the stand-in agent runs in the terminal's shell", await WalkthroughRun.Until(() => uint.TryParse(WalkthroughReadShared(pidFile), out pid)
+                && ProcessTree.Snapshot().GetValueOrDefault(pid).Parent == terminal.ShellPid, 25000), $"a child of {terminal.ShellPid}", pid.ToString())) return null;
+            var session = Guid.NewGuid().ToString();
+            File.WriteAllText(Path.Combine(transcripts, session + ".jsonl"), "{}\n");
+            AgentEventFromControl(JsonSerializer.SerializeToElement(new { surface_id = surfaceId, event_type = "session.started", provider = "claude", session_id = session }));
+            run.Assert("no notice shows while it runs", !terminal.InterruptedBannerShown);
+            File.Delete(pidFile);
+            using (var process = Process.GetProcessById((int)pid)) process.Kill();
+            run.Did($"killed the stand-in agent, process {pid}");
+            return run.Assert("the notice appears once the shell is back at its prompt", await WalkthroughRun.Until(() => terminal.InterruptedBannerShown, 15000)) ? session : null;
+        }
+
+        await WalkthroughSelectByKeys(run, workspaceId);
+        if (await StopAgent() is not { } first) return;
+        await WalkthroughRun.Pause(500);
+        run.Assert("the notice leaves focus in the terminal", WalkthroughInTerminalInput(run, terminal), "the terminal", WalkthroughRun.Name(run.Focused));
+        var bar = run.Find<InfoBar>(terminal).FirstOrDefault();
+        if (bar is null) { run.Assert("the notice is over its terminal", false, "an InfoBar", "missing"); return; }
+        run.Contains("it says which agent stopped", string.Format(Localizer.Get("AgentInterruptedNamed"), "Claude"), run.Text(bar));
+        var resumeName = string.Format(Localizer.Get("AgentInterruptedResumeHelpNamed"), "Claude");
+        var resume = run.Named<Button>(resumeName, bar);
+        var dismiss = run.Find<Button>(bar).FirstOrDefault(button => !ReferenceEquals(button, resume));
+        run.Assert("Resume has an accessible name", resume is not null, resumeName, string.Join(" | ", run.Find<Button>(bar).Select(WalkthroughRun.Name)));
+        run.Contains("Resume reads as Resume on screen", Localizer.Get("AgentInterruptedResume"), resume is null ? null : run.Text(resume));
+        run.Assert("the dismiss button has an accessible name", dismiss is not null && !WalkthroughRun.Name(dismiss).EndsWith("without a name)", StringComparison.Ordinal),
+            "a name", dismiss is null ? "missing" : WalkthroughRun.Name(dismiss));
+        run.Equal("the notice's help text says it can be dismissed", Localizer.Get("AgentInterruptedDismissHelp"), WalkthroughRun.HelpText(bar));
+        run.Note($"differs: the dismiss button is named \"{WalkthroughRun.Name(dismiss)}\" on Windows; the Mac's is \"Dismiss this notice\" (AgentInterruptedBanner.swift)");
+        if (resume is null || dismiss is null) return;
+        await run.Capture("notice");
+
+        run.Begin("resume a stopped agent by keyboard");
+        if (await WalkthroughReachNotice(run, terminal, resume, "Resume"))
+        {
+            await run.Capture("resume-focused");
+            await run.Press(VirtualKey.Enter);
+            run.Assert("Enter on Resume closes the notice", await WalkthroughRun.Until(() => !terminal.InterruptedBannerShown, 3000));
+            run.Assert("and runs that session's resume command", await WalkthroughRun.Until(() => WalkthroughScreen(terminal).Contains($"RESUMED--resume{first}", StringComparison.Ordinal), 10000),
+                $"RESUMED --resume {first}", terminal.ScreenText());
+            run.Assert("focus returns to the terminal", WalkthroughInTerminalInput(run, terminal), "the terminal", WalkthroughRun.Name(run.Focused));
+            await run.Capture("resumed");
+        }
+
+        run.Begin("dismiss a stopped agent's notice by keyboard");
+        terminal.CloseFind();
+        run.Did("closed Find and ran the stand-in agent again in the same shell");
+        terminal.QueueCommand(standIn);
+        if (await StopAgent() is not { } second) return;
+        dismiss = run.Find<Button>(bar).FirstOrDefault(button => WalkthroughRun.Name(button) != resumeName);
+        if (dismiss is null) { run.Assert("the dismiss button is there again", false, "a button", "missing"); return; }
+        await WalkthroughRun.Pause(500);
+        var before = WalkthroughScreen(terminal);
+        if (await WalkthroughReachNotice(run, terminal, dismiss, "the dismiss button"))
+        {
+            await run.Capture("dismiss-focused");
+            await run.Press(VirtualKey.Enter);
+            run.Assert("Enter on it closes the notice", await WalkthroughRun.Until(() => !terminal.InterruptedBannerShown, 3000));
+            run.Assert("keyboard focus stays in the window", run.Focused is not null, "a focused element", WalkthroughRun.Name(run.Focused));
+            run.Note("focus after dismissing: " + WalkthroughRun.Name(run.Focused));
+            await WalkthroughRun.Pause(1000);
+            WalkthroughUntyped(run, "dismissing types nothing into the terminal", before, terminal);
+            run.Assert("and does not resume the session", !WalkthroughScreen(terminal).Contains(second, StringComparison.Ordinal), "no resume command", terminal.ScreenText());
+            await run.Capture("dismissed");
+        }
+        run.PlatformGap("Notice when a pane's processes are all killed", "The Mac's notice has a second form, \"This pane's processes were killed.\", with Resume and Close (\"Close this pane\"). "
+            + "Windows has no such form: when a terminal's shell ends, its tab closes, so there is no notice and no Close button to reach.");
+    }
+
+    /// <summary>Focus is where typing goes to the terminal's program, not in Find or a notice over it.</summary>
+    private static bool WalkthroughInTerminalInput(WalkthroughRun run, TerminalView terminal) =>
+        run.Focused is TextBox && WalkthroughInside(run.Focused, terminal) && WalkthroughRun.Name(run.Focused) == Localizer.Get("TerminalAccessibilityName");
+
+    /// <summary>A file a stand-in may be writing right now, or null when it is not there yet.</summary>
+    private static string? WalkthroughReadShared(string path)
+    {
+        if (!File.Exists(path)) return null;
+        using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>Moves keyboard focus from a terminal to a button of the notice over it. The terminal sends Tab to its program,
+    /// so a person leaves it through Find and goes back with Shift+Tab, round the window, to the notice, which is last in the
+    /// pane. Stops before the terminal's own input. When that fails, the check misses and focus is put on the button.</summary>
+    private async Task<bool> WalkthroughReachNotice(WalkthroughRun run, TerminalView terminal, Button button, string what)
+    {
+        bool InTerminalInput() => WalkthroughInTerminalInput(run, terminal);
+        await run.Press(VirtualKey.F, VirtualKey.Control, VirtualKey.Shift);
+        run.Assert("Find takes focus out of the terminal's input", await WalkthroughRun.Until(() => run.Focused is TextBox && !InTerminalInput(), 3000),
+            Localizer.Get("FindPlaceholder"), WalkthroughRun.Name(run.Focused));
+        var path = new List<string>();
+        while (path.Count < 40 && !ReferenceEquals(run.Focused, button) && !InTerminalInput())
+        {
+            await run.Press(VirtualKey.Tab, VirtualKey.Shift);
+            path.Add(WalkthroughRun.Name(run.Focused));
+        }
+        run.Note($"Shift+Tab from Find to {what}, {path.Count} presses: " + string.Join(" | ", path));
+        if (run.Assert($"Shift+Tab reaches {what}", ReferenceEquals(run.Focused, button), WalkthroughRun.Name(button), WalkthroughRun.Name(run.Focused))) return true;
+        await run.StartFocus(button, "the keyboard did not reach it");
+        return ReferenceEquals(run.Focused, button);
     }
 
     private async Task MissionProgressScene(WalkthroughRun run)

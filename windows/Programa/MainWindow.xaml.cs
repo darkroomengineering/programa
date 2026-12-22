@@ -464,12 +464,15 @@ public sealed partial class MainWindow : Window
         // A layout leaves a spec per surface; other creations leave the next terminal's directory and command.
         _pendingTerminals.Remove(surfaceId, out var spec);
         var settings = saved is null ? null : AppSettings.Load();
+        var resume = _nextTerminalCommand is null && spec is null ? AgentSessions.AutoResumeCommand(saved, settings?.AutoResumeAgents == true) : null;
         var terminal = spec is not null
             ? new TerminalView(surfaceId, workspaceId, spec.Cwd, null, spec.Command, spec.Env)
             // app.autoResumeAgents: the agent it ran at quit starts again, unless its shell reattaches (TerminalView drops the command then).
             // app.saveScrollbackOnQuit off: no saved output is shown, even from a session saved while it was on.
             : new TerminalView(surfaceId, workspaceId, saved?.Cwd ?? _nextTerminalDirectory, settings?.SaveScrollbackOnQuit == true ? saved?.Text : null,
-                _nextTerminalCommand ?? AgentSessions.AutoResumeCommand(saved, settings?.AutoResumeAgents == true));
+                _nextTerminalCommand ?? resume);
+        // app.resumeAgentsAfterRestore: at launch it waits for the restored windows to load.
+        if (resume is not null && settings?.ResumeAgentsAfterRestore == true) AgentResumeLaunchGate.HoldAtLaunch(surfaceId);
         if (saved?.FontSize is { } fontSize) terminal.SetFontSize(fontSize);
         terminal.LastAgentSession = saved?.Agent;
         _nextTerminalDirectory = null;

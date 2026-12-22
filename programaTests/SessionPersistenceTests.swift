@@ -2551,6 +2551,25 @@ final class SessionPersistenceTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testPanelSnapshotCarriesItsTrustOriginButASavedWorkspaceDoesNot() throws {
+        let origin = UUID()
+        var window = makeOwnershipSnapshot(UUID()).windows[0]
+        window.tabManager.workspaces[0].panels[0].trustOriginSurfaceId = origin
+        let data = try JSONEncoder().encode(window)
+        let loaded = try JSONDecoder().decode(SessionWindowSnapshot.self, from: data)
+        XCTAssertEqual(loaded.tabManager.workspaces[0].panels[0].trustOriginSurfaceId, origin)
+
+        // Opening a saved workspace is the user starting new panes.
+        let saved = NamedWorkspaceSessionStore.sanitizedWindowSnapshot(loaded)
+        XCTAssertNil(saved.tabManager.workspaces[0].panels[0].trustOriginSurfaceId)
+
+        // A snapshot from a Programa that did not write the field still loads.
+        let panel = try JSONEncoder().encode(saved.tabManager.workspaces[0].panels[0])
+        XCTAssertFalse(String(decoding: panel, as: UTF8.self).contains("trustOriginSurfaceId"))
+        XCTAssertNil(try JSONDecoder().decode(SessionPanelSnapshot.self, from: panel).trustOriginSurfaceId)
+    }
+
     private func makeOwnershipSnapshot(_ id: UUID) -> AppSessionSnapshot {
         var snapshot = makeSnapshot(version: SessionSnapshotSchema.currentVersion)
         snapshot.windows[0].tabManager.workspaces[0].panels = [SessionPanelSnapshot(

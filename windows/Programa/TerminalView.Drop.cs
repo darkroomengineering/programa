@@ -90,6 +90,7 @@ public sealed partial class TerminalView
     {
         EnsureStarted();
         if (_session is not { } session) return;
+        AgentResumeLaunchGate.Current?.Release(SurfaceId);
         _lastKeystroke = DateTimeOffset.Now;
         _draft = true;
         NativeTerminal.Write(session, Encoding.UTF8.GetBytes(text));

@@ -326,6 +326,9 @@ struct SessionPanelSnapshot: Codable, Sendable {
     /// Terminal panels revived from escrow only: the ids the surviving shell reports with.
     /// Absent for a shell this app instance spawned, whose ids match the panel's.
     var reattachedShellIds: RestoredSessionIdAliases.ShellIds?
+    /// Terminal panels holding an agent Programa resumed in a new shell: the first pane id that
+    /// agent had (see `BrowseeTrustOrigins`). Absent otherwise and in older snapshots.
+    var trustOriginSurfaceId: UUID? = nil
 }
 
 /// A shell revived from escrow after a relaunch keeps the `PROGRAMA_SURFACE_ID` and

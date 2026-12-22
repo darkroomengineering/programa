@@ -99,6 +99,15 @@ public static class Program
             // regardless of what any other thread is doing.
             _ = Task.Delay(TimeSpan.FromSeconds(SmokeWatchdogSeconds)).ContinueWith(_ =>
             {
+#if PROGRAMA_WALKTHROUGHS
+                if (Walkthrough.Current is not null)
+                {
+                    LaunchLog.Write(WalkthroughRun.DescribeStall());
+                    // Environment.Exit can itself wait on whatever is stuck, so this process ends outright.
+                    using var self = System.Diagnostics.Process.GetCurrentProcess();
+                    self.Kill();
+                }
+#endif
                 LaunchLog.Write("smoke: watchdog fired -- Application.Start never reached a shown window in time");
                 Environment.Exit(1);
             }, TaskScheduler.Default);
@@ -170,7 +179,7 @@ public static class BuildIdentity
 
 #if PROGRAMA_WALKTHROUGHS
     /// <summary>A CI launch check, `--smoke` or, in the walkthrough build, `--walkthrough`: no session, links, control
-    /// pipe or saved state.</summary>
+    /// pipe or saved state of yours (a walkthrough's second launch opens what its first one saved).</summary>
     internal static bool IsSmoke { get; } = Environment.GetCommandLineArgs().Contains("--smoke", StringComparer.Ordinal) || Walkthrough.Current is not null;
 #else
     internal static bool IsSmoke { get; } = Environment.GetCommandLineArgs().Contains("--smoke", StringComparer.Ordinal);
@@ -186,8 +195,8 @@ public static class BuildIdentity
 #else
     internal const bool IsStore = false;
 #if PROGRAMA_WALKTHROUGHS
-    // A walkthrough keeps its files (gates, selections, the launch log) beside its report.
-    internal static string DataDirectory { get; } = Walkthrough.Current is { } walkthrough ? Path.Combine(walkthrough.Folder, "data")
+    // A walkthrough keeps its files (session, gates, selections, the launch log) beside its report.
+    internal static string DataDirectory { get; } = Walkthrough.Current is { } walkthrough ? walkthrough.DataFolder
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programa");
 #else
     internal static string DataDirectory { get; } =

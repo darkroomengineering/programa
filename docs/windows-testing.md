@@ -98,7 +98,16 @@ The EXE is unsigned; no Windows publisher-signing certificate is configured.
 The same job then runs the keyboard walkthroughs (`windows/walkthroughs.ps1`, described in
 `windows/README.md`) on a CI-only build of the app that the release never includes: the real window on synthetic fixtures, driven with `SendInput` keys, with
 accessible names, visible text and focus order checked from the live XAML tree and a PNG per step in
-the `windows-walkthroughs` artifact. They read accessibility names through the app's own automation
+the `windows-walkthroughs` artifact. Two scenes launch the app twice: it quits, saving its session
+to a folder beside the report, and the second launch opens that session through the normal restore
+code. They check that each Review panel comes back on its own terminal and repository, and that the
+Run Inspector selects the attempt chosen before the restart once the same snapshot is pasted again.
+The scenes also cover a commit made while a review is open, decisions from an earlier revision, an
+invalid snapshot pasted over a valid one, a refused request followed by a draft, and resuming or
+dismissing the notice over a stopped agent. Walkthroughs do not start the terminal host, so shells
+that keep running across a quit are not covered.
+
+The walkthroughs read accessibility names through the app's own automation
 peers, not through Narrator, so GPU rendering, drag behavior, IME, Narrator speech, and clean-machine
 deployment still need the interactive checks above. Full macOS feature parity remains incomplete; the
 macOS app does not use the shared core.
