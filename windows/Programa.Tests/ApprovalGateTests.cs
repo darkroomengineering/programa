@@ -473,6 +473,19 @@ public sealed class ApprovalGateTests
     }
 
     [TestMethod]
+    public void ADesktopDecisionReadsBackFromTheGatesAndTheHistory()
+    {
+        var fixture = Stores();
+        var gate = fixture.Store.Open(Guid.NewGuid(), "Ship", "Ready");
+        fixture.Store.Resolve(gate.Id, new ApprovalGateOutcome.Hold(), GlobalChatDecisionResolver.Desktop);
+        StringAssert.Contains(File.ReadAllText(fixture.HistoryFile), "\"desktop\"");
+        var history = new GlobalChatDecisionHistoryStore(fixture.HistoryFile);
+        Assert.AreEqual(GlobalChatDecisionResolver.Desktop, history.Recent(10).Single().ResolvedBy);
+        var reloaded = new ApprovalGateStore(fixture.GateFile, history, _ => false, (_, _, _) => ApprovalGateDelivery.Delivered);
+        Assert.AreEqual(GlobalChatDecisionResolver.Desktop, reloaded.Gate(gate.Id)!.ResolvedBy);
+    }
+
+    [TestMethod]
     public void ControlRefusesBadParams()
     {
         var fixture = Stores();
@@ -506,6 +519,9 @@ public sealed class ApprovalGateTests
         Refuses("gate.resolve", """{"outcome":"hold"}""", "gate_id is required");
         Refuses("gate.resolve", $$"""{"gate_id":"{{Guid.NewGuid()}}"}""", "outcome is required");
         Refuses("gate.resolve", $$"""{"gate_id":"{{Guid.NewGuid()}}","outcome":"hold","resolved_by":"robot"}""", "resolved_by must be one of");
+        // Only the app's own buttons record a decision as made on the desktop.
+        foreach (var claim in new[] { "desktop", " Desktop " })
+            Refuses("gate.resolve", $$"""{"gate_id":"{{Guid.NewGuid()}}","outcome":"hold","resolved_by":"{{claim}}"}""", "resolved_by must be one of: companion, terminal, autopilot, system");
         Refuses("gate.resolve", $$"""{"gate_id":"{{Guid.NewGuid()}}","outcome":"hold","deliver":[]}""", "deliver must be a boolean");
         Refuses("gate.resolve", $$"""{"gate_id":"{{Guid.NewGuid()}}","outcome":"hold","note":3}""", "note must be a string");
         Refuses("gate.resolve", $$"""{"gate_id":"{{Guid.NewGuid()}}","outcome":"hold","feedback":"{{new string('x', 4001)}}"}""", "feedback exceeds maximum length of 4000");
