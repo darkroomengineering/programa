@@ -142,15 +142,17 @@ internal static partial class LeftoverReaper
         });
     }
 
-    /// <summary>Visits what runs under the shell, parents first; one whose <paramref name="visit"/> returns false hides what is under it.</summary>
+    /// <summary>Visits what runs under the shell, each process once and parents first; one whose <paramref name="visit"/> returns false hides what is under it.
+    /// Parent links can form a ring: once the shell's parent exits, Windows may give its pid to something the shell started.</summary>
     internal static void Descend(uint shell, IReadOnlyDictionary<uint, ProcessTree.ProcessInfo> processes, Func<uint, bool> visit)
     {
         var queue = new Queue<uint>([shell]);
+        var seen = new HashSet<uint> { shell };
         while (queue.Count > 0)
         {
             var parent = queue.Dequeue();
             foreach (var (pid, process) in processes)
-                if (process.Parent == parent && pid != parent && visit(pid)) queue.Enqueue(pid);
+                if (process.Parent == parent && seen.Add(pid) && visit(pid)) queue.Enqueue(pid);
         }
     }
 
