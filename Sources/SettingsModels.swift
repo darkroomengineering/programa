@@ -230,7 +230,7 @@ enum ReviewPanelSettings {
 
         /// Pane header button, sidebar nudge, command palette entry and shortcut.
         var allowsUserOpen: Bool { self != .never }
-        /// `review.open`, route `review` actions and the phone's diff comments.
+        /// `review.open` and route `review` actions, and whether a phone's diff comment opens the panel.
         var allowsAgentOpen: Bool { self == .agentsToo }
     }
 

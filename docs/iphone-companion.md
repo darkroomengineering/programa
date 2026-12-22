@@ -15,11 +15,11 @@ Programa's native iOS and Android companion apps let you manage both **open work
 2. Scan the QR code (or paste the pairing code) in Programa on iOS or Android.
 3. Every new pairing starts with **all permissions off** so you explicitly grant only what that phone should do.
 
-While an agent works and a phone is paired, Programa stops the Mac from sleeping on its own so the phone can still reach it. The Mac can sleep again two minutes after the last agent goes idle. On iPhone, **Settings → Connected Computer** shows whether the Mac is being kept awake, can sleep, or has this turned off. To turn it off, use **Keep Mac Awake While Agents Run** in **Settings → Agents** on the Mac. A Windows PC does the same; there the setting is **Keep PC Awake While Agents Run**.
+While an agent works and a phone is paired, Programa stops the Mac from sleeping on its own so the phone can still reach it. The Mac can sleep again two minutes after the last agent goes idle, or as soon as you remove the phone. On iPhone, **Settings → Connected Computer** shows whether the Mac is being kept awake, can sleep, or has this turned off. To turn it off, use **Keep Mac Awake While Agents Run** in **Settings → Agents** on the Mac. A Windows PC does the same; there the setting is **Keep PC Awake While Agents Run**.
 
 ## Choose what to share
 
-Each switch applies to the currently paired phone. Reconnecting or quitting normally preserves your choices. **Remove Access** forgets that phone, and **Turn Off** closes the mobile connection. Pairing again starts with every switch off.
+Each switch applies to the currently paired phone. Reconnecting or quitting normally preserves your choices. **Remove Access** forgets that phone, and **Turn Off** forgets it and closes the mobile connection. An iPhone that is open when you remove it clears the workspaces, prompts and diffs it was showing right away and says it no longer has access; one that is closed does so the next time it reaches the Mac. After **Turn Off**, a phone that was closed hears nothing until Mobile Access is on again. The iPhone also removes the Programa alerts it still shows. When the Mac is only out of reach, the iPhone keeps showing what it last received. Pairing again starts with every switch off.
 
 If Programa exits unexpectedly or cannot save a configuration change, Mobile Access pauses on the next launch until you review the last saved permissions and repository folders in **Settings → Integrations → Mobile Access** and choose **Resume Mobile Access** or **Clear Permissions and Stay Offline**.
 
@@ -43,14 +43,27 @@ Hidden directories (such as `~/.ssh`, `~/.claude`, and `~/.config`), paths outsi
 
 The **Workspaces** screen is the primary home on iOS and Android:
 
-- **Needs Attention strip:** surfaces waiting tool permissions, agent questions (`programa ask`), usage-limit resumes, and green PRs ready to ship. One-tap **Allow** is offered only when the agent's hook reported the whole command; otherwise the phone opens the terminal for full inspection.
+- **Needs Attention strip:** surfaces waiting tool permissions, agent questions (`programa ask`), usage-limit resumes, and green PRs ready to ship. One-tap **Allow** is offered only when the agent's hook reported the whole command; otherwise the phone opens the terminal for full inspection, with **Allow (Enter)** under the prompt.
 - **Workspace list:** filter (`All`, `Needs You`, `Working`, `Ready`) or search across open workspaces. Each card shows title, folder/branch (and worktree badge), PR status/checks, listening ports, and active panes/agents. Swipe or open the menu to rename, add a pane, or close a workspace (pinned workspaces and the last workspace in a window are protected).
 - **Unified Workspace screen:** tapping a workspace opens one view with a horizontal **Surface Strip** (switch panes/tabs, tap `+` to add a tab or split right/down, or close a pane) and three segments:
   - **Terminal:** live streaming output with automatic reconnect and a contextual dock showing waiting prompt actions, a natural reply field, and an expandable inline **Keyboard Bar** (`Esc`, `Tab`, sticky `Ctrl`, arrows, `Ctrl-C`, `⌫`, `⏎`, `Paste`, and send-without-Enter). Sign-in/password prompts are automatically redacted and locked to desktop.
-  - **Changes:** uncommitted Git diff viewer with tap-to-comment line reviews, **Send Review**, **Ask to Fix**, and **Revert File** (verified against file revision).
+  - **Changes:** uncommitted Git diff viewer with tap-to-comment line reviews, **Send Review**, **Ask to Fix**, and **Revert File** (verified against file revision). On a Mac, comments work whether or not the Review panel is open there, and commenting opens nothing by default: the terminal keeps the comments, the panel shows them when you open it for that terminal, they survive a restart, and closing the terminal drops them. They belong to the Git worktree you made them in: while the terminal is in another repository or worktree they are not shown or sent, and they are back when it returns. See `app.reviewPanel` in [settings.json](settings-json.md).
   - **Info:** folder path, Git branch/worktree status, PR checks and **Ship PR**, listening ports with **Stop**, published artifacts/recaps, workspace link sharing, rename, and close.
 
 Every workspace or pane mutation triggered from your phone runs without stealing desktop focus.
+
+### Prompts that still need the computer
+
+With **Control Workspaces** on, you can answer what an agent asks in its terminal from the phone. These cases remain:
+
+| Prompt | Why |
+| --- | --- |
+| A sign-in or password in a terminal | The phone neither shows that terminal nor types into it, so a secret never goes through the phone. |
+| A prompt the agent reported, while someone is typing at it on the Mac | **Allow**, **Deny**, an option from the card and **Allow (Enter)** are keys, so they would land in that text. The phone says the prompt changed on your computer, sends nothing and keeps the prompt. Answer it there, or clear the text and try again. This covers only prompts the agent reported to Programa. Options the phone read from the screen are sent as plain keys, whatever is typed there. |
+| Anything in a private workspace | The phone never sees private workspaces. |
+| A milestone approval gate (`gate.open`) | The phone does not list gates. Answer it on the computer or with `gate.resolve`. |
+| A Browsee chat that waits for you | Programa on the Mac only points to it. You answer it in Browsee. |
+| A dialog from the system, such as a macOS permission, Touch ID or an administrator password | The system draws it outside the terminal, and the phone shows only terminals. |
 
 ## Create new workspaces on the go
 
@@ -86,4 +99,4 @@ With your computer on its normal network and your phone on cellular:
 2. Enable **View Workspaces** only and verify open workspaces, branches, ports, diffs, and live terminal output stream cleanly while mutating controls stay read-only.
 3. Enable **Control Workspaces** and verify answering prompts, typing with the inline keyboard bar, adding/closing a pane, creating a new Terminal or Agent worktree workspace, and cloning a GitHub repository work without stealing desktop focus.
 4. Enable **Global Chat (Ultron)** to verify the second tab appears and hides cleanly again when toggled off.
-5. Revoke the phone on desktop and confirm the companion immediately clears shared content.
+5. With the companion open, choose **Remove Access** on the Mac and confirm the iPhone clears shared content right away and says it no longer has access. Pair again, close the companion, remove it, and confirm the same when you open it.

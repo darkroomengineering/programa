@@ -374,6 +374,7 @@ nonisolated enum WorkspaceCache: Sendable {
 
     func refreshAll() async {
         await refresh()
+        guard !accessDenied else { return }
         if supportsWorkspaces {
             await refreshWorkspaces()
         }
@@ -419,7 +420,9 @@ nonisolated enum WorkspaceCache: Sendable {
         guard connection.mac != nil else { return }
         await refreshAll()
         while !Task.isCancelled, connection.mac != nil {
-            let delay: Duration = if case .offline = connection {
+            let delay: Duration = if accessDenied {
+                .seconds(30)
+            } else if case .offline = connection {
                 .seconds(8)
             } else if streaming {
                 .seconds(30)
@@ -461,6 +464,9 @@ nonisolated enum WorkspaceCache: Sendable {
                     pause = .seconds(1)
                     receivePush(push)
                 }
+            } catch CompanionIssue.refused(.unauthorized) {
+                accessRemoved(since: generation)
+                return
             } catch {}
             guard subscriptionID == subscription else { return }
             streaming = false
@@ -720,23 +726,26 @@ nonisolated enum WorkspaceCache: Sendable {
         let mapped: WorkspaceRequest? = switch command {
         case let .diff(workspaceID, surfaceID):
             .diff(workspaceID: workspaceID, surfaceID: surfaceID)
-        case let .reviewComment(workspaceID, surfaceID, filePath, startLine, endLine, text):
+        case let .reviewComment(workspaceID, surfaceID, filePath, startLine, endLine, text, worktree):
             .reviewComment(
                 workspaceID: workspaceID,
                 surfaceID: surfaceID,
                 filePath: filePath,
                 startLine: startLine,
                 endLine: endLine,
-                text: text
+                text: text,
+                worktree: worktree
             )
-        case let .reviewRemoveComment(workspaceID, surfaceID, commentID):
-            .reviewRemoveComment(workspaceID: workspaceID, surfaceID: surfaceID, commentID: commentID)
-        case let .reviewSend(workspaceID, surfaceID):
-            .reviewSend(workspaceID: workspaceID, surfaceID: surfaceID)
-        case let .askToFix(workspaceID, surfaceID, filePath):
-            .askToFix(workspaceID: workspaceID, surfaceID: surfaceID, filePath: filePath)
-        case let .revertFile(workspaceID, surfaceID, filePath, revision):
-            .revertFile(workspaceID: workspaceID, surfaceID: surfaceID, filePath: filePath, revision: revision)
+        case let .reviewRemoveComment(workspaceID, surfaceID, commentID, worktree):
+            .reviewRemoveComment(workspaceID: workspaceID, surfaceID: surfaceID, commentID: commentID, worktree: worktree)
+        case let .reviewSend(workspaceID, surfaceID, worktree):
+            .reviewSend(workspaceID: workspaceID, surfaceID: surfaceID, worktree: worktree)
+        case let .askToFix(workspaceID, surfaceID, filePath, worktree):
+            .askToFix(workspaceID: workspaceID, surfaceID: surfaceID, filePath: filePath, worktree: worktree)
+        case let .revertFile(workspaceID, surfaceID, filePath, revision, worktree):
+            .revertFile(
+                workspaceID: workspaceID, surfaceID: surfaceID, filePath: filePath, revision: revision, worktree: worktree
+            )
         default:
             nil
         }
@@ -846,8 +855,11 @@ nonisolated enum WorkspaceCache: Sendable {
             }
             return false
         }
+        let generation = pairingGeneration
         return LiveTerminalSession(
-            frames: client.liveTerminal(workspaceID: workspaceID, surfaceID: surfaceID, on: mac),
+            frames: client.liveTerminal(workspaceID: workspaceID, surfaceID: surfaceID, on: mac) { [weak self] in
+                await self?.accessRemoved(since: generation)
+            },
             send: { surface, input in await queue.send(surface, input) }
         )
     }
@@ -873,9 +885,18 @@ nonisolated enum WorkspaceCache: Sendable {
         streaming = false
     }
 
+    /// A stream the pairing of `generation` opened ended because the Mac removed this phone.
+    private func accessRemoved(since generation: UUID) {
+        guard generation == pairingGeneration, let mac = connection.mac else { return }
+        denyAccess(on: mac)
+    }
+
+    /// Runs once per removal: nothing is shared again until the phone pairs again.
     private func denyAccess(on mac: PairedMac) {
+        guard !accessDenied else { return }
         pairingGeneration = UUID()
         clearSharedContent()
+        notifications.clearDelivered()
         receiveWorkspace(.failure(.disabled))
         receiveGlobal(.failure(.disabled))
         connection = .offline(mac, .refused(.unauthorized))
