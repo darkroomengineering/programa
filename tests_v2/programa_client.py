@@ -18,6 +18,7 @@ Notes:
 """
 
 import base64
+import codecs
 import errno
 import glob
 import json
@@ -207,6 +208,8 @@ class ProgramaClient:
         self._check_build = check_build
         self._socket: Optional[socket.socket] = None
         self._recv_buffer: str = ""
+        # A read can end inside a character.
+        self._recv_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         self._next_id: int = 1
 
 
@@ -283,7 +286,7 @@ class ProgramaClient:
             chunk = self._socket.recv(8192)
             if not chunk:
                 raise ProgramaClientError("Socket closed")
-            self._recv_buffer += chunk.decode("utf-8", errors="replace")
+            self._recv_buffer += self._recv_decoder.decode(chunk)
 
             if "\n" in self._recv_buffer:
                 line, rest = self._recv_buffer.split("\n", 1)

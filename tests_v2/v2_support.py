@@ -5,6 +5,7 @@ Each test file imports what it needs under a private alias, for example
 behaviorally identical live here; test-specific variants stay in their own files.
 """
 
+import codecs
 import glob
 import json
 import os
@@ -184,6 +185,8 @@ class RawSocketClient:
         self.socket_path = socket_path
         self.sock: Optional[socket.socket] = None
         self.recv_buffer = ""
+        # A read can end inside a character.
+        self.recv_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         self._next_id = 1
 
     def connect(self) -> None:
@@ -232,7 +235,7 @@ class RawSocketClient:
             chunk = self.sock.recv(8192)
             if not chunk:
                 raise ProgramaClientError("Socket closed while waiting for response")
-            self.recv_buffer += chunk.decode("utf-8", errors="replace")
+            self.recv_buffer += self.recv_decoder.decode(chunk)
 
         try:
             resp = json.loads(line)
