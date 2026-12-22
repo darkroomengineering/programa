@@ -59,11 +59,11 @@ public sealed partial class MainWindow
         var blocker = WalkthroughDigest("blocker");
         var verifiedId = WalkthroughDigest("verified");
         var staleId = WalkthroughDigest("stale");
-        string? fixedRevision = null;
+        // As Engine does, it answers for the repository's commit at the time of the question.
         WalkthroughHistory AlphaHistory()
         {
             var head = WalkthroughGit(alpha.Path, "rev-parse", "HEAD");
-            if (head == fixedRevision)
+            if (head != alpha.Second)
             {
                 var fixedDiff = WalkthroughDigest("alpha fixed diff");
                 return new(head, fixedDiff,
@@ -72,6 +72,13 @@ public sealed partial class MainWindow
                         Observed("codex", alpha.Second, alphaDiff, 3, "src/app.ts:3", "test: app.test.ts fails on an empty list"),
                         Verdict("gemini", alpha.Second, alphaDiff, "confirmed", "Off by one when the list is empty", null, "ci: unit tests"),
                         Fix("fix-claimed", "claude", head, fixedDiff), Fix("fix-verified", "codex", head, fixedDiff)]),
+                    // Decided on the earlier commit only: a dispute there leaves the finding open, a clearance there is stale.
+                    Finding(WalkthroughDigest("disputed"), "open", false, 7, [
+                        Observed("codex", alpha.Second, alphaDiff, 7, "src/app.ts:7"),
+                        Verdict("gemini", alpha.Second, alphaDiff, "disputed", "The fallback is intended")]),
+                    Finding(WalkthroughDigest("superseded"), "stale-clearance", false, 5, [
+                        Observed("gemini", alpha.Second, alphaDiff, 5, "src/app.ts:5"),
+                        Verdict("codex", alpha.Second, alphaDiff, "superseded", "Covered by the line 3 finding", blocker)]),
                 ]);
             }
             return new(alpha.Second, alphaDiff,
@@ -211,11 +218,36 @@ public sealed partial class MainWindow
         var again = WalkthroughFindingButtons(run, reopened).Select(WalkthroughRun.Name).ToList();
         run.Equal("back in the first workspace, its own findings", string.Join(" | ", expected.Select(item => item.Name)), string.Join(" | ", again));
         run.Assert("no finding from the other project", !again.Any(name => name.Contains(ShortId("beta open"), StringComparison.Ordinal)), "none", string.Join(" | ", again));
-        run.Note("not covered: reopening after an app restart. A walkthrough is one process and saves no session, so the restored Review panel's source is not checked.");
+
+        run.Begin("commit without refreshing");
+        var loadedButtons = WalkthroughFindingButtons(run, reopened);
+        await WalkthroughReach(run, node => ReferenceEquals(node, loadedButtons[0]), reopened, (Control)loadedButtons[0], "the blocker");
+        await run.Press(VirtualKey.Enter);
+        run.Assert("before the commit, the blocker shows its evidence and source",
+            await WalkthroughRun.Until(() => run.Texts(reopened).Contains(Label("Source")), 15000) && run.Text(reopened).Contains("second alpha line 3", StringComparison.Ordinal),
+            "second alpha line 3", run.Text(reopened));
+        WalkthroughGit(alpha.Path, "commit", "-q", "-am", "fix the empty list");
+        var fixedRevision = WalkthroughGit(alpha.Path, "rev-parse", "HEAD");
+        run.Did("git commit in the reviewed repository, with no refresh in the app");
+        // Neither the finding picked after the commit nor the one whose evidence was open before it may show old evidence.
+        foreach (var (seed, index) in new[] { ("disputed", 1), ("blocker", 0) })
+        {
+            var button = loadedButtons[index];
+            await WalkthroughReach(run, node => ReferenceEquals(node, button), reopened, (Control)button, $"the {seed} finding", backwards: index == 0);
+            await run.Press(VirtualKey.Enter);
+            run.Assert($"{seed}: its item status says the review changed", await WalkthroughRun.Until(() => WalkthroughRun.ItemStatus(button) == Label("Stale"), 15000),
+                Label("Stale"), WalkthroughRun.ItemStatus(button));
+            run.Equal($"{seed}: its accessible name drops the old decision", $"{ShortId(seed)} · {Label("Stale")}", WalkthroughRun.Name(button));
+            var shown = run.Texts(reopened);
+            run.Assert($"{seed}: the text under it says to reload", shown.Contains(Label("Stale")), Label("Stale"), string.Join("\n", shown));
+            run.Equal($"{seed}: no old reason, evidence or source is on screen", "", string.Join(" | ", shown.Where(line => line == Label("Source") || line == Label("Inaccessible")
+                || line.StartsWith(Label("Evidence"), StringComparison.Ordinal) || line.StartsWith("src/app.ts", StringComparison.Ordinal) || line.Contains("alpha line", StringComparison.Ordinal)
+                || line is "Off by one when the list is empty" or "The fallback is intended")));
+            await run.Capture($"{seed}-after-commit");
+        }
+        run.Note($"the stale finding's button still shows \"{((loadedButtons[0] as Button)?.Content as TextBlock)?.Text}\" with the reload message under it; the Mac app does the same (ReviewHistoryView.swift), and both replace the spoken name");
 
         run.Begin("change revision");
-        WalkthroughGit(alpha.Path, "commit", "-q", "-am", "fix the empty list");
-        fixedRevision = WalkthroughGit(alpha.Path, "rev-parse", "HEAD");
         File.AppendAllText(Path.Combine(alpha.Path, "src", "app.ts"), "export const next = \"after the fix\";\n");
         var refresh = run.Named<Button>(Localizer.Get("CompanionRefresh"), panel);
         if (refresh is null) { run.Assert("Refresh button", false, Localizer.Get("CompanionRefresh"), "missing"); return; }
@@ -225,8 +257,16 @@ public sealed partial class MainWindow
         run.Assert("Refresh reads the new revision", await WalkthroughRun.Until(() => !ReferenceEquals(panel.Snapshot, snapshot), 15000));
         if (await WalkthroughOpenHistory(run, panel, "after the fix") is not { } revised) return;
         var revisedButtons = WalkthroughFindingButtons(run, revised);
-        run.Equal("the blocker now reads as an independently verified fix", $"{Label("Verified")} · {ShortId("blocker")} · {Label("Line")} 3",
-            string.Join(" | ", revisedButtons.Select(WalkthroughRun.Name)));
+        var revisedNames = new[]
+        {
+            $"{Label("Verified")} · {ShortId("blocker")} · {Label("Line")} 3",
+            $"{Label("Open")} · {ShortId("disputed")} · {Label("Line")} 7",
+            $"{Label("Expired")} · {ShortId("superseded")} · {Label("Line")} 5",
+        };
+        run.Equal("the blocker now reads as an independently verified fix, and neither other finding keeps its earlier decision",
+            string.Join(" | ", revisedNames), string.Join(" | ", revisedButtons.Select(WalkthroughRun.Name)));
+        run.Equal("their visible text says the same", string.Join(" | ", revisedNames),
+            string.Join(" | ", revisedButtons.Select(button => ((button as Button)?.Content as TextBlock)?.Text)));
         if (revisedButtons.FirstOrDefault() is Control revisedButton)
         {
             await WalkthroughReach(run, node => ReferenceEquals(node, revisedButton), revised, revisedButton, "the fixed finding");
@@ -237,6 +277,27 @@ public sealed partial class MainWindow
             run.Contains("the original report is marked as an earlier revision", Label("Historical"), text);
         }
         await run.Capture("verified-fix");
+
+        run.Begin("earlier decisions on the new revision");
+        foreach (var (seed, index, decision) in new[]
+        {
+            ("disputed", 1, $"{Label("Disputed")} · {Label("Gemini")} · {alpha.Second[..10]}"),
+            ("superseded", 2, $"{Label("Superseded")} · {Label("Codex")} · {alpha.Second[..10]}"),
+        })
+        {
+            if (revisedButtons.ElementAtOrDefault(index) is not Control button) { run.Assert($"{seed} is listed", false, seed, "missing"); continue; }
+            await WalkthroughReach(run, node => ReferenceEquals(node, button), revised, button, $"the {seed} finding");
+            await run.Press(VirtualKey.Enter);
+            var blocks = new List<TextBlock>();
+            run.Assert($"{seed}: its earlier decision is listed", await WalkthroughRun.Until(() =>
+                (blocks = run.Find<TextBlock>(revised).ToList()).Any(block => block.Text.StartsWith(decision, StringComparison.Ordinal)), 15000), decision, run.Text(revised));
+            var after = blocks.SkipWhile(block => !block.Text.StartsWith(decision, StringComparison.Ordinal)).Skip(1).FirstOrDefault();
+            run.Equal($"{seed}: right after it, the text says it is from an earlier revision", Label("Historical"), after?.Text);
+            run.Equal($"{seed}: and a screen reader hears the same", Label("Historical"), after is null ? null : WalkthroughRun.Name(after));
+            run.Equal($"{seed}: opening it leaves its name without that decision", revisedNames[index], WalkthroughRun.Name(button));
+            run.Assert($"{seed}: no source from the earlier commit", !run.Texts(revised).Contains(Label("Source")), "no committed source", run.Text(revised));
+            await run.Capture($"earlier-{seed}");
+        }
 
         run.Begin("view actions only view");
         WalkthroughUntyped(run, "nothing was typed into the reviewed terminal", screenBefore, terminal);
@@ -252,6 +313,56 @@ public sealed partial class MainWindow
         await run.Capture("narrow");
         run.Equal("no finding label is cut off when narrow", "", string.Join(" | ", run.Trimmed(revised)));
         await run.Resize(1320, 860);
+
+        // Both workspaces have a Review panel now; the app quits with alpha-project selected.
+        run.Equal("the app quits with this workspace selected", a.WorkspaceId, SelectedWorkspace()?.Id);
+        WalkthroughHandOver(run, new(_walkthroughFixtures!, [new(a.WorkspaceId, a.SurfaceId, alpha.Path, fixedRevision), new(b.WorkspaceId, b.SurfaceId, beta.Path, beta.Second)]));
+    }
+
+    /// <summary>The second launch: the app has just opened the session the first one saved. Each workspace's Review panel must
+    /// still review its own terminal and repository, which hold a file of the same name.</summary>
+    private async Task ReviewFindingsRestartedScene(WalkthroughRun run, WalkthroughHandover handover)
+    {
+        run.Begin("reopen after a restart");
+        var (first, other) = (handover.Places[0], handover.Places[1]);
+        string Label(string key) => Localizer.Get("ReviewHistory" + key);
+        WalkthroughHistory HistoryOf(WalkthroughPlace place, string seed, int line)
+        {
+            var head = WalkthroughGit(place.Path, "rev-parse", "HEAD");
+            var diff = WalkthroughDigest(seed + " diff");
+            return new(head, diff, [Finding(WalkthroughDigest(seed), "open", false, line, [Observed("codex", head, diff, line, $"src/app.ts:{line}")])]);
+        }
+        ReviewHistoryReader.EngineFixture = WalkthroughEngine(new(StringComparer.OrdinalIgnoreCase)
+        {
+            [first.Path] = () => HistoryOf(first, "alpha restarted", 6),
+            [other.Path] = () => HistoryOf(other, "beta restarted", 6),
+        });
+        run.Equal("the workspace selected at quit is selected again", first.WorkspaceId, SelectedWorkspace()?.Id);
+        run.Contains("both projects' workspaces are back", "alpha-project | beta-project",
+            string.Join(" | ", _snapshot.Workspaces.Where(workspace => workspace.Id == first.WorkspaceId || workspace.Id == other.WorkspaceId)
+                .OrderBy(workspace => workspace.Id == first.WorkspaceId ? 0 : 1).Select(WorkspaceTitle)));
+        run.Note("shells start again on this launch: a walkthrough runs them without the terminal host, which in the installed app keeps them running across a quit");
+
+        foreach (var (place, name, otherName) in new[] { (first, "alpha", "beta"), (other, "beta", "alpha") })
+        {
+            run.Begin($"{name} after the restart");
+            if (SelectedWorkspace()?.Id != place.WorkspaceId) await WalkthroughSelectByKeys(run, place.WorkspaceId);
+            if (await WalkthroughRestoredReview(run, place) is not { } panel) continue;
+            await run.Capture("restored");
+            if (await WalkthroughOpenHistory(run, panel, $"{name} after the restart") is not { } history) continue;
+            var buttons = WalkthroughFindingButtons(run, history);
+            run.Equal("the restored review lists only this project's finding", $"{Label("Open")} · {ShortId($"{name} restarted")} · {Label("Line")} 6",
+                string.Join(" | ", buttons.Select(WalkthroughRun.Name)));
+            if (buttons.FirstOrDefault() is not Control button) continue;
+            await WalkthroughReach(run, node => ReferenceEquals(node, button), history, button, "the finding");
+            await run.Press(VirtualKey.Enter);
+            await WalkthroughRun.Until(() => run.Texts(history).Contains(Label("Source")), 15000);
+            var text = run.Text(history);
+            run.Contains("its evidence is this project's committed source", $"second {name} line 6", text);
+            run.Contains("at the commit the project was on at quit", place.Revision[..10], text);
+            run.Assert("never the other project's source", !text.Contains($"{otherName} line", StringComparison.Ordinal), $"no {otherName} source", text);
+            await run.Capture("source");
+        }
     }
 
     /// <summary>Tabs to the Review history header, opens it with Space, picks Claude with Enter and waits for the list.</summary>
@@ -319,7 +430,7 @@ public sealed partial class MainWindow
 
     /// <summary>The Run Inspector scene. It pastes from and copies to the clipboard, so it runs only when the
     /// clipboard is empty or holds text it can put back, and puts that back afterwards.</summary>
-    private async Task RunInspectorScene(WalkthroughRun run)
+    private async Task RunInspectorScene(WalkthroughRun run, Func<Task> steps)
     {
         run.Begin("clipboard");
         var content = Clipboard.GetContent();
@@ -333,7 +444,7 @@ public sealed partial class MainWindow
             catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { problem = "its text could not be read"; }
         }
         if (!run.Assert("the clipboard can be put back afterwards", problem is null, "empty or text", problem)) return;
-        try { await RunInspectorSteps(run); }
+        try { await steps(); }
         finally
         {
             if (before is null) Clipboard.Clear();
@@ -356,29 +467,10 @@ public sealed partial class MainWindow
             await WalkthroughRun.Until(() => WalkthroughScreen(terminal).Contains(WalkthroughSecret + Command, StringComparison.Ordinal), 20000))) return;
         if (await WalkthroughOpenReview(run, workspace.SurfaceId) is not { } panel) return;
 
-        run.Begin("open the Run Inspector");
-        var title = Localizer.Get("InspectorTitle");
-        var inspector = run.Find<Expander>(panel).FirstOrDefault(item => item.Header as string == title);
-        if (inspector is null) { run.Assert("Run Inspector section", false, title, "missing"); return; }
-        run.Equal("the section's accessible name", title, WalkthroughRun.Name(inspector));
-        if (run.Named<Button>(Localizer.Get("CompanionRefresh"), panel) is { } refresh) await run.StartFocus(refresh, "focus starts in the panel's header");
-        await WalkthroughReach(run, node => WalkthroughOnHeader(node, inspector), panel, inspector, "the Run Inspector header");
-        run.Equal("Tab stops on the Run Inspector header", title, WalkthroughRun.Name(run.Focused));
-        await run.Press(VirtualKey.Space);
-        run.Assert("Space opens it", await WalkthroughRun.Until(() => inspector.IsExpanded, 3000));
+        if (await WalkthroughOpenInspector(run, panel) is not var (inspector, paste)) return;
         string Text(string key) => Localizer.Get("Inspector" + key);
-        var paste = run.Named<Button>(Text("Paste"), inspector);
-        if (paste is null) { run.Assert("Paste snapshot button", false, Text("Paste"), "missing"); return; }
-
-        async Task PasteWithKeys(string clipboard, string what)
-        {
-            SetClipboard(clipboard);
-            run.Did($"clipboard: {what}");
-            await WalkthroughReach(run, node => ReferenceEquals(node, paste), inspector, paste, "Paste snapshot", backwards: !WalkthroughOnHeader(run.Focused, inspector));
-            await run.Press(VirtualKey.Enter);
-            await WalkthroughRun.Pause(600);
-            run.Assert("focus stays on Paste snapshot after pasting", ReferenceEquals(run.Focused, paste), Text("Paste"), WalkthroughRun.Name(run.Focused));
-        }
+        Task PasteWithKeys(string clipboard, string what) => WalkthroughPasteSnapshot(run, inspector, paste, clipboard, what);
+        var emptyInspector = WalkthroughReadable(run, inspector);
 
         run.Begin("unavailable snapshot");
         await PasteWithKeys($"not a snapshot {WalkthroughSecret}", "text that is not a snapshot, with a fake secret");
@@ -391,12 +483,7 @@ public sealed partial class MainWindow
         run.Begin("stale snapshot");
         var snapshot = RunSnapshotJson();
         await PasteWithKeys(snapshot, "a valid snapshot captured two hours ago");
-        var confirm = run.Named<Button>(Text("Confirm"), inspector);
-        if (confirm is null) { run.Assert("confirm button", false, Text("Confirm"), run.Text(inspector)); return; }
-        await WalkthroughReach(run, node => ReferenceEquals(node, confirm), inspector, confirm, "the confirmation");
-        await run.Press(VirtualKey.Enter);
-        ComboBox? picker = null;
-        run.Assert("confirming shows the report", await WalkthroughRun.Until(() => (picker = run.Find<ComboBox>(inspector).FirstOrDefault()) is not null, 5000));
+        var picker = await WalkthroughConfirmSnapshot(run, inspector);
         if (picker is null) return;
         run.Assert("confirming moves focus to the attempt picker", await WalkthroughRun.Until(() => WalkthroughInside(run.Focused, picker), 2000), Text("Attempt"), WalkthroughRun.Name(run.Focused));
         var text = run.Text(inspector);
@@ -446,7 +533,7 @@ public sealed partial class MainWindow
         run.Assert("Shift+Tab returns to the picker", WalkthroughInside(run.Focused, picker), "the attempt picker", WalkthroughRun.Name(run.Focused));
         run.Equal("the selection is still attempt #3", "2", picker.SelectedIndex.ToString());
         await PasteWithKeys(snapshot, "the same snapshot again");
-        confirm = run.Named<Button>(Text("Confirm"), inspector);
+        var confirm = run.Named<Button>(Text("Confirm"), inspector);
         if (confirm is not null)
         {
             await WalkthroughReach(run, node => ReferenceEquals(node, confirm), inspector, confirm, "the confirmation");
@@ -493,6 +580,107 @@ public sealed partial class MainWindow
         await run.Capture("narrow");
         run.Equal("no Inspector text is cut off when narrow", "", string.Join(" | ", run.Trimmed(inspector)));
         await run.Resize(1320, 860);
+
+        run.Begin("an invalid snapshot after a valid one");
+        // Whatever the valid report added to the section, on screen or for a screen reader, must be gone again.
+        var reported = WalkthroughReadable(run, inspector).Except(emptyInspector).ToList();
+        run.Assert("the valid report is on screen first", reported.Any(text => text.Contains("claude-sonnet-5-5", StringComparison.Ordinal)) && reported.Contains(Text("Attempt")),
+            "attempt #5 and the attempt picker", string.Join(" | ", reported));
+        await PasteWithKeys("{\"schemaVersion\":1,\"attempts\":[]}", "a snapshot with no attempts");
+        run.Assert("an error is shown", run.Texts(inspector).Contains(Text("Invalid")), Text("Invalid"), run.Text(inspector));
+        var left = WalkthroughReadable(run, inspector);
+        run.Equal("nothing from the valid report is left in any text, name, help text or status", "", string.Join(" | ", left.Intersect(reported)));
+        run.Equal("the error is all the section adds", Text("Invalid"), string.Join(" | ", left.Except(emptyInspector)));
+        run.Assert("no attempt picker, confirmation or copy button is left",
+            !run.Find<ComboBox>(inspector).Any() && run.Named<Button>(Text("Confirm"), inspector) is null && run.Named<Button>(Text("Copy"), inspector) is null,
+            "only Paste snapshot", string.Join(" | ", run.Find<ButtonBase>(inspector).Select(WalkthroughRun.Name)));
+        await run.Capture("invalid-after-valid");
+
+        // Attempt #5 was the last one picked; the app quits with that choice saved and the snapshot gone.
+        WalkthroughHandOver(run, new(_walkthroughFixtures!, [new(workspace.WorkspaceId, workspace.SurfaceId, repository.Path, repository.Second)], snapshot));
+    }
+
+    /// <summary>The second launch: the app has just opened the session the first one saved. The Inspector keeps the chosen
+    /// attempt, not the snapshot, so a person pastes the same export again and finds their attempt selected.</summary>
+    private async Task RunInspectorRestartedSteps(WalkthroughRun run, WalkthroughHandover handover)
+    {
+        run.Begin("reopen after a restart");
+        var place = handover.Places[0];
+        string Text(string key) => Localizer.Get("Inspector" + key);
+        run.Equal("the workspace selected at quit is selected again", place.WorkspaceId, SelectedWorkspace()?.Id);
+        if (await WalkthroughRestoredReview(run, place) is not { } panel) return;
+        if (await WalkthroughOpenInspector(run, panel) is not var (inspector, paste)) return;
+        run.Assert("no report shows before a snapshot is pasted", !run.Find<ComboBox>(inspector).Any(), "no attempt picker", run.Text(inspector));
+        run.Note("the app saves which attempt was chosen, not the snapshot, so nothing shows until the same snapshot is pasted again");
+        await run.Capture("reopened");
+
+        run.Begin("the selected attempt survives the restart");
+        await WalkthroughPasteSnapshot(run, inspector, paste, handover.Clipboard!, "the snapshot from before the restart");
+        if (await WalkthroughConfirmSnapshot(run, inspector) is not { } picker) return;
+        run.Equal("attempt #5, chosen before the restart, is selected (the latest is #7)", "4", picker.SelectedIndex.ToString());
+        run.Contains("the picker shows it", "#5", picker.SelectedItem as string);
+        var text = run.Text(inspector);
+        run.Contains("its details show", $"{Text("Compare")} · #4 → #5", text);
+        run.Contains("with its own model", $"{Text("Model")}: claude-opus-5-5 → claude-sonnet-5-5", text);
+        run.Contains("and its own state", Text("Retrying"), text);
+        await run.Capture("selection");
+    }
+
+    /// <summary>Everything a person can read or hear in the section: each text, and each element's accessible name, help
+    /// text and status. Scroll bars are left out; they come and go with the content's height.</summary>
+    private static HashSet<string> WalkthroughReadable(WalkthroughRun run, DependencyObject root)
+    {
+        static bool InScrollBar(DependencyObject? node)
+        {
+            for (; node is not null; node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node)) if (node is ScrollBar) return true;
+            return false;
+        }
+        return run.All(root).OfType<UIElement>().Where(element => !InScrollBar(element))
+            .SelectMany(element => new[] { (element as TextBlock)?.Text, WalkthroughRun.Name(element), WalkthroughRun.HelpText(element), WalkthroughRun.ItemStatus(element) })
+            .Where(text => !string.IsNullOrEmpty(text) && !text.EndsWith("without a name)", StringComparison.Ordinal)).Select(text => text!).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>Tabs to the Run Inspector header and opens it with Space; returns the section and its Paste snapshot button.</summary>
+    private async Task<(Expander Inspector, Button Paste)?> WalkthroughOpenInspector(WalkthroughRun run, ReviewPanel panel)
+    {
+        run.Begin("open the Run Inspector");
+        var title = Localizer.Get("InspectorTitle");
+        var inspector = run.Find<Expander>(panel).FirstOrDefault(item => item.Header as string == title);
+        if (inspector is null) { run.Assert("Run Inspector section", false, title, "missing"); return null; }
+        run.Equal("the section's accessible name", title, WalkthroughRun.Name(inspector));
+        if (run.Named<Button>(Localizer.Get("CompanionRefresh"), panel) is { } refresh) await run.StartFocus(refresh, "focus starts in the panel's header");
+        await WalkthroughReach(run, node => WalkthroughOnHeader(node, inspector), panel, inspector, "the Run Inspector header");
+        run.Equal("Tab stops on the Run Inspector header", title, WalkthroughRun.Name(run.Focused));
+        await run.Press(VirtualKey.Space);
+        run.Assert("Space opens it", await WalkthroughRun.Until(() => inspector.IsExpanded, 3000));
+        var label = Localizer.Get("InspectorPaste");
+        var paste = run.Named<Button>(label, inspector);
+        if (paste is null) { run.Assert("Paste snapshot button", false, label, "missing"); return null; }
+        return (inspector, paste);
+    }
+
+    /// <summary>Puts text on the clipboard and pastes it with the Paste snapshot button.</summary>
+    private static async Task WalkthroughPasteSnapshot(WalkthroughRun run, Expander inspector, Button paste, string clipboard, string what)
+    {
+        SetClipboard(clipboard);
+        run.Did($"clipboard: {what}");
+        await WalkthroughReach(run, node => ReferenceEquals(node, paste), inspector, paste, "Paste snapshot", backwards: !WalkthroughOnHeader(run.Focused, inspector));
+        await run.Press(VirtualKey.Enter);
+        await WalkthroughRun.Pause(600);
+        run.Assert("focus stays on Paste snapshot after pasting", ReferenceEquals(run.Focused, paste), Localizer.Get("InspectorPaste"), WalkthroughRun.Name(run.Focused));
+    }
+
+    /// <summary>Confirms a pasted snapshot; returns the report's attempt picker.</summary>
+    private static async Task<ComboBox?> WalkthroughConfirmSnapshot(WalkthroughRun run, Expander inspector)
+    {
+        var label = Localizer.Get("InspectorConfirm");
+        var confirm = run.Named<Button>(label, inspector);
+        if (confirm is null) { run.Assert("confirm button", false, label, run.Text(inspector)); return null; }
+        await WalkthroughReach(run, node => ReferenceEquals(node, confirm), inspector, confirm, "the confirmation");
+        await run.Press(VirtualKey.Enter);
+        ComboBox? picker = null;
+        run.Assert("confirming shows the report", await WalkthroughRun.Until(() => (picker = run.Find<ComboBox>(inspector).FirstOrDefault()) is not null, 5000));
+        return picker;
     }
 
     /// <summary>Moves the attempt picker one item with an arrow key; when the arrow opened the list instead, Enter takes the item.</summary>

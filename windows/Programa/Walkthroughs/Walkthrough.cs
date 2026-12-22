@@ -19,16 +19,26 @@ namespace Programa;
 /// synthetic fixtures (temp folders and git repositories the scene makes; no agent, network or Engine call),
 /// drives it with the keyboard, checks accessible names, visible text and focus order, saves a PNG at each
 /// named step and writes report.json under &lt;out-dir&gt;/&lt;scene&gt;[-enlarged]. Exits 0 when every check passed,
-/// 1 on any miss, 2 on bad arguments. A normal launch never reaches any of this.</summary>
+/// 1 on any miss, 2 on bad arguments. A normal launch never reaches any of this. A `&lt;scene&gt;-restarted` scene is the
+/// second launch of that scene: it opens the session the first one saved when it quit, so it runs right after it.</summary>
 internal static class Walkthrough
 {
     internal const string LaunchArgument = "--walkthrough";
-    internal static readonly string[] Scenes = ["review-findings", "run-inspector", "first-run-approvals", "mission-progress"];
+    internal static readonly string[] Scenes = ["review-findings", "review-findings-restarted", "run-inspector", "run-inspector-restarted",
+        "first-run-approvals", "mission-progress"];
+    private const string RestartedSuffix = "-restarted";
 
     internal sealed record Request(string Scene, string OutDirectory, bool Enlarged)
     {
         /// <summary>Where this run writes: one folder per scene and variant.</summary>
         internal string Folder => Path.Combine(OutDirectory, Enlarged ? Scene + "-enlarged" : Scene);
+
+        /// <summary>This launch is a scene's second one, on the state its first launch saved.</summary>
+        internal bool WalkthroughRestarted => Scene.EndsWith(RestartedSuffix, StringComparison.Ordinal);
+
+        /// <summary>Where the app keeps its files for this run (session, selections, settings, gates, log): beside the
+        /// report, and for a second launch the first one's folder.</summary>
+        internal string DataFolder => Path.Combine(WalkthroughRestarted ? (this with { Scene = Scene[..^RestartedSuffix.Length] }).Folder : Folder, "data");
     }
 
     /// <summary>The walkthrough asked for on the command line, or null for every other launch.</summary>
@@ -201,6 +211,25 @@ internal sealed partial class WalkthroughRun(Window window, Walkthrough.Request 
         foreach (var modifier in modifiers.Reverse()) events.Add(KeyEvent((ushort)modifier, 0, KeyUp));
         if (!Send(events)) Assert($"key {label} sent", false, "SendInput accepted every event", $"error {Marshal.GetLastPInvokeError()}");
         await Pause(350);
+    }
+
+    /// <summary>Types lowercase letters and spaces with their own keys, one press at a time, as a keyboard sends them
+    /// (<see cref="Type"/> sends characters that belong to no key).</summary>
+    internal async Task TypeKeys(string text)
+    {
+        _step.Input.Add($"keys \"{text}\"");
+        foreach (var character in text)
+        {
+            if (!await EnsureForeground())
+            {
+                Assert("typing reaches the window", false, "window in the foreground", "another window holds the foreground");
+                return;
+            }
+            var key = (ushort)(character == ' ' ? VirtualKey.Space : VirtualKey.A + (character - 'a'));
+            if (!Send([KeyEvent(key, 0, 0), KeyEvent(key, 0, KeyUp)])) Assert($"key {character} sent", false, "SendInput accepted every event", $"error {Marshal.GetLastPInvokeError()}");
+            await Pause(40);
+        }
+        await Pause(400);
     }
 
     /// <summary>Types text as Unicode key presses.</summary>

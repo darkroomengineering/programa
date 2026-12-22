@@ -33,6 +33,9 @@ internal static class WindowRegistry
     {
         if (smoke)
         {
+#if PROGRAMA_WALKTHROUGHS
+            if (Walkthrough.Current is { WalkthroughRestarted: true }) { OpenSavedWindows(smoke: true); return; }
+#endif
             OpenWindow(smoke: true);
             return;
         }
