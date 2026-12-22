@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.System;
 
 namespace Programa;
 
@@ -159,6 +160,21 @@ public sealed partial class MainWindow
         return ring;
     }
 
+    /// <summary>Enter closed a notifications panel and may still be held down. In any window: the panel can lead to another's terminal.</summary>
+    private static bool _enterClosedPanel;
+
+    private static bool IsKeyDown(VirtualKey key) =>
+        Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+
+    /// <summary>Keeps the repeats of an Enter that closed the panel out of the terminal that then has the focus, where they
+    /// would answer an agent's question. The next press of its own is typed as usual.</summary>
+    private static void SwallowHeldEnter(object sender, KeyRoutedEventArgs args)
+    {
+        if (!_enterClosedPanel || args.Key != VirtualKey.Enter) return;
+        if (args.KeyStatus.WasKeyDown) args.Handled = true;
+        else _enterClosedPanel = false;
+    }
+
     /// <summary>The panel, as on macOS: the approval gates that wait for you, then Mark All Read and Clear
     /// All, and per entry an unread dot, a clear button and Mark as Read or Unread on right-click. The
     /// entries redraw while it is open; the gates change in place (<see cref="WaitingGatesView"/>).</summary>
@@ -167,17 +183,22 @@ public sealed partial class MainWindow
         if (_bell is not { } bell) return;
         var flyout = new Flyout();
         var panel = new StackPanel { Spacing = 8 };
+        void ClosePanel()
+        {
+            _enterClosedPanel = IsKeyDown(VirtualKey.Enter);
+            flyout.Hide();
+        }
         // Closes the panel to go somewhere: the place it goes to takes the focus.
         void Leave()
         {
             _footerFlyoutOpen = false;
-            flyout.Hide();
+            ClosePanel();
         }
         var waiting = new WaitingGatesView(Waiting.Value, gate => { Leave(); GoToGate(gate); }, () =>
         {
             // Nothing waits any more: on to the notifications, or out when there is nothing to act on.
             if (FocusManager.FindFirstFocusableElement(panel) is Control first) first.Focus(FocusState.Programmatic);
-            else flyout.Hide();
+            else ClosePanel();
         });
         void Fill()
         {
@@ -193,7 +214,7 @@ public sealed partial class MainWindow
                 var markAll = new Button { Content = Localizer.Get("MarkAllRead"), IsEnabled = _notifications.HasUnread };
                 markAll.Click += (_, _) => _notifications.MarkAllRead();
                 var clear = new Button { Content = Localizer.Get("ClearAll") };
-                clear.Click += (_, _) => { _notifications.Clear(); if (waiting.Visibility == Visibility.Collapsed) flyout.Hide(); };
+                clear.Click += (_, _) => { _notifications.Clear(); if (waiting.Visibility == Visibility.Collapsed) ClosePanel(); };
                 actions.Children.Add(markAll);
                 actions.Children.Add(clear);
                 header.Children.Add(actions);
@@ -246,7 +267,13 @@ public sealed partial class MainWindow
             // A projection behind the panel left the focus to it, and the bell it would go back to is gone.
             if (!_dialogOpen && !ReferenceEquals(bell, _bell)) ActiveTerminal()?.FocusTerminal();
         };
-        flyout.Content = new StackPanel { Width = 380, Spacing = 16, Children = { waiting, panel } };
+        var content = new StackPanel { Width = 380, Spacing = 16, Children = { waiting, panel } };
+        // Enter held down since it settled a gate would press whatever takes the focus next. Shift+Enter breaks a line of feedback.
+        content.PreviewKeyDown += (_, args) =>
+        {
+            if (args.Key == VirtualKey.Enter && args.KeyStatus.WasKeyDown && !IsKeyDown(VirtualKey.Shift)) args.Handled = true;
+        };
+        flyout.Content = content;
         // On the window root at the bell's place, as the footer panels: a projection rebuilds the toolbar, and a flyout
         // anchored on the bell would close under someone writing feedback, whose next keys then went to the terminal.
         var below = bell.TransformToVisual(Root).TransformPoint(new Windows.Foundation.Point(0, bell.ActualHeight));
