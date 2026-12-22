@@ -598,9 +598,9 @@
   <data name="GateFeedbackTooLong" xml:space="preserve"><value>Too long to send whole. Shorten it.</value></data>
   <data name="GateSendFeedback" xml:space="preserve"><value>Send</value></data>
   <data name="GateDismiss" xml:space="preserve"><value>Dismiss</value></data>
-  <data name="GateProofPassed" xml:space="preserve"><value>Proof passed</value></data>
-  <data name="GateProofFailed" xml:space="preserve"><value>Proof failed</value></data>
-  <data name="GateProofCannotTell" xml:space="preserve"><value>Proof can't tell</value></data>
+  <data name="GateProofPassed" xml:space="preserve"><value>Reported proof: passed</value></data>
+  <data name="GateProofFailed" xml:space="preserve"><value>Reported proof: failed</value></data>
+  <data name="GateProofCannotTell" xml:space="preserve"><value>Reported proof: can’t tell</value></data>
   <data name="GateNotDeliveredNoTerminal" xml:space="preserve"><value>Changes recorded, but the agent did not get your feedback: this request has no terminal.</value></data>
   <data name="GateNotDeliveredPrivate" xml:space="preserve"><value>Changes recorded, but the agent did not get your feedback: its workspace is private.</value></data>
   <data name="GateNotDeliveredSignIn" xml:space="preserve"><value>Changes recorded, but the agent did not get your feedback: its terminal is asking for a password or sign-in.</value></data>

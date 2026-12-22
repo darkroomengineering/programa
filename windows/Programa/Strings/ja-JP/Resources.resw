@@ -598,9 +598,9 @@
   <data name="GateFeedbackTooLong" xml:space="preserve"><value>長すぎるため全文を送信できません。短くしてください。</value></data>
   <data name="GateSendFeedback" xml:space="preserve"><value>送信</value></data>
   <data name="GateDismiss" xml:space="preserve"><value>閉じる</value></data>
-  <data name="GateProofPassed" xml:space="preserve"><value>検証: 合格</value></data>
-  <data name="GateProofFailed" xml:space="preserve"><value>検証: 不合格</value></data>
-  <data name="GateProofCannotTell" xml:space="preserve"><value>検証: 判定不能</value></data>
+  <data name="GateProofPassed" xml:space="preserve"><value>報告された検証: 合格</value></data>
+  <data name="GateProofFailed" xml:space="preserve"><value>報告された検証: 失敗</value></data>
+  <data name="GateProofCannotTell" xml:space="preserve"><value>報告された検証: 判断できません</value></data>
   <data name="GateNotDeliveredNoTerminal" xml:space="preserve"><value>変更の依頼は記録されましたが、フィードバックはエージェントに届いていません。このリクエストにはターミナルがありません。</value></data>
   <data name="GateNotDeliveredPrivate" xml:space="preserve"><value>変更の依頼は記録されましたが、フィードバックはエージェントに届いていません。ワークスペースが非公開です。</value></data>
   <data name="GateNotDeliveredSignIn" xml:space="preserve"><value>変更の依頼は記録されましたが、フィードバックはエージェントに届いていません。ターミナルがパスワードまたはサインインを求めています。</value></data>
