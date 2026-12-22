@@ -46,6 +46,12 @@ struct SettingsAutomationPane: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            form(proxy)
+        }
+    }
+
+    private func form(_ proxy: ScrollViewProxy) -> some View {
         SettingsForm {
             Section {
                 Picker(selection: socketModeSelection) {
@@ -112,7 +118,12 @@ struct SettingsAutomationPane: View {
                         .focused($trustedDirectoriesEditorFocused)
                         .accessibilityLabel(SettingsItem.trustedDirectories.title())
                         .onChange(of: trustedDirectoriesEditorFocused) { _, isFocused in
-                            if !isFocused { saveTrustedDirectories() }
+                            if isFocused {
+                                // The form does not follow Tab into a text editor below the window's edge.
+                                proxy.scrollTo(SettingsItem.trustedDirectories.rawValue)
+                            } else {
+                                saveTrustedDirectories()
+                            }
                         }
                         .onDisappear {
                             if trustedDirectoriesEditorFocused { saveTrustedDirectories() }
