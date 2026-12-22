@@ -1682,7 +1682,9 @@ private final class NativeTabPillControl: NSControl, NSMenuDelegate, NSDraggingS
 
     private var isPointerInside: Bool {
         guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor else { return false }
-        return visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        // A view that does not clip to its bounds has a visibleRect that extends past them.
+        return visibleRect.intersection(bounds)
+            .contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
     }
 
     /// Sets the hold and the hover style from the pointer's actual location. AppKit sends
