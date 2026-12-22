@@ -187,8 +187,8 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
             let picture = window.screenshot()
             let elements = focus.focused.map { "type \($0.elementType.rawValue) “\($0.spokenText)” \($0.frame)" }
             // SwiftUI never reports focus on a radio group, so the ring that appears on it is looked for.
-            let stop = focus.stop ?? (abs(pane.top - earlier.top) >= 1 ? nil : zip(pane.keys, pane.controls).first { _, control in
-                control.radioGroup != nil && control.radioGroup != stops.last?.control.radioGroup && pane.shows(control.frame)
+            let stop = try focus.stop ?? (abs(pane.top - earlier.top) >= 1 ? nil : zip(pane.keys, pane.controls).first { _, control in
+                try control.radioGroup != nil && control.radioGroup != stops.last?.control.radioGroup && pane.shows(control.frame)
                     && looksDifferent(control.frame, earlier.picture, picture, in: window)
             }.map { (key: $0.0, control: $0.1) })
             earlier = (pane.top, picture)
@@ -196,7 +196,7 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
                 + (focus.stop == nil && stop != nil ? "[seen on screen, not reported]" : "[\(elements.joined(separator: ", "))]"))
             if let before = held, before.key != stop?.key {
                 // A pane that scrolled looks different for another reason, so only a still one is compared.
-                if abs(pane.top - before.top) < 1, !looksDifferent(before.frame, before.picture, picture, in: window) {
+                if abs(pane.top - before.top) < 1, try !looksDifferent(before.frame, before.picture, picture, in: window) {
                     note("nothing shows that focus is on \(before.stop)", before.picture)
                 }
                 held = nil
@@ -252,8 +252,8 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
     }
 
     /// Whether a control and the space around it, where a focus ring is drawn, differ between two pictures
-    /// of the window. Pictures that cannot be read count as different: they show nothing either way.
-    private func looksDifferent(_ frame: CGRect, _ one: XCUIScreenshot, _ other: XCUIScreenshot, in window: XCUIElement) -> Bool {
+    /// of the window. Throws for pictures that cannot be compared: they show nothing either way.
+    private func looksDifferent(_ frame: CGRect, _ one: XCUIScreenshot, _ other: XCUIScreenshot, in window: XCUIElement) throws -> Bool {
         let origin = window.frame.origin
         func pixels(_ shot: XCUIScreenshot) -> [UInt8]? {
             guard let image = shot.image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
@@ -271,7 +271,9 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
             }
             return drawn ? bytes : nil
         }
-        guard let first = pixels(one), let second = pixels(other), first.count == second.count else { return true }
+        guard let first = pixels(one), let second = pixels(other), first.count == second.count else {
+            throw WalkthroughError("the pictures around \(frame) cannot be compared, so nothing says whether focus shows there")
+        }
         var changed = 0
         for index in stride(from: 0, to: first.count, by: 4)
         where (0..<3).contains(where: { abs(Int(first[index + $0]) - Int(second[index + $0])) > 24 }) { changed += 1 }
