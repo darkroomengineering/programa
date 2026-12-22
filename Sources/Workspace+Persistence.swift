@@ -310,11 +310,14 @@ extension Workspace {
                 includeScrollback: includeScrollback,
                 allowFallbackScrollback: shouldPersistScrollback
             )
+            let unopenedReviews = terminalPanel.unopenedReviews.sorted { $0.key < $1.key }
+                .filter { !$0.value.comments.isEmpty }
+                .map { SessionUnopenedReviewSnapshot(root: $0.key, comments: $0.value.comments) }
             terminalSnapshot = SessionTerminalPanelSnapshot(
                 workingDirectory: panelDirectories[panelId],
                 scrollback: resolvedScrollback,
                 programStatusTokenDigest: terminalPanel.surface.programStatusTokenDigest,
-                reviewComments: terminalPanel.unopenedReview.flatMap { $0.comments.isEmpty ? nil : $0.comments }
+                unopenedReviews: unopenedReviews.isEmpty ? nil : unopenedReviews
             )
             markdownSnapshot = nil
             reviewSnapshot = nil
@@ -884,9 +887,11 @@ extension Workspace {
             AgentResumeStore.shared.restore(agentResume, panelId: panelId)
         }
 
-        if let comments = snapshot.terminal?.reviewComments, let terminalPanel = terminalPanel(for: panelId) {
-            unopenedReview(for: terminalPanel, directory: panelDirectories[panelId] ?? currentDirectory)
-                .restoreComments(comments)
+        if let terminalPanel = terminalPanel(for: panelId) {
+            for review in snapshot.terminal?.unopenedReviews ?? [] {
+                guard let root = review.root else { continue }
+                unopenedReview(for: terminalPanel, root: root, directory: root).restoreComments(review.comments)
+            }
         }
 
         if let ttyName = normalizedSidebarTTYName(snapshot.ttyName) {

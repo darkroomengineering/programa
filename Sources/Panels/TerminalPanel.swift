@@ -17,10 +17,12 @@ final class TerminalPanel: Panel, ObservableObject {
 
     private(set) var workspaceId: UUID
 
-    /// The uncommitted review of this terminal while no pane shows it: it holds the comments the phone added.
-    /// `Workspace.newReviewSplit` opens this same panel when the person asks for the review. It lives here, not in
-    /// `Workspace.panels`, so it moves with the terminal and goes when the terminal closes.
-    var unopenedReview: ReviewPanel?
+    /// The uncommitted reviews of this terminal that no pane shows: they hold the comments the phone added, one
+    /// review for each Git worktree the comments were made in (`ReviewDiffProber.worktreeRoot`). Only the one of
+    /// the worktree the terminal is in now may be shown, sent or marked. `Workspace.newReviewSplit` opens that same
+    /// panel when the person asks for the review. They live here, not in `Workspace.panels`, so they move with the
+    /// terminal and go when the terminal closes.
+    var unopenedReviews: [String: ReviewPanel] = [:]
 
     @Published private(set) var title: String = "Terminal"
 
@@ -122,7 +124,7 @@ final class TerminalPanel: Panel, ObservableObject {
     func updateWorkspaceId(_ newWorkspaceId: UUID) {
         workspaceId = newWorkspaceId
         surface.updateWorkspaceId(newWorkspaceId)
-        unopenedReview?.updateWorkspaceId(newWorkspaceId)
+        unopenedReviews.values.forEach { $0.updateWorkspaceId(newWorkspaceId) }
     }
 
     func focus() {

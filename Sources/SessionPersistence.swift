@@ -271,9 +271,15 @@ struct SessionTerminalPanelSnapshot: Codable, Sendable {
     /// Digest of the shell's `PROGRAMA_STATUS_TOKEN` (never the token), so a shell revived from
     /// escrow keeps signing its OSC 7501 reports. Absent in older snapshots.
     var programStatusTokenDigest: ProgramStatusToken.Digest?
-    /// Pending comments of `TerminalPanel.unopenedReview`. An open Review panel saves its own
+    /// Pending comments of `TerminalPanel.unopenedReviews`. An open Review panel saves its own
     /// (`SessionReviewPanelSnapshot`). Absent when there are none and in older snapshots.
-    var reviewComments: [ReviewComment]? = nil
+    var unopenedReviews: [SessionUnopenedReviewSnapshot]? = nil
+}
+
+struct SessionUnopenedReviewSnapshot: Codable, Sendable {
+    /// The Git worktree the comments were made in. Comments without one belong to no folder and are not restored.
+    var root: String?
+    var comments: [ReviewComment]
 }
 
 struct SessionMarkdownPanelSnapshot: Codable, Sendable {
@@ -1213,7 +1219,10 @@ enum SessionPersistenceStore {
         where !isValidString(asset.filePath, maxBytes: SessionPersistencePolicy.maxPathStringBytes) {
             return false
         }
-        if let comments = panel.terminal?.reviewComments, !areValidReviewComments(comments) { return false }
+        for review in panel.terminal?.unopenedReviews ?? [] {
+            guard isValidString(review.root, maxBytes: SessionPersistencePolicy.maxPathStringBytes),
+                  areValidReviewComments(review.comments) else { return false }
+        }
         if let review = panel.review {
             guard isValidString(review.mode), isValidString(review.baseBranch),
                   areValidReviewComments(review.comments ?? []) else { return false }

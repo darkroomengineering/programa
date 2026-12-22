@@ -1,3 +1,4 @@
+import Bonsplit
 import Darwin
 import Foundation
 
@@ -52,7 +53,7 @@ final class GlobalWorkspaceAccess {
         }
     }
 
-    fileprivate struct ProcessIdentity: Equatable {
+    struct ProcessIdentity: Equatable {
         let pid: pid_t
         let group: UInt32
         let terminal: UInt32
@@ -325,8 +326,9 @@ final class GlobalWorkspaceAccess {
               let session = hookSession(for: target, presence: workspace.panelAgentPresence[panel.id]),
               let provider = provider(for: session.provider), session.sessionId?.isEmpty == false,
               let pid = session.pid, pid > 1, let handle = panel.surface.surface,
-              let childPID = SessionWALStore.resolveSurfaceIdentity(surface: handle).childPID,
-              let process = foregroundProcess(pid: pid, terminalChild: childPID, provider: provider) else { return nil }
+              let process = Self.foregroundAgent(
+                  pid: pid, terminal: SessionWALStore.resolveSurfaceIdentity(surface: handle), provider: provider
+              ) else { return nil }
         return AgentBinding(session: session, process: process)
     }
 
@@ -423,17 +425,35 @@ final class GlobalWorkspaceAccess {
         guard (1...9).contains(number),
               let (target, stored) = prompts.first(where: { $0.value.value.id == promptID }).map({ ($0.key, $0.value) }),
               number <= stored.value.optionCount ?? 9,
-              let (workspace, panel) = resolve(target),
-              shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])?.kind == .question,
-              !GlobalChatAnswerGate.refuses(panel.surface.draftGate),
-              agentBinding(workspaceID: target.workspaceID, surfaceID: target.surfaceID)?.session == stored.session,
-              panel.surface.activePromptHold()?.kind != .auth,
-              panel.programStatus.root?.kind != .auth else { return false }
+              let (workspace, panel) = resolve(target) else { return false }
+        if let refusal = pickRefusal(of: stored, target: target, workspace: workspace, panel: panel) {
+#if DEBUG
+            dlog("globalChat.pick.refused surface=\(panel.id.uuidString.prefix(5)) reason=\(refusal)")
+#endif
+            return false
+        }
         let digit = String(number)
         guard panel.surface.sendInput(digit) else { return false }
         TerminalController.shared.v2NoteSocketSubmit(text: digit, keys: [], terminalPanel: panel)
         panel.surface.forceRefresh(reason: "globalChat.pick")
         return true
+    }
+
+    private enum PickRefusal { case promptNotShown, draft, agentNotInForeground, otherAgent, signIn }
+
+    /// Why a digit for `stored` may not be typed now; nil when it may.
+    private func pickRefusal(
+        of stored: Prompt, target: Target, workspace: Workspace, panel: TerminalPanel
+    ) -> PickRefusal? {
+        guard shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])?.kind == .question
+        else { return .promptNotShown }
+        guard !GlobalChatAnswerGate.refuses(panel.surface.draftGate) else { return .draft }
+        guard let agent = agentBinding(workspaceID: target.workspaceID, surfaceID: target.surfaceID)
+        else { return .agentNotInForeground }
+        guard agent.session == stored.session else { return .otherAgent }
+        guard panel.surface.activePromptHold()?.kind != .auth, panel.programStatus.root?.kind != .auth
+        else { return .signIn }
+        return nil
     }
 
     /// The quick keys the phone may press in a terminal that waits for an answer, by their `sendNamedKey` names.
@@ -838,21 +858,17 @@ final class GlobalWorkspaceAccess {
               let sessionID = session.sessionId, !sessionID.isEmpty,
               let pid = session.pid, pid > 1,
               let handle = panel.surface.surface,
-              let childPID = SessionWALStore.resolveSurfaceIdentity(surface: handle).childPID,
-              let process = foregroundProcess(pid: pid, terminalChild: childPID, provider: provider),
+              let process = Self.foregroundAgent(
+                  pid: pid, terminal: SessionWALStore.resolveSurfaceIdentity(surface: handle), provider: provider
+              ),
               let viewport = TerminalController.shared.readTerminalText(terminalPanel: panel) else { return nil }
         return RunnableAgent(session: session, process: process, fingerprint: TerminalController.v2TextFingerprint(viewport))
     }
 
-    private func foregroundProcess(pid: pid_t, terminalChild: pid_t, provider: GlobalChatProvider) -> ProcessIdentity? {
-        var agent = proc_bsdinfo()
-        var child = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &agent, size) == size,
-              proc_pidinfo(terminalChild, PROC_PIDTBSDINFO, 0, &child, size) == size,
-              agent.pbi_pgid > 1, agent.pbi_pgid == agent.e_tpgid,
-              agent.pbi_pgid == child.e_tpgid, agent.e_tdev == child.e_tdev,
-              agent.e_tdev != UInt32.max, agent.pbi_uid == getuid() else { return nil }
+    private static func foregroundAgent(
+        pid: pid_t, terminal: (childPID: Int32?, ptyPath: String?), provider: GlobalChatProvider
+    ) -> ProcessIdentity? {
+        guard let process = foregroundProcess(pid: pid, terminal: terminal) else { return nil }
         var path = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
         let count = path.withUnsafeMutableBytes {
             proc_pidpath(pid, $0.baseAddress, UInt32($0.count))
@@ -867,7 +883,23 @@ final class GlobalWorkspaceAccess {
             name == "claude" || (url.deletingLastPathComponent().path.hasSuffix("/claude/versions") &&
                 name.split(separator: ".").count == 3 && name.split(separator: ".").allSatisfy { Int($0) != nil })
         }
-        guard matches else { return nil }
+        return matches ? process : nil
+    }
+
+    /// The process `pid` when it is in the foreground group of `terminal`, the one that reads what is typed there.
+    /// The pane's own process says nothing about that: it is a launchd job without a terminal, or root's `login`,
+    /// which this app may not inspect.
+    nonisolated static func foregroundProcess(
+        pid: pid_t, terminal: (childPID: Int32?, ptyPath: String?)
+    ) -> ProcessIdentity? {
+        var agent = proc_bsdinfo()
+        var device = stat()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard let ptyPath = terminal.ptyPath, stat(ptyPath, &device) == 0,
+              proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &agent, size) == size,
+              agent.pbi_pgid > 1, agent.pbi_pgid == agent.e_tpgid,
+              agent.e_tdev == UInt32(bitPattern: device.st_rdev),
+              agent.e_tdev != UInt32.max, agent.pbi_uid == getuid() else { return nil }
         return ProcessIdentity(
             pid: pid, group: agent.pbi_pgid, terminal: agent.e_tdev,
             startedSeconds: agent.pbi_start_tvsec, startedMicroseconds: agent.pbi_start_tvusec

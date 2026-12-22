@@ -89,6 +89,15 @@ struct ReviewDiffProber {
         }
     }
 
+    /// The Git worktree `directory` is in, by its resolved path, nil outside one or when the folder is gone. Pending
+    /// comments are kept under it. It reads folders instead of running git, so the main actor may ask before it
+    /// opens a review.
+    nonisolated static func worktreeRoot(containing directory: String) -> String? {
+        guard let resolved = realpath(directory, nil) else { return nil }
+        defer { free(resolved) }
+        return ProgramaDirectoryTrust.findGitRoot(from: String(cString: resolved))
+    }
+
     /// Cheap standalone "is this a git repo" check, used by `review.open` to fail fast with an
     /// `unavailable` error before creating a split (see docs/plans/diff-review-panel.md §2).
     nonisolated static func repositoryRoot(directory: String) -> String? {

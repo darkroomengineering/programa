@@ -137,8 +137,8 @@ final class ReviewPanel: Panel, ObservableObject {
         workspaceId = newWorkspaceId
     }
 
-    /// Called when a pane is about to show a review that existed without one (`TerminalPanel.unopenedReview`):
-    /// the terminal may have moved to another folder since.
+    /// Called when a pane is about to show a review that existed without one (`TerminalPanel.unopenedReviews`):
+    /// the terminal may have moved to another folder of the worktree since.
     func prepareToOpen(directory: String, baseBranch: String) {
         self.directory = directory
         self.baseBranch = baseBranch
@@ -180,8 +180,7 @@ final class ReviewPanel: Panel, ObservableObject {
     /// result back on the main actor. Never blocks the caller -- see the socket threading
     /// policy in docs/plans/diff-review-panel.md §2.
     func refresh() {
-        let generation = refreshGeneration &+ 1
-        diffOperation = .running(generation: generation, previous: diffOperation.value)
+        let generation = beginDiffRequest()
         let capturedDirectory = directory
         let capturedMode = mode
         let capturedBaseBranch = baseBranch
@@ -193,14 +192,19 @@ final class ReviewPanel: Panel, ObservableObject {
         }
     }
 
+    /// Call before git runs. `apply(snapshot:generation:)` drops the answer once a later request has begun.
+    func beginDiffRequest() -> UInt64 {
+        diffOperation = .running(generation: refreshGeneration &+ 1, previous: diffOperation.value)
+        return refreshGeneration
+    }
+
     /// Publishes an already-computed snapshot (used by `review.open`, which computes the
     /// *first* snapshot synchronously off-main so the socket response can report an accurate
     /// `diffable_file_count` -- see `TerminalController+Review.swift`). Bumps the refresh
     /// generation itself so that any `refresh()` still in flight from before this panel existed
     /// (or from a superseded request) is discarded when it later completes.
     func apply(snapshot: ReviewDiffSnapshot) {
-        diffOperation = .running(generation: refreshGeneration &+ 1, previous: diffOperation.value)
-        apply(snapshot: snapshot, generation: refreshGeneration)
+        apply(snapshot: snapshot, generation: beginDiffRequest())
     }
 
     /// Generation-checked apply used by both `refresh()`'s completion and the public
