@@ -515,6 +515,8 @@
 			9BDA9D232369E291C44A74A9 /* RunInspectorWalkthroughUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA50B52375D63C1D3D1AB32D /* RunInspectorWalkthroughUITests.swift */; };
 			37368332508EF7A85AB73937 /* FirstRunApprovalWalkthroughUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 024484A0C0386AD161CCEBA3 /* FirstRunApprovalWalkthroughUITests.swift */; };
 			89E782C0C1561D98D125DCA9 /* PendingReviewWalkthroughUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85A3B2262D228E66FD42CA75 /* PendingReviewWalkthroughUITests.swift */; };
+			748DA25D84BF84ABCF20C40D /* SettingsWalkthroughSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42FE22A3FF770817BBCEC333 /* SettingsWalkthroughSupport.swift */; };
+			BD681F3AFB8BB25B32007ABE /* SettingsWalkthroughUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5066893ECA16858A48292E5 /* SettingsWalkthroughUITests.swift */; };
 			8FDCD1B092C39F128656C0A4 /* MissionProgressWalkthroughUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C54C06B0BBA8FDCFA0030727 /* MissionProgressWalkthroughUITests.swift */; };
 			B8F266246A1A3D9A45BD840F /* SidebarHelpMenuUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8F266256A1A3D9A45BD840F /* SidebarHelpMenuUITests.swift */; };
 			B8F266266A1A3D9A45BD840F /* DisplayResolutionRegressionUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8F266276A1A3D9A45BD840F /* DisplayResolutionRegressionUITests.swift */; };
@@ -1150,6 +1152,8 @@
 		FA50B52375D63C1D3D1AB32D /* RunInspectorWalkthroughUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunInspectorWalkthroughUITests.swift; sourceTree = "<group>"; };
 		024484A0C0386AD161CCEBA3 /* FirstRunApprovalWalkthroughUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstRunApprovalWalkthroughUITests.swift; sourceTree = "<group>"; };
 		85A3B2262D228E66FD42CA75 /* PendingReviewWalkthroughUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingReviewWalkthroughUITests.swift; sourceTree = "<group>"; };
+		42FE22A3FF770817BBCEC333 /* SettingsWalkthroughSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWalkthroughSupport.swift; sourceTree = "<group>"; };
+		D5066893ECA16858A48292E5 /* SettingsWalkthroughUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWalkthroughUITests.swift; sourceTree = "<group>"; };
 		C54C06B0BBA8FDCFA0030727 /* MissionProgressWalkthroughUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MissionProgressWalkthroughUITests.swift; sourceTree = "<group>"; };
 		B8F266256A1A3D9A45BD840F /* SidebarHelpMenuUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarHelpMenuUITests.swift; sourceTree = "<group>"; };
 		B8F266276A1A3D9A45BD840F /* DisplayResolutionRegressionUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayResolutionRegressionUITests.swift; sourceTree = "<group>"; };
@@ -2019,6 +2023,8 @@
 							FA50B52375D63C1D3D1AB32D /* RunInspectorWalkthroughUITests.swift */,
 							024484A0C0386AD161CCEBA3 /* FirstRunApprovalWalkthroughUITests.swift */,
 							85A3B2262D228E66FD42CA75 /* PendingReviewWalkthroughUITests.swift */,
+							42FE22A3FF770817BBCEC333 /* SettingsWalkthroughSupport.swift */,
+							D5066893ECA16858A48292E5 /* SettingsWalkthroughUITests.swift */,
 							C54C06B0BBA8FDCFA0030727 /* MissionProgressWalkthroughUITests.swift */,
 							B8F266256A1A3D9A45BD840F /* SidebarHelpMenuUITests.swift */,
 							B8F266276A1A3D9A45BD840F /* DisplayResolutionRegressionUITests.swift */,
@@ -2716,6 +2722,8 @@
 							9BDA9D232369E291C44A74A9 /* RunInspectorWalkthroughUITests.swift in Sources */,
 							37368332508EF7A85AB73937 /* FirstRunApprovalWalkthroughUITests.swift in Sources */,
 							89E782C0C1561D98D125DCA9 /* PendingReviewWalkthroughUITests.swift in Sources */,
+							748DA25D84BF84ABCF20C40D /* SettingsWalkthroughSupport.swift in Sources */,
+							BD681F3AFB8BB25B32007ABE /* SettingsWalkthroughUITests.swift in Sources */,
 							8FDCD1B092C39F128656C0A4 /* MissionProgressWalkthroughUITests.swift in Sources */,
 							B8F266246A1A3D9A45BD840F /* SidebarHelpMenuUITests.swift in Sources */,
 							B8F266266A1A3D9A45BD840F /* DisplayResolutionRegressionUITests.swift in Sources */,
