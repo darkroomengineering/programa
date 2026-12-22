@@ -14,10 +14,10 @@ struct SettingsPane {
         let value: String
         let frame: CGRect
         let isEnabled: Bool
-        let hasFocus: Bool
         /// Set for radio buttons: Tab stops once per group and the arrow keys move inside it.
         let radioGroup: Int?
-        let node: XCUIElementSnapshot
+        /// Place among the window's elements of the same type, to find the control again with a query.
+        let index: Int?
 
         var summary: String {
             let source = name.isEmpty ? "NO NAME" : (hasOwnName ? "“\(name)”" : "beside “\(name)”")
@@ -34,8 +34,8 @@ struct SettingsPane {
     let viewport: CGRect
     let controls: [Control]
     let lines: [Line]
-    /// A focus stop in the pane that is none of its controls.
-    let strayFocus: Control?
+    /// Place of the pane's scroll view among the window's scroll views.
+    let scrollerIndex: Int
 
     private static let controlTypes: Set<XCUIElement.ElementType> = [
         .button, .checkBox, .switch, .toggle, .popUpButton, .menuButton, .radioButton, .textField, .secureTextField,
@@ -47,7 +47,9 @@ struct SettingsPane {
         let isSidebar = { (scroller: XCUIElementSnapshot) in
             scroller.subtree.contains { $0.identifier.hasPrefix("SettingsCategory.") }
         }
-        guard let scroller = scrollers.filter({ !isSidebar($0) }).max(by: { $0.subtree.count < $1.subtree.count }) else { return nil }
+        guard let (scrollerIndex, scroller) = scrollers.enumerated().filter({ !isSidebar($0.element) })
+            .max(by: { $0.element.subtree.count < $1.element.subtree.count }) else { return nil }
+        self.scrollerIndex = scrollerIndex
         let sidebarEdge = scrollers.first(where: isSidebar)?.frame.maxX ?? window.frame.minX
         let toolbarEdge = window.subtree.first { $0.elementType == .toolbar }?.frame.maxY ?? window.frame.minY + 52
         let corner = CGPoint(x: max(scroller.frame.minX, sidebarEdge), y: max(scroller.frame.minY, toolbarEdge))
@@ -78,26 +80,42 @@ struct SettingsPane {
         }
         for child in scroller.children { collect(child, radioGroup: nil) }
 
-        func control(_ node: XCUIElementSnapshot, radioGroup: Int?) -> Control {
-            let own = [node.label, node.title].first { !$0.isEmpty }
-            let row = lines.filter {
-                $0.frame.maxX <= node.frame.minX + 1 && $0.frame.minY < node.frame.maxY + 6 && $0.frame.maxY > node.frame.minY - 6
-            }.min { $0.frame.minY < $1.frame.minY }
-            return Control(type: node.elementType, name: own ?? row?.text ?? "", hasOwnName: own != nil,
-                           value: node.value.map { "\($0)" } ?? "", frame: node.frame, isEnabled: node.isEnabled,
-                           hasFocus: node.subtree.contains { $0.hasKeyboardFocus }, radioGroup: radioGroup, node: node)
+        let sameType = Dictionary(grouping: window.subtree, by: \.elementType)
+        controls = found.map { node, radioGroup in
+            let index = sameType[node.elementType]?.firstIndex { $0.frame == node.frame && $0.label == node.label }
+            return Self.control(node, radioGroup: radioGroup, index: index, lines: lines)
         }
-        controls = found.map { control($0.node, radioGroup: $0.radioGroup) }
         self.lines = lines
-        strayFocus = controls.contains { $0.hasFocus } ? nil
-            : scroller.subtree.last { $0.hasKeyboardFocus }.map { control($0, radioGroup: nil) }
+    }
+
+    private static func control(_ node: XCUIElementSnapshot, radioGroup: Int?, index: Int?, lines: [Line]) -> Control {
+        let own = [node.label, node.title].first { !$0.isEmpty }
+        let row = lines.filter {
+            $0.frame.maxX <= node.frame.minX + 1 && $0.frame.minY < node.frame.maxY + 6 && $0.frame.maxY > node.frame.minY - 6
+        }.min { $0.frame.minY < $1.frame.minY }
+        return Control(type: node.elementType, name: own ?? row?.text ?? "", hasOwnName: own != nil,
+                       value: node.value.map { "\($0)" } ?? "", frame: node.frame, isEnabled: node.isEnabled,
+                       radioGroup: radioGroup, index: index)
+    }
+
+    /// Where Tab stopped, given what has keyboard focus inside the pane: one of its controls, or an
+    /// element that is none of them. Focus on a whole radio group counts as its first button.
+    func focusStop(_ focused: [XCUIElementSnapshot]) -> (key: String, control: Control)? {
+        let stops = Array(zip(keys, controls))
+        let hit = stops.first { stop in
+            focused.contains { !$0.frame.isEmpty && stop.1.frame.insetBy(dx: -1, dy: -1).contains($0.frame) }
+        } ?? stops.first { stop in
+            stop.1.radioGroup != nil && focused.contains { $0.elementType == .radioGroup && $0.frame.contains(stop.1.frame) }
+        }
+        if let hit { return (hit.0, hit.1) }
+        guard let last = focused.last else { return nil }
+        let stray = Self.control(last, radioGroup: nil, index: nil, lines: lines)
+        return ("other \(stray.summary)", stray)
     }
 
     /// Top of the content, which moves up as the pane scrolls down.
     var top: CGFloat { (controls.map(\.frame.minY) + lines.map(\.frame.minY)).min() ?? viewport.minY }
     var bottom: CGFloat { (controls.map(\.frame.maxY) + lines.map(\.frame.maxY)).max() ?? viewport.maxY }
-
-    var focused: Control? { controls.first { $0.hasFocus } ?? strayFocus }
 
     func shows(_ frame: CGRect) -> Bool { viewport.insetBy(dx: -1, dy: -1).contains(frame) }
 
@@ -118,24 +136,6 @@ extension XCUIElementSnapshot {
     var subtree: [XCUIElementSnapshot] { [self] + children.flatMap { $0.subtree } }
 
     var spokenText: String { label.isEmpty ? (value as? String ?? "") : label }
-
-    /// The attribute `hasKeyboardFocus` queries match on. The public snapshot protocol leaves it out.
-    var hasKeyboardFocus: Bool {
-        let object = self as AnyObject
-        guard object.responds(to: NSSelectorFromString("hasKeyboardFocus")) else { return false }
-        return (object.value(forKey: "hasKeyboardFocus") as? Bool) == true
-    }
-
-    /// The text of the element macOS gives as this one's title (`AXTitleUIElement`). SwiftUI names the
-    /// switches and pickers of a form only through this link, and VoiceOver reads it. XCTest asks the app
-    /// for it on each call, so call it while the element is still in the window. Nil when there is no
-    /// link, or it could not be read.
-    var linkedTitle: String? {
-        let object = self as AnyObject
-        guard object.responds(to: NSSelectorFromString("titleUIElement")),
-              let title = object.value(forKey: "titleUIElement") as? XCUIElementSnapshot else { return nil }
-        return title.subtree.map(\.spokenText).first { !$0.isEmpty }
-    }
 }
 
 extension WalkthroughUITestCase {
@@ -168,15 +168,51 @@ extension WalkthroughUITestCase {
         try XCTUnwrap(SettingsPane(window: window.snapshot()), "the Settings window has no pane")
     }
 
+    /// What has keyboard focus inside the pane. A snapshot cannot answer this: `snapshot()` leaves out
+    /// `hasKeyboardFocus`, and reads as false for every element. A query asks the app.
+    private func keyboardFocus(in pane: SettingsPane, of window: XCUIElement) -> [XCUIElementSnapshot] {
+        window.scrollViews.element(boundBy: pane.scrollerIndex).descendants(matching: .any)
+            .matching(NSPredicate(format: "hasKeyboardFocus == true"))
+            .allElementsBoundByIndex.compactMap { try? $0.snapshot() }
+    }
+
+    /// Reads the pane and where focus is in it. Tab can scroll the pane, so both are read until the pane
+    /// has not moved between them.
+    func readFocus(_ window: XCUIElement) throws -> (pane: SettingsPane, stop: (key: String, control: SettingsPane.Control)?) {
+        var pane = try readPane(window)
+        for _ in 0..<8 {
+            let focused = keyboardFocus(in: pane, of: window)
+            let after = try readPane(window)
+            let moved = abs(after.top - pane.top) >= 1
+            pane = after
+            if !moved { return (pane, pane.focusStop(focused)) }
+        }
+        throw WalkthroughError("the pane kept moving after Tab")
+    }
+
+    /// The text of the element macOS gives as this control's title (`AXTitleUIElement`). SwiftUI names the
+    /// switches and pickers of a form only through this link, and VoiceOver reads it. Only an element found
+    /// by a query can follow it; one from `snapshot()` always says there is no title. Nil when there is no
+    /// link, it could not be read, or the query found another control.
+    private func linkedTitle(of control: SettingsPane.Control, in window: XCUIElement) -> String? {
+        guard let index = control.index else { return nil }
+        let element = window.descendants(matching: control.type).element(boundBy: index)
+        guard element.exists, element.frame == control.frame, element.responds(to: NSSelectorFromString("lastSnapshot")),
+              let found = element.value(forKey: "lastSnapshot") as? NSObject,
+              found.responds(to: NSSelectorFromString("titleUIElement")),
+              let title = found.value(forKey: "titleUIElement") as? XCUIElementSnapshot else { return nil }
+        return title.subtree.map(\.spokenText).first { !$0.isEmpty }
+    }
+
     /// Checks that VoiceOver has a name for every control: its own, or the title it is linked to. A control
     /// that only has text beside it does not pass. It is listed as unverified, in the log and in an
     /// attachment. A control without any text is returned as a problem.
-    func checkNames(_ controls: [SettingsPane.Control], in what: String) -> [String] {
+    func checkNames(_ controls: [SettingsPane.Control], in what: String, of window: XCUIElement) -> [String] {
         var linked: [String] = []
         var unverified: [String] = []
         var problems: [String] = []
         for control in controls where !control.hasOwnName {
-            if let title = control.node.linkedTitle {
+            if let title = linkedTitle(of: control, in: window) {
                 linked.append("\(control.summary): linked to “\(title)”")
             } else if control.name.isEmpty {
                 problems.append("\(what): control without a name: type \(control.type.rawValue) at \(control.frame)")
@@ -194,24 +230,29 @@ extension WalkthroughUITestCase {
     }
 
     /// Shows a pane page by page from its top to its bottom and calls `visit` on each page, with every
-    /// closed group on it opened first. Returns the pane as it is at the bottom.
+    /// closed group on it opened first. Returns the pane as it is at the bottom, and throws when it does
+    /// not get there.
     func scrollThrough(_ category: String, in window: XCUIElement, visit: (SettingsPane, Int) throws -> Void) throws -> SettingsPane {
         try selectPane(category, in: window)
         RunLoop.current.run(until: Date().addingTimeInterval(0.4))
         var pane = try readPane(window)
-        var direction: CGFloat = -1
+        // Which direction is down follows a system setting. A pane starts at its top, where the wrong one
+        // does nothing. A scroll can also get lost, so each direction has more than one try.
+        var directions: [CGFloat] = [-1, -1, 1, 1]
         for page in 1...24 {
             pane = try openGroups(in: pane, of: window)
             try visit(pane, page)
+            guard pane.bottom > pane.viewport.maxY + 1 else { return pane }
             let before = pane
-            pane = try scroll(before, by: direction, in: window)
-            // The scroll direction follows a system setting. A pane starts at its top, so if the first
-            // step does not move a pane that has more below, the other direction is down.
-            if page == 1, abs(pane.top - before.top) < 1, before.bottom > before.viewport.maxY + 1 {
-                direction = -direction
-                pane = try scroll(before, by: direction, in: window)
+            let down = try directions.first {
+                pane = try scroll(before, by: $0, in: window)
+                return before.top - pane.top >= 1
             }
-            if abs(pane.top - before.top) < 1 { return pane }
+            guard let down else {
+                attachHierarchy("\(category) stuck on page \(page)")
+                throw WalkthroughError("\(category) stopped scrolling on page \(page) with \(Int(before.bottom - before.viewport.maxY)) points left below")
+            }
+            directions = [down, down, down]
         }
         throw WalkthroughError("\(category) did not end within 24 pages")
     }
@@ -237,9 +278,12 @@ extension WalkthroughUITestCase {
     private func scroll(_ pane: SettingsPane, by direction: CGFloat, in window: XCUIElement) throws -> SettingsPane {
         let origin = window.frame.origin
         // The left margin, clear of text areas that scroll by themselves.
-        window.coordinate(withNormalizedOffset: .zero)
+        let margin = window.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: pane.viewport.minX + 5 - origin.x, dy: pane.viewport.midY - origin.y))
-            .scroll(byDeltaX: 0, deltaY: direction * pane.viewport.height * 0.6)
+        // A scroll goes to the view under the pointer, which is over the sidebar after a click there.
+        margin.hover()
+        margin.scroll(byDeltaX: 0, deltaY: direction * pane.viewport.height * 0.6)
+        _ = try waitUntil(1) { abs(try readPane(window).top - pane.top) >= 1 }
         RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         return try readPane(window)
     }

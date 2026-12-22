@@ -91,18 +91,21 @@ final class DisplayAccommodationsWalkthroughUITests: WalkthroughUITestCase {
         var counts: [String] = []
         var low: [String] = []
         var unreadable: [String] = []
+        var missed: [String] = []
         for category in categories {
             // Pages overlap; a line is known by its text and its place in the pane.
             var seen = Set<String>()
+            var shown = Set<String>()
             var measured = 0
             var dimmed = 0
-            _ = try scrollThrough(category, in: window) { pane, page in
+            let bottom = try scrollThrough(category, in: window) { pane, page in
                 let origin = window.frame.origin
                 let screenshot = capture("\(category)-\(appearance)-contrast-\(page)", window)
                 let image = try XCTUnwrap(NSBitmapImageRep(data: screenshot.pngRepresentation)?.cgImage)
                 let scale = CGFloat(image.width) / window.frame.width
                 let disabled = pane.controls.filter { !$0.isEnabled }
                 for line in pane.lines where pane.shows(line.frame) && !line.text.isEmpty {
+                    shown.insert(line.text)
                     let place = "\(Int(line.frame.minX.rounded())) \(Int((line.frame.minY - pane.top).rounded())) \(line.text)"
                     guard seen.insert(place).inserted else { continue }
                     // Text beside a disabled control is dimmed on purpose.
@@ -119,11 +122,14 @@ final class DisplayAccommodationsWalkthroughUITests: WalkthroughUITestCase {
                     if ratio < 3 { unreadable.append(entry) }
                 }
             }
+            missed += bottom.lines.map(\.text).filter { !$0.isEmpty && !shown.contains($0) }.map { "\(category): \($0)" }
             counts.append("\(category): \(measured) lines measured, \(dimmed) beside disabled controls left out")
             XCTAssertGreaterThan(measured, 2, "\(category): too few lines were measured to say anything")
         }
         attach((counts + ["\(low.count) under 4.5:1"] + low).joined(separator: "\n"), named: "contrast \(appearance)")
+        if !missed.isEmpty { attach(missed.joined(separator: "\n"), named: "not measured \(appearance)") }
         XCTAssertTrue(unreadable.isEmpty, "text under 3:1 with Increase Contrast on:\n\(unreadable.joined(separator: "\n"))")
+        XCTAssertTrue(missed.isEmpty, "text that was never fully in view, so never measured:\n\(missed.joined(separator: "\n"))")
     }
 
     /// WCAG contrast between a line's background and its text. The background is the most common luminance

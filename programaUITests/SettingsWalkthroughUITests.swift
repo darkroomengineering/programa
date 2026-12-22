@@ -147,7 +147,7 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
             if !seen.contains(key) { problems.append("\(category): never fully visible: \(control.summary)") }
             if control.value == "Collapsed" { problems.append("\(category): never opened: \(control.summary)") }
         }
-        return problems + checkNames(pane.controls, in: "\(category) with every group open")
+        return problems + checkNames(pane.controls, in: "\(category) with every group open", of: window)
     }
 
     private func checkFocusOrder(_ categories: [String]) throws {
@@ -163,30 +163,40 @@ final class SettingsWalkthroughUITests: WalkthroughUITestCase {
     private func walkFocus(_ category: String, in window: XCUIElement, maxStops: Int) throws -> [String] {
         try selectPane(category, in: window)
         var stops: [(control: SettingsPane.Control, key: String, y: CGFloat)] = []
-        var pane = try readPane(window)
+        var pane: SettingsPane
         var pressesOutside = 0
+        var outOfSight: [String] = []
         while stops.count < maxStops, pressesOutside < 10 {
             // Tab types a tab in a text area; Control-Tab leaves it.
-            app.typeKey(.tab, modifierFlags: pane.focused?.type == .textView ? .control : [])
+            app.typeKey(.tab, modifierFlags: stops.last?.control.type == .textView ? .control : [])
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-            pane = try readPane(window)
-            guard let focused = pane.focused else {
+            let focus = try readFocus(window)
+            pane = focus.pane
+            guard let (key, control) = focus.stop else {
                 if !stops.isEmpty { break }
                 pressesOutside += 1
                 continue
             }
-            let key = zip(pane.keys, pane.controls).first { $0.1.hasFocus }?.0 ?? "other \(focused.summary)"
             if stops.contains(where: { $0.key == key }) { break }
-            stops.append((focused, key, focused.frame.midY - pane.top))
+            stops.append((control, key, control.frame.midY - pane.top))
+            if !control.frame.intersects(pane.viewport) {
+                outOfSight.append("\(category): focus is out of sight on \(control.summary)")
+                capture("\(category)-focus-out-of-sight", window)
+            }
             if stops.count == 1 { capture("\(category)-first-focus", window) }
         }
         capture("\(category)-last-focus", window)
         attach(stops.map { "\(Int($0.y)) \($0.control.summary)" }.joined(separator: "\n"), named: "focus order: \(category)")
+        // The hierarchy lists what has focus, wherever it is.
+        if stops.isEmpty { attachHierarchy("no focus in \(category)") }
 
-        guard let last = stops.last else { return ["\(category): Tab never reached the pane"] }
-        // Focus can also stop on something that is none of the pane's controls. That needs a name too.
+        // The last Tab can have scrolled the pane. Focus can also stop on something that is none of its
+        // controls. That needs a name too.
+        pane = try readPane(window)
         let keys = Set(pane.keys)
-        var problems = checkNames(pane.controls + stops.filter { !keys.contains($0.key) }.map(\.control), in: category)
+        var problems = checkNames(pane.controls + stops.filter { !keys.contains($0.key) }.map(\.control), in: category, of: window)
+            + outOfSight
+        guard let last = stops.last else { return problems + ["\(category): Tab never reached the pane"] }
         for (previous, next) in zip(stops, stops.dropFirst()) {
             let height = max(previous.control.frame.height, next.control.frame.height) / 2
             if next.y < previous.y - max(height, 10) {
