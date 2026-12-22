@@ -11,6 +11,11 @@ nonisolated enum SendKeyEdit: Equatable, Sendable {
     case send(String)
 
     init(before: String, after: String) {
-        self = .text
+        guard after == before + "\n" else {
+            self = .text
+            return
+        }
+        let isBlank = before.allSatisfy(\.isWhitespace)
+        self = isBlank ? .ignored(before) : .send(before)
     }
 }
