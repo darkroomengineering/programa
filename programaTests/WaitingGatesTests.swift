@@ -37,7 +37,8 @@ final class WaitingGatesTests: XCTestCase {
 
     private func makeGates(
         delivery: WorkspaceApprovalGateDeliveryStatus = .delivered,
-        privateWorkspaces: Set<UUID> = []
+        privateWorkspaces: Set<UUID> = [],
+        realIntervals: Bool = false
     ) throws -> WaitingGates {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("programa-waiting-gates-\(UUID().uuidString)", isDirectory: true)
@@ -55,14 +56,17 @@ final class WaitingGatesTests: XCTestCase {
             }
         )
         openWorkspaces = privateWorkspaces.union([workspace])
+        let locate: @MainActor (WorkspaceApprovalGate) -> WaitingGate.Place? = { [unowned self] gate in
+            openWorkspaces.contains(gate.workspaceID)
+                ? .init(workspaceID: gate.workspaceID, surfaceID: gate.surfaceID, workspaceTitle: "Mission")
+                : nil
+        }
+        let announce: @MainActor (String) -> Void = { [unowned self] in announcements.append($0) }
+        if realIntervals { return WaitingGates(store: store, locate: locate, announce: announce) }
         return WaitingGates(
             store: store,
-            locate: { [unowned self] gate in
-                openWorkspaces.contains(gate.workspaceID)
-                    ? .init(workspaceID: gate.workspaceID, surfaceID: gate.surfaceID, workspaceTitle: "Mission")
-                    : nil
-            },
-            announce: { [unowned self] in announcements.append($0) },
+            locate: locate,
+            announce: announce,
             afterDoubleClick: { [unowned self] done in
                 if holdsIntervals { intervals.append(done) } else { done() }
             }
@@ -196,6 +200,14 @@ final class WaitingGatesTests: XCTestCase {
         }
     }
 
+    private func picture(_ window: NSWindow) throws -> Data {
+        let view = try XCTUnwrap(window.contentView)
+        view.layoutSubtreeIfNeeded()
+        let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: image)
+        return try XCTUnwrap(image.tiffRepresentation)
+    }
+
     // MARK: - Keyboard
 
     func testRequestChangesFromTheKeyboardPutsTheKeyboardInTheFeedbackField() async throws {
@@ -235,6 +247,35 @@ final class WaitingGatesTests: XCTestCase {
         XCTAssertEqual(store.gate(id: first)?.state, .approved(note: nil))
         XCTAssertEqual(store.gate(id: second)?.state, .changesRequested(feedback: "hi"))
         XCTAssertEqual(store.gate(id: third)?.state, .pending, "a key reached another gate")
+    }
+
+    /// With the real wait and the list on screen throughout: the row below the opened field is
+    /// drawn with working buttons again once a double-click could no longer reach it.
+    func testButtonsBelowAnOpenedFieldWorkAgainAfterADoubleClickInterval() async throws {
+        let gates = try makeGates(realIntervals: true)
+        let first = try openGate("First")
+        try openGate("Second")
+        try await wait("both gates") { gates.rows.map(\.takesPointer) == [true, true] }
+        let window = try await drawForKeyboard(gates)
+        defer { window.orderOut(nil) }
+        try await wait("the drawn list settles") { gates.rows.map(\.takesPointer) == [true, true] }
+
+        let pressed = Date()
+        gates.beginFeedback(first, by: .pointer)
+        XCTAssertEqual(gates.rows.map(\.takesPointer), [false, false])
+        try await Task.sleep(for: .milliseconds(150))
+        let waiting = try picture(window)
+        try await wait("the buttons work again") { gates.rows.map(\.takesPointer) == [true, true] }
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(pressed), NSEvent.doubleClickInterval)
+
+        // The same list drawn afresh has nothing left over from the wait.
+        let fresh = try await drawForKeyboard(gates)
+        defer { fresh.orderOut(nil) }
+        try await wait("both lists settle") { gates.rows.map(\.takesPointer) == [true, true] }
+        try await Task.sleep(for: .milliseconds(200))
+        let working = try picture(window)
+        XCTAssertNotEqual(waiting, working, "the buttons never looked disabled")
+        XCTAssertEqual(try picture(fresh), working, "the buttons still look disabled")
     }
 
     // MARK: - What is listed
