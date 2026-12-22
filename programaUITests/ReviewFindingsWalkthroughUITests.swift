@@ -78,7 +78,7 @@ final class ReviewFindingsWalkthroughUITests: WalkthroughUITestCase {
         XCTAssertFalse(rows[3].label.contains("Fix independently verified"))
         capture("stale-evidence")
         // The stale answer cannot clear the blocker: reading the history again still lists it.
-        codex.click()
+        revealAndClick(codex)
         XCTAssertTrue(waitUntil(8) { finding(staleOne).label == "Blocks review · Open · #44444444 · Line 8" },
                       "after reload: \(spoken(finding(staleOne)))")
 
