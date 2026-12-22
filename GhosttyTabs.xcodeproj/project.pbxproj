@@ -499,6 +499,7 @@
 		CC0F00000000000000000001 /* CLI+CodexConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F00000000000000000002 /* CLI+CodexConfig.swift */; };
 		C7A3000005 /* CLI+AgentEventAdapters.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A3000006 /* CLI+AgentEventAdapters.swift */; };
 		7501C0000000000000000001 /* CLI+ProgramStatusEmitter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7501C0000000000000000002 /* CLI+ProgramStatusEmitter.swift */; };
+		2935C0000000000000000001 /* ClaudeApprovalRedactor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2935C0000000000000000002 /* ClaudeApprovalRedactor.swift */; };
 		H1HC0002 /* CLI+HookCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = H1HC0001 /* CLI+HookCommands.swift */; };
 		H1CL0002 /* CLICommandDispatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = H1CL0001 /* CLICommandDispatcher.swift */; };
 		830B00000000000000000001 /* PaneJob.swift in Sources */ = {isa = PBXBuildFile; fileRef = 830B00000000000000000002 /* PaneJob.swift */; };
@@ -1238,6 +1239,7 @@
 		CC0F00000000000000000002 /* CLI+CodexConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+CodexConfig.swift"; sourceTree = "<group>"; };
 		C7A3000006 /* CLI+AgentEventAdapters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+AgentEventAdapters.swift"; sourceTree = "<group>"; };
 		7501C0000000000000000002 /* CLI+ProgramStatusEmitter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+ProgramStatusEmitter.swift"; sourceTree = "<group>"; };
+		2935C0000000000000000002 /* ClaudeApprovalRedactor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeApprovalRedactor.swift; sourceTree = "<group>"; };
 		H1HC0001 /* CLI+HookCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CLI+HookCommands.swift"; sourceTree = "<group>"; };
 		H1CL0001 /* CLICommandDispatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLICommandDispatcher.swift; sourceTree = "<group>"; };
 		830B00000000000000000002 /* PaneJob.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaneJob.swift; sourceTree = "<group>"; };
@@ -1919,6 +1921,7 @@
 				CC0F00000000000000000002 /* CLI+CodexConfig.swift */,
 				C7A3000006 /* CLI+AgentEventAdapters.swift */,
 				7501C0000000000000000002 /* CLI+ProgramStatusEmitter.swift */,
+				2935C0000000000000000002 /* ClaudeApprovalRedactor.swift */,
 				H1HC0001 /* CLI+HookCommands.swift */,
 				H1CL0001 /* CLICommandDispatcher.swift */,
 				830B00000000000000000002 /* PaneJob.swift */,
@@ -2946,6 +2949,7 @@
 				CC0F00000000000000000001 /* CLI+CodexConfig.swift in Sources */,
 				C7A3000005 /* CLI+AgentEventAdapters.swift in Sources */,
 				7501C0000000000000000001 /* CLI+ProgramStatusEmitter.swift in Sources */,
+				2935C0000000000000000001 /* ClaudeApprovalRedactor.swift in Sources */,
 				H1HC0002 /* CLI+HookCommands.swift in Sources */,
 				H1CL0002 /* CLICommandDispatcher.swift in Sources */,
 				830B00000000000000000001 /* PaneJob.swift in Sources */,

@@ -138,6 +138,39 @@ struct TerminalNotification: Identifiable, Hashable {
     }
 }
 
+/// What an approval says on the lock screen. The cards and the in-app list show the whole command; a banner can be
+/// read by anyone near the Mac, so it names no path.
+nonisolated enum ApprovalBannerText {
+    /// `text` with every word that holds a path hidden. In a command, a quoted or escaped word is hidden whole, so a
+    /// path with spaces leaves no part behind, and an open quote (a cut-off command) runs to the end.
+    static func hidingPaths(_ text: String) -> String {
+        guard let run = text.range(of: GlobalChatPrompt.runPrefix) else { return hidingPaths(in: text, word: #"\S+"#) }
+        return hidingPaths(in: String(text[..<run.upperBound]), word: #"\S+"#) + hidingPaths(
+            in: String(text[run.upperBound...]),
+            word: #"(?:"(?:[^"\\]|\\[\s\S])*(?:"|\z)|'[^']*(?:'|\z)|\\[\s\S]|[^\s"'\\])+"#
+        )
+    }
+
+    private static func hidingPaths(in text: String, word: String) -> String {
+        var result = ""
+        var rest = text[...]
+        while let range = rest.range(of: word, options: .regularExpression) {
+            let found = rest[range]
+            result += rest[..<range.lowerBound]
+            result += found.contains("/") || found.drop(while: { "\"'(<>".contains($0) }).hasPrefix("~") ? "<path>" : found
+            rest = rest[range.upperBound...]
+        }
+        return result + rest
+    }
+}
+
+extension TerminalNotification {
+    /// This text as the system banner shows it.
+    nonisolated func bannerText(_ text: String) -> String {
+        promptKind == .permission ? ApprovalBannerText.hidingPaths(text) : text
+    }
+}
+
 @MainActor
 final class TerminalNotificationStore: ObservableObject {
     private struct TabSurfaceKey: Hashable {
@@ -730,9 +763,9 @@ final class TerminalNotificationStore: ObservableObject {
             guard let tabId = notification.tabId else { return }
 
             let content = UNMutableNotificationContent()
-            content.title = self.resolvedNotificationTitle(for: notification)
-            content.subtitle = notification.subtitle
-            content.body = notification.body
+            content.title = notification.bannerText(self.resolvedNotificationTitle(for: notification))
+            content.subtitle = notification.bannerText(notification.subtitle)
+            content.body = notification.bannerText(notification.body)
             content.sound = NotificationSoundSettings.sound()
             content.categoryIdentifier = Self.categoryIdentifier
             content.userInfo = [

@@ -160,7 +160,7 @@ final class RouteActions: RouteActionExecutor {
     func execute(_ fire: RouteFire, engine: RouteEngine) {
         switch fire.route.definition.action {
         case .notify(let title, let subtitle, let body):
-            let values = fire.event.values
+            let values = Self.bannerValues(fire.event)
             environment.notify(RouteNotification(
                 workspaceId: values["workspace_id"].flatMap(UUID.init(uuidString:)),
                 surfaceId: values["surface_id"].flatMap(UUID.init(uuidString:)),
@@ -172,7 +172,7 @@ final class RouteActions: RouteActionExecutor {
         case .review(let mode, let baseBranch):
             review(fire, mode: mode, baseBranch: baseBranch, engine: engine)
         case .attention(let title, let body, let actionLabel, let prompt):
-            let values = fire.event.values
+            let values = Self.bannerValues(fire.event)
             guard let workspaceId = values["workspace_id"].flatMap(UUID.init(uuidString:)) else {
                 engine.recordError("attention: the event names no workspace", for: fire)
                 return
@@ -206,6 +206,14 @@ final class RouteActions: RouteActionExecutor {
             if whenBusy == .queue, target.agentState == .working { return }
             deliverText(fire, to: target, engine: engine, firedNow: true)
         }
+    }
+
+    /// The event's fields for a template a banner shows: an approval's text names no path there.
+    private static func bannerValues(_ event: RouteEvent) -> [String: String] {
+        guard event.topic.hasSuffix("/needs_input/permission") else { return event.values }
+        return event.values.merging(["title", "subtitle", "body"].compactMap { key in
+            event.values[key].map { (key, ApprovalBannerText.hidingPaths($0)) }
+        }) { $1 }
     }
 
     func targetWentIdle(_ fire: RouteFire, engine: RouteEngine) {

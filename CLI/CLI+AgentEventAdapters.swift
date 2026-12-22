@@ -6,7 +6,8 @@ import Foundation
 extension ProgramaCLI {
     /// A PermissionRequest payload carries the pending tool call but no message; name what
     /// the agent wants to do so Global chat can ask about it in a sentence. With `redacting`
-    /// (Claude Code), emails, paths and token-like spans in a command are hidden.
+    /// (Claude Code), emails and anything that looks like a key are hidden (`ClaudeApprovalRedactor`).
+    /// Paths stay: the cards need them, and the app hides them from the lock screen (`ApprovalBannerText`).
     func describePermissionRequest(_ object: [String: Any], redacting: Bool = false) -> String? {
         guard let tool = object["tool_name"] as? String, !tool.isEmpty else { return nil }
         let input = object["tool_input"] as? [String: Any]
@@ -22,12 +23,13 @@ extension ProgramaCLI {
             // span) or with an argument that can't be quoted faithfully is marked as cut off ("…"),
             // which is deny-only.
             let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
-            let shown = normalizedSingleLine(redacting ? redactClaudeSensitiveSpans(trimmed) : trimmed)
+            let shown = normalizedSingleLine(redacting ? ClaudeApprovalRedactor.redact(trimmed) : trimmed)
             let unfaithful = shown != trimmed || trimmed.contains("¦") || argv?.contains(where: { $0.contains("'") }) == true
             return "Permission to run: \(shown)\(unfaithful ? " …" : "")"
         }
         if let path = (input?["file_path"] as? String) ?? (input?["path"] as? String), !path.isEmpty {
-            return "Permission to use \(tool) on \(shortenPath(path))"
+            let file = shortenPath(path)
+            return "Permission to use \(tool) on \(redacting ? ClaudeApprovalRedactor.redact(file) : file)"
         }
         return "Permission to use \(tool)"
     }
@@ -41,11 +43,10 @@ extension ProgramaCLI {
         let text = describePermissionRequest(object, redacting: redacting)
         if let text, text.hasPrefix("Permission to run: ") { detail.command = String(text.dropFirst("Permission to run: ".count)) }
         func shown(_ value: String, _ limit: Int) -> String {
-            truncate(normalizedSingleLine(redacting ? redactClaudeSensitiveSpans(value) : value), maxLength: limit)
+            truncate(normalizedSingleLine(redacting ? ClaudeApprovalRedactor.redact(value) : value), maxLength: limit)
         }
         if let path = (input["file_path"] as? String) ?? (input["path"] as? String), !path.isEmpty {
-            let card = Self.cardPath(path, cwd: object["cwd"] as? String)
-            detail.path = truncate(normalizedSingleLine(redacting ? Self.redactNonPathSpans(card) : card), maxLength: 300)
+            detail.path = shown(Self.cardPath(path, cwd: object["cwd"] as? String), 300)
         }
         let named: Set<String> = ["command", "cmd", "file_path", "path"]
         var arguments: [PermissionDetail.Argument] = []
@@ -74,13 +75,6 @@ extension ProgramaCLI {
         if let inside = relative(home) { return "~/" + inside }
         // Outside both: the folders above the file could name anyone, so only its last two parts show.
         return path.hasPrefix("/") ? "…/" + path.split(separator: "/").suffix(2).joined(separator: "/") : path
-    }
-
-    /// An email or token-like span hidden, as in `redactClaudeSensitiveSpans`, but with paths left readable.
-    static func redactNonPathSpans(_ value: String) -> String {
-        [(#"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}"#, "<email>"), (#"\b[A-Za-z0-9_-]{24,}\b"#, "<token>")].reduce(value) {
-            $0.replacingOccurrences(of: $1.0, with: $1.1, options: [.regularExpression, .caseInsensitive])
-        }
     }
 
     func describeAskUserQuestion(_ object: [String: Any]?) -> String? {

@@ -1692,6 +1692,7 @@ extension ProgramaCLI {
             .replacingOccurrences(of: "|", with: "¦")
     }
 
+    /// For hook input that is not JSON, whose text may reach a notification: paths are hidden too.
     func redactClaudeSensitiveSpans(_ value: String) -> String {
         let patterns: [(pattern: String, replacement: String)] = [
             (#"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}"#, "<email>"),
