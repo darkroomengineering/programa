@@ -247,39 +247,39 @@ final class CompanionWorkspaceService {
             MobileChatChangeSignal.shared.note(.workspaces, .global)
             return .snapshot(snapshot(canControl: canControl(), canUseGlobalChat: canUseGlobalChat()))
 
-        case let .reviewComment(workspaceID, surfaceID, filePath, startLine, endLine, text):
+        case let .reviewComment(workspaceID, surfaceID, filePath, startLine, endLine, text, worktree):
             guard canControl() else { return .failure(.readOnly) }
             return await performDiffAction(
                 .comment(path: filePath, startLine: startLine, endLine: endLine, text: text),
-                workspaceID: workspaceID, surfaceID: surfaceID, isAuthorized: isAuthorized, canControl: canControl
+                worktree: worktree, workspaceID: workspaceID, surfaceID: surfaceID, isAuthorized: isAuthorized, canControl: canControl
             )
 
-        case let .reviewRemoveComment(workspaceID, surfaceID, commentID):
+        case let .reviewRemoveComment(workspaceID, surfaceID, commentID, worktree):
             guard canControl() else { return .failure(.readOnly) }
             return await performDiffAction(
                 .removeComment(commentID),
-                workspaceID: workspaceID, surfaceID: surfaceID, isAuthorized: isAuthorized, canControl: canControl
+                worktree: worktree, workspaceID: workspaceID, surfaceID: surfaceID, isAuthorized: isAuthorized, canControl: canControl
             )
 
-        case let .reviewSend(workspaceID, surfaceID):
+        case let .reviewSend(workspaceID, surfaceID, worktree):
             guard canControl() else { return .failure(.readOnly) }
             return await performDiffAction(
                 .send,
-                workspaceID: workspaceID, surfaceID: surfaceID, isAuthorized: isAuthorized, canControl: canControl
+                worktree: worktree, workspaceID: workspaceID, surfaceID: surfaceID, isAuthorized: isAuthorized, canControl: canControl
             )
 
-        case let .askToFix(workspaceID, surfaceID, filePath):
+        case let .askToFix(workspaceID, surfaceID, filePath, worktree):
             guard canControl() else { return .failure(.readOnly) }
             return await performDiffAction(
                 .askToFix(path: filePath),
-                workspaceID: workspaceID, surfaceID: surfaceID, isAuthorized: isAuthorized, canControl: canControl
+                worktree: worktree, workspaceID: workspaceID, surfaceID: surfaceID, isAuthorized: isAuthorized, canControl: canControl
             )
 
-        case let .revertFile(workspaceID, surfaceID, filePath, revision):
+        case let .revertFile(workspaceID, surfaceID, filePath, revision, worktree):
             guard canControl() else { return .failure(.readOnly) }
             return await performDiffAction(
                 .revert(path: filePath, revision: revision),
-                workspaceID: workspaceID, surfaceID: surfaceID, isAuthorized: isAuthorized, canControl: canControl
+                worktree: worktree, workspaceID: workspaceID, surfaceID: surfaceID, isAuthorized: isAuthorized, canControl: canControl
             )
 
         case let .stopPort(workspaceID, pid):
@@ -903,6 +903,7 @@ final class CompanionWorkspaceService {
 
     private func performDiffAction(
         _ action: GlobalChatDiffActions.Action,
+        worktree: String?,
         workspaceID: UUID,
         surfaceID: UUID,
         isAuthorized: @escaping GlobalChatAuthorization,
@@ -910,6 +911,7 @@ final class CompanionWorkspaceService {
     ) async -> WorkspaceResponse {
         let reply = await GlobalChatDiffActions.perform(
             action,
+            worktree: worktree,
             workspaceID: workspaceID,
             surfaceID: surfaceID,
             workspaces: workspaces,

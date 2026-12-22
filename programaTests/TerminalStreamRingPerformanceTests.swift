@@ -17,10 +17,12 @@ final class TerminalStreamRingPerformanceTests: XCTestCase {
 
     private func measureWrites(into slot: UnsafeMutablePointer<programa_stream_slot>) {
         let chunk = [UInt8](repeating: 0x61, count: Self.chunkBytes)
+        var offset: UInt64 = 0
         measure(metrics: [XCTClockMetric()]) {
             chunk.withUnsafeBufferPointer { buffer in
                 for _ in 0..<Self.chunksPerIteration {
-                    programa_stream_slot_write(slot, buffer.baseAddress, buffer.count)
+                    programa_stream_slot_write(slot, offset, buffer.baseAddress, buffer.count)
+                    offset += UInt64(buffer.count)
                 }
             }
         }

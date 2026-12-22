@@ -6,12 +6,19 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 
 ## [Unreleased]
 
+### Added
+- **Answer a stopped agent's notice from the keyboard (macOS):** When an agent stops unexpectedly, "Dismiss Stopped Agent Notice" in the command palette closes the notice over its terminal without typing anything. "Resume Agent Session" now works from the notice too, and opens a new terminal if the whole pane was killed.
+
 ### Changed
 - **Comment on a diff from the phone without opening Review (macOS):** A comment you add on the phone is now kept when the Review panel isn't open on your Mac, and nothing opens. Send Review and Ask to Fix use it, and the panel shows it when you open Review for that terminal. Comments survive a restart and go away when you close the terminal. They stay with the repository or worktree they were made in: if the terminal moves to another one they wait there until it comes back. This works with every value of `app.reviewPanel`; with `agentsToo` a phone comment still opens the panel.
 
 ### Fixed
+- **The keyboard's Send key sends your reply (iPhone):** Tapping Send on the keyboard in a workspace's reply field now sends the text to the terminal. It used to add an empty line and send nothing.
+- **Acting on a diff from the phone stays in its folder (iPhone and Mac):** If a terminal moves to another repository or worktree while its diff is open on your iPhone, commenting, sending the review, asking for a fix and reverting now say the diff changed and do nothing. They used to act on the folder the terminal had moved to.
+- **Removing a phone clears it right away (iPhone and Mac):** When you choose Remove Access or Turn Off on your Mac, the iPhone now clears the workspaces, prompts, diffs and alerts it was showing and says it no longer has access. It used to keep showing them as if the Mac were out of reach. The Mac also stops staying awake for that phone at once. Update both apps to get this.
 - **Allow (Enter) on the phone waits while you type at the Mac (macOS):** When the phone answers an approval from the terminal view, it no longer sends Return into text someone is typing at that prompt. The phone says the prompt changed, nothing is sent, and the prompt stays open.
 - **Picking an option on the phone answers the agent (macOS):** Choosing a numbered option for a question an agent asked now reaches the agent; the Mac refused it in every pane because it did not recognize the agent's own terminal. The same check stood in the way of phone replies to a waiting agent, follow-ups Ultra sends to an agent, and resuming an agent after a usage limit.
+- **Reviews remember the run attempt you chose (macOS):** Load the same run in a review's Run Inspector after restarting Programa and it still shows the attempt you picked.
 
 ## [0.17.0] - 2026-12-17
 

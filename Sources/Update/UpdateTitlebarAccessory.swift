@@ -17,6 +17,17 @@ final class NotificationsPopoverController: NSObject, NSPopoverDelegate {
 
     var isShown: Bool { popover.isShown }
 
+    /// The popover is open but plain keys would type into what is behind it, for example because
+    /// the terminal refused to give up first responder. AppKit shares one first responder between
+    /// the popover's window and the window it is anchored to, so the popover's window tells where
+    /// keys go in both. A text field opened since, such as the command palette's, keeps its typing.
+    var isShownWithoutKeyboardFocus: Bool {
+        guard popover.isShown else { return false }
+        let responder = popover.contentViewController?.view.window?.firstResponder
+        if let textView = responder as? NSTextView, textView.isEditable { return false }
+        return !holdsKeyboardFocus(responder)
+    }
+
     func toggle(animated: Bool, window: NSWindow? = nil) {
         if popover.isShown {
             popover.performClose(nil)
@@ -48,12 +59,29 @@ final class NotificationsPopoverController: NSObject, NSPopoverDelegate {
 
         if let bell = MainWindowToolbar.notificationsItem(in: window) {
             popover.show(relativeTo: bell)
-            return
+        } else {
+            contentView.layoutSubtreeIfNeeded()
+            let bounds = contentView.bounds
+            let anchorRect = NSRect(x: 12, y: bounds.maxY - 8, width: 1, height: 1)
+            popover.show(relativeTo: anchorRect, of: contentView, preferredEdge: .maxY)
         }
-        contentView.layoutSubtreeIfNeeded()
-        let bounds = contentView.bounds
-        let anchorRect = NSRect(x: 12, y: bounds.maxY - 8, width: 1, height: 1)
-        popover.show(relativeTo: anchorRect, of: contentView, preferredEdge: .maxY)
+        // The popover never becomes the app's key window: it shares key state with the main
+        // window, whose first responder stays the terminal, so Tab and typing would reach the
+        // terminal behind it. Its content takes first responder instead; the terminal focus
+        // repairs check `holdsKeyboardFocus` so they do not take it back while it is open. This
+        // can be refused: plain keys are consumed while `isShownWithoutKeyboardFocus`.
+        hostingController.view.window?.makeFirstResponder(hostingController.view)
+    }
+
+    /// Whether `responder` belongs to the open popover's content.
+    func holdsKeyboardFocus(_ responder: NSResponder?) -> Bool {
+        guard popover.isShown, let content = popover.contentViewController?.view else { return false }
+        var current = responder
+        while let candidate = current {
+            if candidate === content { return true }
+            current = candidate.nextResponder
+        }
+        return false
     }
 
     @discardableResult
@@ -264,7 +292,7 @@ private struct NotificationPopoverRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .focusable()
+            .singleKeyboardStop(onActivate: onOpen)
             .focused($isRowFocused)
             .onHover { hovering in isRowHovering = hovering }
             .accessibilityIdentifier("NotificationPopoverRow.\(notification.id.uuidString)")
@@ -276,13 +304,15 @@ private struct NotificationPopoverRow: View {
             // open menu, re-evaluating this view's body and rebuilding the menu, which
             // macOS then closes out from under the click. A native NSMenu shown from a
             // right-mouse-down/ctrl-click catcher is immune to that re-evaluation. It sits
-            // in an overlay so it hit-tests above the SwiftUI button.
+            // in an overlay so it hit-tests above the SwiftUI button. It is hidden from
+            // accessibility, where it would cover the row when a tool looks up a point.
             .overlay(
                 NotificationRowContextMenuCatcher(
                     isRead: notification.isRead,
                     onMarkRead: onMarkRead,
                     onMarkUnread: onMarkUnread
                 )
+                .accessibilityHidden(true)
             )
 
             Button(action: onClear) {
@@ -295,7 +325,7 @@ private struct NotificationPopoverRow: View {
                     )
             }
             .buttonStyle(.plain)
-            .focusable()
+            .singleKeyboardStop(onActivate: onClear)
             .focused($isClearFocused)
             .onHover { hovering in isClearHovering = hovering }
         }

@@ -88,7 +88,10 @@ struct WorkspacesHomeView: View {
                 }
             }
 
-            if isDisabled {
+            if store.accessDenied {
+                // The banner says the phone has to pair again; no setting on the Mac brings it back.
+                EmptyView()
+            } else if isDisabled {
                 Section {
                     disabledStateView
                 }

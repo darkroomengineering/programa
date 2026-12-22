@@ -7,8 +7,8 @@ Through the DEBUG-only `debug.terminal_stream.*` methods:
      previous one returned.
   2. Print more than the 1 MiB journal holds and check the reader behind it gets an overrun with
      the exact window, then resumes from the oldest offset.
-  3. Detach, print while detached, and check the end offset did not move: re-attaching starts a
-     new epoch at the offset where the detach left the journal.
+  3. Detach, print while detached, and check that re-attaching starts a new epoch past the output
+     nobody journaled: offsets are Ghostty's count of the surface's output, attached or not.
 
 The payload is typed as a `printf` command: typed escape characters would become key events, so
 the shell itself must produce the bytes.
@@ -115,8 +115,7 @@ def _run(client: ProgramaClient, workspace_id: str, surface_id: str) -> None:
     _must(resumed.get("overrun") is False and len(resumed_bytes) == min(READ_MAX, end - oldest), f"resume from oldest failed: {resumed}")
     _must(b"PROGRAMA_FLOOD_LINE_" in resumed_bytes, f"resumed bytes are not the flood: {resumed_bytes[:200]!r}")
 
-    # 3. Detach: output printed while detached is not journaled.
-    time.sleep(0.5)
+    # 3. Detach: output printed while detached is not journaled, but its bytes still count.
     detached = client._call("debug.terminal_stream.detach", target) or {}
     end_at_detach = int(detached.get("end"))
     quiet = f"PROGRAMA_DETACHED_{secrets.token_hex(4)}"
@@ -128,9 +127,17 @@ def _run(client: ProgramaClient, workspace_id: str, surface_id: str) -> None:
     except ProgramaClientError as exc:
         _must("not_found" in str(exc), f"read after detach failed with the wrong error: {exc}")
 
+    # The shell may still be printing its prompt. A chunk that races the attach is either before
+    # `start` or in the journal, so the reads below hold whenever it lands.
     reattached = client._call("debug.terminal_stream.attach", target) or {}
-    _must(int(reattached.get("start")) == end_at_detach, f"end moved while detached: detach={detached} reattach={reattached}")
+    restart = int(reattached.get("start"))
+    _must(restart >= end_at_detach + len(quiet), f"output printed while detached was not counted: detach={detached} reattach={reattached}")
     _must(reattached.get("epoch") != epoch, f"re-attach after a gap kept the old epoch: {reattached}")
+    skipped = _read(client, surface_id, end_at_detach)
+    _must(skipped.get("overrun") is True, f"a reader from before the gap was not told about it: {skipped}")
+    after_gap = f"PROGRAMA_AFTER_GAP_{secrets.token_hex(4)}"
+    _send_text(client, workspace_id, surface_id, f"printf 'PROGRAMA_AFTER_GAP_%s\\n' {after_gap.rsplit('_', 1)[1]}\n")
+    _read_until(client, surface_id, str(reattached.get("epoch")), restart, after_gap.encode())
     client._call("debug.terminal_stream.detach", target)
 
 

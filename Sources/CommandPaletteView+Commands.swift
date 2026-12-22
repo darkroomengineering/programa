@@ -754,6 +754,17 @@ extension CommandPaletteView {
                 when: { $0.bool(CommandPaletteContextKeys.panelCanResumeAgent) }
             )
         )
+        // The notice sits over the terminal, which takes Tab, so the palette is its keyboard route.
+        // A killed pane has no Dismiss: Close Tab closes it.
+        contributions.append(
+            CommandPaletteCommandContribution(
+                commandId: "palette.dismissStoppedAgentNotice",
+                title: constant(String(localized: "command.dismissStoppedAgentNotice.title", defaultValue: "Dismiss Stopped Agent Notice")),
+                subtitle: terminalPanelSubtitle,
+                keywords: ["agent", "dismiss", "notice", "stopped", "interrupted", "banner"],
+                when: { $0.bool(CommandPaletteContextKeys.panelHasStoppedAgentNotice) }
+            )
+        )
 
         let programaConfigDefaultSubtitle = constant(String(localized: "command.programaConfig.subtitle", defaultValue: "programa.json"))
         for command in programaConfigStore.loadedCommands {
@@ -848,14 +859,31 @@ extension CommandPaletteView {
         }
         registry.register(commandId: "palette.resumeAgentSession") {
             // Re-checked here: the agent may have started since the palette opened.
-            guard let context = Self.focusedPanelContext(in: tabManager),
-                  let terminalPanel = context.panel as? TerminalPanel,
+            guard let context = Self.focusedPanelContext(in: tabManager) else {
+                NSSound.beep()
+                return
+            }
+            // With a notice up this is its Resume button, which also reopens a killed pane.
+            if context.workspace.interruptedAgentBannerState(panelId: context.panelId) != nil {
+                context.workspace.handleInterruptedAgentAction(.resume, panelId: context.panelId)
+                return
+            }
+            guard let terminalPanel = context.panel as? TerminalPanel,
                   context.workspace.panelCanTypeAgentResume(panelId: context.panelId),
                   let line = context.workspace.agentResumeLine(panelId: context.panelId) else {
                 NSSound.beep()
                 return
             }
             terminalPanel.sendInput(line + "\r")
+        }
+        registry.register(commandId: "palette.dismissStoppedAgentNotice") {
+            // Re-checked here: on a pane killed since the palette opened, dismissing closes the pane.
+            guard let context = Self.focusedPanelContext(in: tabManager),
+                  context.workspace.interruptedAgentBannerState(panelId: context.panelId) == .shellAlive else {
+                NSSound.beep()
+                return
+            }
+            context.workspace.handleInterruptedAgentAction(.dismiss, panelId: context.panelId)
         }
         registry.register(commandId: "palette.newClaudeWorkspace") {
             let trimmedCwd = tabManager.selectedWorkspace?.currentDirectory
