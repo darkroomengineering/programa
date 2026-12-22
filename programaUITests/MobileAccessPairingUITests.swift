@@ -10,6 +10,8 @@ final class MobileAccessPairingUITests: XCTestCase {
     private static let phoneFinishedFileVariable = "PROGRAMA_PHONE_HARNESS_FINISHED_FILE"
     /// Directory where the script leaves the steps as files 1, 2, 3…: an action, then its argument, a line each.
     private static let stepsVariable = "PROGRAMA_PHONE_HARNESS_STEPS_DIR"
+    /// The first step of a run that goes on with a phone an earlier run paired.
+    private static let firstStepVariable = "PROGRAMA_PHONE_HARNESS_FIRST_STEP"
 
     private var app = XCUIApplication()
     private var settings: XCUIElement { app.windows["programa.settings"] }
@@ -25,12 +27,7 @@ final class MobileAccessPairingUITests: XCTestCase {
               let steps = environment[Self.stepsVariable] else {
             throw XCTSkip("Needs a phone to pair with; run scripts/run-phone-harness.sh")
         }
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launchEnvironment["PROGRAMA_UI_TEST_MODE"] = "1"
-        app.launch()
-        if !app.wait(for: .runningForeground, timeout: 10) { app.activate() }
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 20), "Expected the main window")
-
+        launchApp()
         openSettings(at: "integrations.iphoneConnection", search: "Mobile Access")
         click("Turn On Mobile Access", in: settings, timeout: 15)
         click("Pair a Phone…", in: settings, timeout: 60)
@@ -50,10 +47,42 @@ final class MobileAccessPairingUITests: XCTestCase {
         XCTAssertTrue(paired.exists, "The Mac no longer lists the phone as paired")
         attachScreenshot(named: "mac-permissions")
         closeSettings()
+        try perform(stepsIn: steps, from: 1, until: phoneFinished)
+    }
 
+    /// The app again, after a step that failed. It ended without quitting, so it asks before it lets the phone back in.
+    func testGoesOnWithThePairedPhone() throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let phoneFinishedFile = environment[Self.phoneFinishedFileVariable],
+              let steps = environment[Self.stepsVariable],
+              let firstStep = environment[Self.firstStepVariable].flatMap(Int.init) else {
+            throw XCTSkip("Needs a paired phone; run scripts/run-phone-harness.sh")
+        }
+        launchApp()
+        openSettings(at: "integrations.iphoneConnection", search: "Mobile Access")
+        let resume = settings.buttons["Resume Mobile Access"], paired = settings.buttons["Remove Access"]
+        waitUntil(timeout: 30) { resume.exists || paired.exists }
+        if resume.exists { resume.click() }
+        XCTAssertTrue(paired.waitForExistence(timeout: 60), "The Mac does not list the phone as paired")
+        turn("View Workspaces", on: true)
+        turn("Control Workspaces", on: true)
+        attachScreenshot(named: "mac-restarted")
+        closeSettings()
+        try perform(stepsIn: steps, from: firstStep) { FileManager.default.fileExists(atPath: phoneFinishedFile) }
+    }
+
+    private func launchApp() {
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["PROGRAMA_UI_TEST_MODE"] = "1"
+        app.launch()
+        if !app.wait(for: .runningForeground, timeout: 10) { app.activate() }
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 20), "Expected the main window")
+    }
+
+    private func perform(stepsIn steps: String, from first: Int, until phoneFinished: () -> Bool) throws {
         // Quitting would take the connection the phone is using with it, so a failed step must not end the test.
         continueAfterFailure = true
-        for number in 1... {
+        for number in first... {
             let file = "\(steps)/\(number)"
             waitUntil(timeout: 600) { FileManager.default.fileExists(atPath: file) || phoneFinished() }
             guard let step = try? String(contentsOfFile: file, encoding: .utf8) else { break }
@@ -103,6 +132,7 @@ final class MobileAccessPairingUITests: XCTestCase {
             XCTAssertTrue(settings.buttons["Pair a Phone…"].waitForExistence(timeout: 20), "The phone is still paired")
             attachScreenshot(named: "mac-access-removed")
         case "pair":
+            if !settings.exists { openSettings(at: "integrations.iphoneConnection", search: "Mobile Access") }
             click("Pair a Phone…", in: settings, timeout: 10)
             click("Copy Pairing Code", in: settings, timeout: 45)
         case "expect-all-off":
@@ -137,6 +167,8 @@ final class MobileAccessPairingUITests: XCTestCase {
         let row = app.descendants(matching: .any).matching(identifier: "CommandPaletteResultRow.0").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), "Expected Open Review Panel in the palette")
         app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.buttons["Refresh diff"].waitForExistence(timeout: 30), "The Review panel did not open")
+        attachScreenshot(named: "mac-review-opened")
         XCTAssertTrue(text(file, in: app).waitForExistence(timeout: 30), "The Review panel does not show \(file)")
     }
 
@@ -180,9 +212,13 @@ final class MobileAccessPairingUITests: XCTestCase {
         button.click()
     }
 
+    /// Asks only text for its value. The value of a scroll bar is a number, and `CONTAINS` on a number throws
+    /// inside the app that is asked.
     private func text(_ text: String, in element: XCUIElement) -> XCUIElement {
-        element.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
+        let types = [XCUIElement.ElementType.staticText, .textView, .textField].map { NSNumber(value: $0.rawValue) }
+        return element.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@ OR (elementType IN %@ AND value CONTAINS %@)", text, types, text
+        )).firstMatch
     }
 
     private func checkEverythingIsOff() {
