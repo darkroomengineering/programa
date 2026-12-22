@@ -613,10 +613,20 @@ jobs:
           while IFS= read -r skip; do
             SKIP_ARGS+=("-skip-testing:programaUITests/${skip#!}")
           done < <(grep '^!' "$RUNNER_TEMP/ui-classes.txt" || true)
+          # Keyboard walkthroughs Tab through every control, which needs Full Keyboard Access.
+          # Other classes keep the runner's own setting.
+          KBD_MODE="$(defaults read -g AppleKeyboardUIMode 2>/dev/null || true)"
+          restore_kbd() {
+            if [ -n "$KBD_MODE" ]; then defaults write -g AppleKeyboardUIMode -int "$KBD_MODE"; else defaults delete -g AppleKeyboardUIMode 2>/dev/null || true; fi
+          }
           while IFS= read -r class; do
             pkill -x "Programa DEV" 2>/dev/null || true
             echo "== $class =="
             safe="${class//\//_}"
+            case "$class" in
+              *WalkthroughUITests*) defaults write -g AppleKeyboardUIMode -int 2 ;;
+              *) restore_kbd ;;
+            esac
             if xcodebuild -project GhosttyTabs.xcodeproj -scheme programa -configuration Debug \
               -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
               -disableAutomaticPackageResolution \
@@ -635,6 +645,7 @@ jobs:
             grep -E "^Test [Cc]ase .* (passed|failed)" "$LOG_DIR/$safe.log" | sed 's/^/    /' >> "$RESULTS" || true
             tail -5 "$LOG_DIR/$safe.log"
           done < <(grep -v '^!' "$RUNNER_TEMP/ui-classes.txt")
+          restore_kbd
           exit "$fail"
 
       - name: Summarize results

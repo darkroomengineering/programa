@@ -121,6 +121,7 @@ struct PendingReviewRow: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .singleKeyboardStop { onReopen(source) }
                         .disabled(isReopening)
                         .accessibilityIdentifier("PendingReviewSource.\(source.id)")
                         .accessibilityLabel(PendingReviewAccessibilityFormatter.rowLabel(for: item, source: source))
@@ -198,8 +199,8 @@ struct PendingReviewRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .singleKeyboardStop { onReopen(item.primarySource) }
         .disabled(isReopening)
-        .focusable()
         .onHover { hovering in isHovering = hovering }
         .accessibilityIdentifier("PendingReviewRow.\(item.id)")
         .accessibilityLabel(PendingReviewAccessibilityFormatter.rowLabel(for: item))

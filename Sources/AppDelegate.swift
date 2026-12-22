@@ -2639,6 +2639,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     ) -> Bool {
         guard let responder else { return true }
         if responder is NSWindow { return true }
+        // The notifications popover's content lives in the popover's window but is this
+        // window's first responder while the popover is open.
+        if notificationsPopoverController.holdsKeyboardFocus(responder) { return false }
         guard responderHasViableKeyRoutingOwner(responder, in: window) else {
             return true
         }
@@ -4228,6 +4231,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         notificationsPopoverController.isShown
     }
 
+    func notificationsPopoverHoldsKeyboardFocus(_ responder: NSResponder?) -> Bool {
+        notificationsPopoverController.holdsKeyboardFocus(responder)
+    }
+
     // MARK: - Agent status badges
     //
     // "Blocked" surfaces are surfaced in the menu bar as "N agents blocked" alongside the
@@ -4998,10 +5005,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         }
 
         // When the notifications popover is showing an empty state, consume plain typing
-        // so key presses do not leak through into the focused terminal.
+        // so key presses do not leak through into the focused terminal. With rows to act on,
+        // the popover's content holds keyboard focus and needs Tab and Space itself.
         if flags.isDisjoint(with: [.command, .control, .option]),
-           notificationsPopoverController.isShown,
-           (notificationStore?.notifications.isEmpty ?? false) {
+           notificationsPopoverController.isShowingEmptyState {
             return true
         }
 

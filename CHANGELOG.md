@@ -7,7 +7,7 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 ## [Unreleased]
 
 ### Added
-- **Waiting for You (macOS):** When an agent stops for your approval, Notifications lists what it wants to do, with Approve, Request Changes and Hold right there. The one that has waited longest is first. If your feedback could not reach the agent, the row tells you instead of disappearing.
+- **Waiting for You:** When an agent stops for your approval, Notifications lists what it wants to do, with Approve, Request Changes and Hold right there. The one that has waited longest is first. If your feedback could not reach the agent, the row tells you instead of disappearing.
 - **Group a mission's workspaces in the sidebar:** `programa workspace-parent --workspace <id> --parent <id>` nests one workspace under another, and `--clear` takes it out again. Closing the lead workspace leaves the others open, and groups come back after a relaunch.
 - **See why a mission is waiting:** The mission line in the sidebar has an icon and a color when it waits for a worker slot, waits for you, or is blocked.
 
