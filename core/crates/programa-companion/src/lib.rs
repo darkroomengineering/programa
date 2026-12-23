@@ -12,7 +12,8 @@
 //! length-prefixed frames to it with `programa_companion_push` until it calls
 //! `programa_companion_finish` (macOS's push and live terminal streams, which end their
 //! connection). `programa_companion_set_policy` says which peer
-//! may connect and whether a pairing code is open. `programa_companion_ticket` returns a
+//! may connect and whether a pairing code is open; a phone it no longer names is disconnected at
+//! once and told that it has no access. `programa_companion_ticket` returns a
 //! relay-only endpoint ticket for the pairing QR code, `programa_companion_qr` the QR modules
 //! of a text, and `programa_companion_close` shuts the endpoint down.
 
@@ -50,6 +51,11 @@ const ANSWER_DEADLINE: Duration = Duration::from_secs(60);
 const MAXIMUM_STREAMS: u32 = 8;
 /// Frames waiting for the network; a push past them is refused, not queued.
 const FRAME_BACKLOG: usize = 16;
+/// The code and reason a connection closes with when the phone on it isn't the paired one
+/// (MobileChatWire.accessRemovedCode and accessRemovedReason). Every other close has code 0 and no
+/// reason, which the phone reads as an ordinary lost connection.
+const ACCESS_REMOVED_CODE: u32 = 1;
+const ACCESS_REMOVED_REASON: &[u8] = b"programa.access-removed";
 /// How long a pairing ticket waits for the home relay.
 const RELAY_WAIT: Duration = Duration::from_secs(12);
 
@@ -91,9 +97,9 @@ pub struct Policy {
 }
 
 impl Policy {
-    /// Whether to start a handshake at all (macOS refuses before it knows the peer).
-    pub fn admits_any(&self) -> bool {
-        self.peer.is_some() || self.invitation
+    /// Whether this peer is the paired phone.
+    pub fn is_paired(&self, peer: &str) -> bool {
+        self.peer.as_deref() == Some(peer)
     }
 
     /// Whether this peer may send a request.
@@ -108,10 +114,47 @@ impl Policy {
 struct Shared {
     policy: Mutex<Policy>,
     pending: Mutex<HashMap<u64, mpsc::Sender<Reply>>>,
+    /// Every connection being served, by a number of its own.
+    connections: Mutex<HashMap<u64, Connection>>,
     next: AtomicU64,
     admissions: AtomicUsize,
     callback: RequestCallback,
     context: usize,
+}
+
+impl Shared {
+    /// Changes who may connect. The phone that was paired until now is disconnected at once.
+    fn set_policy(&self, policy: Policy) -> bool {
+        let Ok(mut current) = self.policy.lock() else {
+            return false;
+        };
+        let previous = std::mem::replace(&mut *current, policy);
+        let removed = previous.peer.filter(|peer| !current.is_paired(peer));
+        drop(current);
+        let (Some(removed), Ok(connections)) = (removed, self.connections.lock()) else {
+            return true;
+        };
+        for connection in connections.values() {
+            if connection.remote_id().to_string() == removed {
+                self.end(connection);
+            }
+        }
+        true
+    }
+
+    /// Closes a connection. A phone that isn't the paired one hears that it has no access.
+    fn end(&self, connection: &Connection) {
+        let peer = connection.remote_id().to_string();
+        let paired = self
+            .policy
+            .lock()
+            .map_or(true, |policy| policy.is_paired(&peer));
+        if paired {
+            connection.close(VarInt::from_u32(0), b"");
+        } else {
+            connection.close(VarInt::from_u32(ACCESS_REMOVED_CODE), ACCESS_REMOVED_REASON);
+        }
+    }
 }
 
 pub struct Host {
@@ -146,6 +189,7 @@ impl Host {
         let shared = Arc::new(Shared {
             policy: Mutex::new(Policy::default()),
             pending: Mutex::new(HashMap::new()),
+            connections: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
             admissions: AtomicUsize::new(0),
             callback,
@@ -155,9 +199,9 @@ impl Host {
         let state = shared.clone();
         runtime.spawn(async move {
             while let Some(incoming) = accepting.accept().await {
-                let policy = state.policy.lock().map(|p| p.clone()).unwrap_or_default();
-                let admitted = state.admissions.load(Ordering::SeqCst);
-                if !policy.admits_any() || admitted >= MAXIMUM_ADMISSIONS {
+                // Which phone is calling is known only after the handshake, and one that was
+                // removed must hear so.
+                if state.admissions.load(Ordering::SeqCst) >= MAXIMUM_ADMISSIONS {
                     incoming.refuse();
                     continue;
                 }
@@ -257,9 +301,16 @@ async fn serve(incoming: Incoming, shared: &Arc<Shared>) {
     let Ok(Some(connection)) = connected else {
         return;
     };
-    let _ = streams(&connection, shared, deadline).await;
+    let id = shared.next.fetch_add(1, Ordering::SeqCst);
+    if let Ok(mut connections) = shared.connections.lock() {
+        connections.insert(id, connection.clone());
+    }
     // Connection failures can contain dial strings and peer identifiers, so none are kept.
-    connection.close(VarInt::from_u32(0), b"");
+    let _ = streams(&connection, shared, deadline).await;
+    if let Ok(mut connections) = shared.connections.lock() {
+        connections.remove(&id);
+    }
+    shared.end(&connection);
 }
 
 /// What became of one stream.
@@ -272,7 +323,8 @@ enum Outcome {
 
 /// Serves the connection's streams one at a time, as macOS: the first must open before the
 /// connection deadline, each later one within the idle deadline, and a stream the app kept
-/// open ends the connection.
+/// open ends the connection. A phone that is not paired gets the connection deadline in all,
+/// however many requests it sends.
 async fn streams(connection: &Connection, shared: &Arc<Shared>, deadline: Instant) -> Option<()> {
     if connection.alpn() != ALPN {
         return None;
@@ -296,7 +348,10 @@ async fn streams(connection: &Connection, shared: &Arc<Shared>, deadline: Instan
         .ok()?
         .ok()?;
         match exchange(connection, shared, &peer, &payload, send).await? {
-            Outcome::Answered => limit = Instant::now() + IDLE_DEADLINE,
+            Outcome::Answered if shared.policy.lock().ok()?.is_paired(&peer) => {
+                limit = Instant::now() + IDLE_DEADLINE;
+            }
+            Outcome::Answered => {}
             Outcome::Streamed => return Some(()),
         }
     }
@@ -466,14 +521,15 @@ pub unsafe extern "C" fn programa_companion_set_policy(
         let Ok(text) = std::str::from_utf8(bytes) else {
             return STATUS_ERROR;
         };
-        let Ok(mut policy) = host.shared.policy.lock() else {
-            return STATUS_ERROR;
-        };
-        *policy = Policy {
+        let policy = Policy {
             peer: (!text.is_empty()).then(|| text.to_owned()),
             invitation,
         };
-        STATUS_OK
+        if host.shared.set_policy(policy) {
+            STATUS_OK
+        } else {
+            STATUS_ERROR
+        }
     }))
     .unwrap_or(STATUS_ERROR)
 }
@@ -619,22 +675,22 @@ pub unsafe extern "C" fn programa_companion_close(handle: *mut c_void) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use iroh::endpoint::ConnectionError;
 
     #[test]
     fn policy_admits_the_paired_phone_or_a_live_invitation() {
         let closed = Policy::default();
-        assert!(!closed.admits_any());
-        assert!(!closed.admits("a"));
+        assert!(!closed.admits("a") && !closed.is_paired("a"));
         let inviting = Policy {
             peer: None,
             invitation: true,
         };
-        assert!(inviting.admits_any() && inviting.admits("a"));
+        assert!(inviting.admits("a") && !inviting.is_paired("a"));
         let paired = Policy {
             peer: Some("a".into()),
             invitation: false,
         };
-        assert!(paired.admits("a") && !paired.admits("b"));
+        assert!(paired.admits("a") && paired.is_paired("a") && !paired.admits("b"));
         // A paired phone is not replaced by a new invitation.
         let both = Policy {
             peer: Some("a".into()),
@@ -689,21 +745,16 @@ mod tests {
         unsafe { programa_companion_respond(handle, request, bytes.as_ptr(), bytes.len()) };
     }
 
-    #[test]
-    fn a_paired_phone_gets_its_answer_and_others_are_refused() {
+    /// A host that echoes each request, and its address on the loopback interface, so a test needs
+    /// no relay.
+    fn echo_host(secret: u8) -> (*mut c_void, EndpointAddr) {
         let slot: &'static Mutex<usize> = Box::leak(Box::new(Mutex::new(0)));
         let handle = unsafe {
-            programa_companion_start([3u8; 32].as_ptr(), echo, slot as *const _ as *mut c_void)
+            programa_companion_start([secret; 32].as_ptr(), echo, slot as *const _ as *mut c_void)
         };
         assert!(!handle.is_null());
         *slot.lock().unwrap() = handle as usize;
         let host = unsafe { host(handle) }.unwrap();
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        let phone_key = SecretKey::from_bytes(&[9; 32]);
-        let stranger_key = SecretKey::from_bytes(&[10; 32]);
-        let phone = phone_key.public().to_string();
-        unsafe { programa_companion_set_policy(handle, phone.as_ptr(), phone.len(), false) };
-        // Dial over the loopback address, so the test needs no relay.
         let port = host
             .endpoint
             .bound_sockets()
@@ -711,22 +762,95 @@ mod tests {
             .find(|socket| socket.is_ipv4())
             .unwrap()
             .port();
-        let target = EndpointAddr::from_parts(
-            host.endpoint.id(),
-            [TransportAddr::Ip(std::net::SocketAddr::from((
-                [127, 0, 0, 1],
-                port,
-            )))],
+        let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        let target = EndpointAddr::from_parts(host.endpoint.id(), [TransportAddr::Ip(address)]);
+        (handle, target)
+    }
+
+    async fn phone_endpoint(key: &SecretKey) -> Endpoint {
+        Endpoint::builder(presets::Minimal)
+            .secret_key(key.clone())
+            .relay_mode(RelayMode::Disabled)
+            .bind()
+            .await
+            .unwrap()
+    }
+
+    /// The code and reason the host closed this connection with.
+    async fn closed_with(connection: &Connection) -> (u64, Vec<u8>) {
+        match tokio::time::timeout(Duration::from_secs(10), connection.closed()).await {
+            Ok(ConnectionError::ApplicationClosed(close)) => {
+                (close.error_code.into_inner(), close.reason.to_vec())
+            }
+            other => panic!("the host did not close the connection: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_removed_phone_hears_it_at_once_and_when_it_reconnects() {
+        let (handle, target) = echo_host(4);
+        let key = SecretKey::from_bytes(&[11; 32]);
+        let phone = key.public().to_string();
+        let set_peer = |peer: &str| unsafe {
+            programa_companion_set_policy(handle, peer.as_ptr(), peer.len(), false)
+        };
+        let removed = (
+            u64::from(ACCESS_REMOVED_CODE),
+            ACCESS_REMOVED_REASON.to_vec(),
         );
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let client = phone_endpoint(&key).await;
+            set_peer(&phone);
+            let connection = client.connect(target.clone(), ALPN).await.unwrap();
+            let (mut send, mut recv) = connection.open_bi().await.unwrap();
+            send.write_all(b"{}").await.unwrap();
+            send.finish().unwrap();
+            recv.read_to_end(MAXIMUM_RESPONSE_BYTES).await.unwrap();
+            // The same phone again changes nothing for it.
+            set_peer(&phone);
+            assert!(connection.close_reason().is_none());
+            set_peer("");
+            assert_eq!(closed_with(&connection).await, removed);
+            let again = client.connect(target.clone(), ALPN).await.unwrap();
+            assert_eq!(closed_with(&again).await, removed);
+            client.close().await;
+        });
+        unsafe { programa_companion_close(handle) };
+    }
+
+    #[test]
+    fn a_paired_phone_hears_an_ordinary_close_when_the_host_stops() {
+        let (handle, target) = echo_host(5);
+        let key = SecretKey::from_bytes(&[12; 32]);
+        let phone = key.public().to_string();
+        unsafe { programa_companion_set_policy(handle, phone.as_ptr(), phone.len(), false) };
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (client, connection) = runtime.block_on(async {
+            let client = phone_endpoint(&key).await;
+            let connection = client.connect(target, ALPN).await.unwrap();
+            // Admitted once a stream opens, so the host holds the connection before it stops.
+            drop(connection.open_bi().await.unwrap());
+            (client, connection)
+        });
+        unsafe { programa_companion_close(handle) };
+        runtime.block_on(async {
+            assert_eq!(closed_with(&connection).await, (0, Vec::new()));
+            client.close().await;
+        });
+    }
+
+    #[test]
+    fn a_paired_phone_gets_its_answer_and_others_are_refused() {
+        let (handle, target) = echo_host(3);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let phone_key = SecretKey::from_bytes(&[9; 32]);
+        let stranger_key = SecretKey::from_bytes(&[10; 32]);
+        let phone = phone_key.public().to_string();
+        unsafe { programa_companion_set_policy(handle, phone.as_ptr(), phone.len(), false) };
         let ask = |key: SecretKey| {
             let target = target.clone();
             runtime.block_on(async move {
-                let client = Endpoint::builder(presets::Minimal)
-                    .secret_key(key)
-                    .relay_mode(RelayMode::Disabled)
-                    .bind()
-                    .await
-                    .unwrap();
+                let client = phone_endpoint(&key).await;
                 let result = tokio::time::timeout(Duration::from_secs(10), async {
                     let connection = client.connect(target, ALPN).await.ok()?;
                     let mut answers = Vec::new();

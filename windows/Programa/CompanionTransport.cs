@@ -48,7 +48,8 @@ internal sealed partial class CompanionTransport : IDisposable
         }
     }
 
-    /// <summary>Who may connect: the paired phone's id (null for none) and whether a pairing code is open.</summary>
+    /// <summary>Who may connect: the paired phone's id (null for none) and whether a pairing code is open.
+    /// The phone that was paired until now is disconnected at once and told that it has no access.</summary>
     internal unsafe void SetPolicy(string? peer, bool invitation)
     {
         if (_handle == 0) return;
