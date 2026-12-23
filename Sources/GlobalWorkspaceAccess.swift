@@ -239,12 +239,17 @@ final class GlobalWorkspaceAccess {
 
     /// Types `input` into a terminal the way `surface.send_text`, `send_key` and `send_paste` do: no app activation and
     /// no focus change. Refused for a gone or private terminal, and while a sign-in or a password prompt is up.
+    /// A terminal that has not started is started and the input refused: it would be typed at the start, unchecked.
     /// Input that answers `promptID` is refused once that prompt is gone and while the person types at it
     /// (`GlobalChatAnswerGate`).
     func deliver(_ input: LiveTerminalInput, id: UUID, workspaceID: UUID, surfaceID: UUID, promptID: UUID? = nil) -> Bool {
         if deliveredInputs.contains(id) { return true }
         guard input.isAcceptable, let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)),
               !isLocked(panel) else { return false }
+        guard panel.surface.surface != nil else {
+            panel.surface.requestBackgroundSurfaceStartIfNeeded()
+            return false
+        }
         if let promptID {
             guard isShowing(promptID: promptID, workspaceID: workspaceID, surfaceID: surfaceID),
                   !GlobalChatAnswerGate.refuses(panel.surface.draftGate) else { return false }
@@ -257,10 +262,9 @@ final class GlobalWorkspaceAccess {
             _ = controller.v2DeliverSocketText(text, to: panel, reason: "phone.terminalInput")
             controller.v2NoteSocketSubmit(text: text, terminalPanel: panel)
         case let .paste(text):
-            let attached = panel.surface.surface != nil
             panel.surface.sendPaste(text)
             panel.surface.noteDraftEvent(.socketWriteDelivered)
-            if attached { panel.surface.forceRefresh(reason: "phone.terminalInput") }
+            panel.surface.forceRefresh(reason: "phone.terminalInput")
         case let .key(key):
             guard controller.v2DeliverNamedKey(key.name, to: panel, reason: "phone.terminalInput") else { return false }
             controller.v2NoteSocketSubmit(text: "", keys: [key.name], terminalPanel: panel)
