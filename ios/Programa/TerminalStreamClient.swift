@@ -28,6 +28,9 @@ extension CompanionClient {
                         case .disabled:
                             await onRefused()
                             throw CompanionIssue.unreachable
+                        case .unavailable where await engine.hasPublished:
+                            // The Mac started the terminal's output over. The next answer says whether it is still there.
+                            continue
                         case .closed, .unavailable, .other:
                             continuation.yield(.end(.unavailable))
                             continuation.finish()
