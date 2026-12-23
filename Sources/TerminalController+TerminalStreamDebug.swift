@@ -1,6 +1,7 @@
 // debug.terminal_stream.* handlers: attach, read and detach a terminal's raw output journal
-// (`TerminalStreamHub`), and open, receive, allow, input and close a stream that has this process
-// for a phone (`TerminalStreamLoopback`). DEBUG-only; nothing reaches them in release builds.
+// (`TerminalStreamHub`), open, receive, allow, input and close a stream that has this process
+// for a phone (`TerminalStreamLoopback`), and view a terminal the way a phone without a stream does.
+// DEBUG-only; nothing reaches them in release builds.
 import Foundation
 
 extension TerminalController {
@@ -148,6 +149,29 @@ extension TerminalController {
                     .text(text), id: UUID(), workspaceID: workspace.id, surfaceID: surfaceId
                 )
                 return .ok(["delivered": delivered])
+            }
+        }
+    }
+
+    /// What the phone's live view and preview get for a terminal. Runs on the main actor, like both.
+    nonisolated func v2DebugTerminalStreamView(params: [String: Any]) -> V2CallResult {
+        v2MainSync {
+            switch v2DebugTerminalStreamPanel(params: params) {
+            case .failed(let error): return error
+            case .resolved(let (workspace, surfaceId)):
+                let access = GlobalWorkspaceAccess.shared
+                let live: (state: String, text: String?) = switch access.liveScreen(workspaceID: workspace.id, surfaceID: surfaceId) {
+                case let .screen(screen): ("screen", screen.text)
+                case .heartbeat: ("heartbeat", nil)
+                case let .end(reason): (reason.rawValue, nil)
+                }
+                let preview = access.terminal(workspaceID: workspace.id, surfaceID: surfaceId)?.text
+                return .ok([
+                    "live": live.state,
+                    "live_text": v2OrNull(live.text),
+                    "preview_text": v2OrNull(preview),
+                    "locked": access.isShowingAuthPrompt(workspaceID: workspace.id, surfaceID: surfaceId),
+                ])
             }
         }
     }

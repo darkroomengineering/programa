@@ -85,6 +85,7 @@ enum V2MethodNames {
     static let debugTerminalStreamOpen = "debug.terminal_stream.open"
     static let debugTerminalStreamRead = "debug.terminal_stream.read"
     static let debugTerminalStreamReceive = "debug.terminal_stream.receive"
+    static let debugTerminalStreamView = "debug.terminal_stream.view"
     static let debugTerminals = "debug.terminals"
     static let debugType = "debug.type"
     static let debugWindowScreenshot = "debug.window.screenshot"
@@ -239,6 +240,7 @@ enum V2MethodNames {
         "debug.terminal_stream.detach",
         "debug.terminal_stream.input",
         "debug.terminal_stream.open",
+        "debug.terminal_stream.view",
         "feedback.open",
         "layout.apply",
         "layout.save",

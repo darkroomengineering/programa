@@ -2799,6 +2799,40 @@
       },
       "threading": "off_main"
     },
+    "debug.terminal_stream.view": {
+      "auth_required": true,
+      "debug_only": true,
+      "description": "DEBUG-build-only introspection and simulation. Returns what a phone's live view and preview of a terminal get, and whether the terminal is locked to the desktop.",
+      "errors": [
+        "invalid_params",
+        "not_found",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2DebugTerminalStreamView",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "window_id": {
+            "format": "window:N",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "main"
+    },
     "debug.terminals": {
       "auth_required": true,
       "debug_only": true,
