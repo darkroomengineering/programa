@@ -100,9 +100,11 @@ public static class Program
             _ = Task.Delay(TimeSpan.FromSeconds(SmokeWatchdogSeconds)).ContinueWith(_ =>
             {
 #if PROGRAMA_WALKTHROUGHS
-                if (Walkthrough.Current is not null)
+                if (Walkthrough.Current is { } walkthrough)
                 {
                     LaunchLog.Write(WalkthroughRun.DescribeStall());
+                    // Should this hang as well, the runner kills the process a minute later; the line above is already written.
+                    WalkthroughRun.DumpStacks(walkthrough);
                     // Environment.Exit can itself wait on whatever is stuck, so this process ends outright.
                     using var self = System.Diagnostics.Process.GetCurrentProcess();
                     self.Kill();

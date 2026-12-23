@@ -132,19 +132,27 @@ internal static partial class LeftoverReaper
     /// <summary>Records and joins what already runs under the shell, parents first.</summary>
     private static void Adopt(Watched watched)
     {
-        var processes = ProcessTree.Snapshot();
-        var queue = new Queue<uint>([watched.Lineage.Shell]);
+        Descend(watched.Lineage.Shell, ProcessTree.Snapshot(), pid =>
+        {
+            if (Describe(pid) is not { } child) return false;
+            lock (watched.Lineage) watched.Lineage.Started(pid, child.Parent, child.Started, child.Name);
+            var handle = OpenProcess(SetQuota | Terminate, false, pid);
+            if (handle != 0) { AssignProcessToJobObject(watched.Job, handle); CloseHandle(handle); }
+            return true;
+        });
+    }
+
+    /// <summary>Visits what runs under the shell, each process once and parents first; one whose <paramref name="visit"/> returns false hides what is under it.
+    /// Parent links can form a ring: once the shell's parent exits, Windows may give its pid to something the shell started.</summary>
+    internal static void Descend(uint shell, IReadOnlyDictionary<uint, ProcessTree.ProcessInfo> processes, Func<uint, bool> visit)
+    {
+        var queue = new Queue<uint>([shell]);
+        var seen = new HashSet<uint> { shell };
         while (queue.Count > 0)
         {
             var parent = queue.Dequeue();
             foreach (var (pid, process) in processes)
-            {
-                if (process.Parent != parent || pid == parent || Describe(pid) is not { } child) continue;
-                lock (watched.Lineage) watched.Lineage.Started(pid, child.Parent, child.Started, child.Name);
-                var handle = OpenProcess(SetQuota | Terminate, false, pid);
-                if (handle != 0) { AssignProcessToJobObject(watched.Job, handle); CloseHandle(handle); }
-                queue.Enqueue(pid);
-            }
+                if (process.Parent == parent && seen.Add(pid) && visit(pid)) queue.Enqueue(pid);
         }
     }
 
