@@ -2521,6 +2521,38 @@
       },
       "threading": "off_main"
     },
+    "debug.terminal_stream.allow": {
+      "auth_required": true,
+      "debug_only": true,
+      "description": "DEBUG-build-only introspection and simulation. Turns the permission of an open terminal stream on or off.",
+      "errors": [
+        "invalid_params",
+        "not_found"
+      ],
+      "focus_intent": false,
+      "handler": "v2DebugTerminalStreamAllow",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "stream_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stream_id",
+          "allowed"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "main"
+    },
     "debug.terminal_stream.attach": {
       "auth_required": true,
       "debug_only": true,
@@ -2556,6 +2588,34 @@
       },
       "threading": "main"
     },
+    "debug.terminal_stream.close": {
+      "auth_required": true,
+      "debug_only": true,
+      "description": "DEBUG-build-only introspection and simulation. Closes an open terminal stream the way a disconnecting phone does.",
+      "errors": [
+        "invalid_params",
+        "not_found"
+      ],
+      "focus_intent": false,
+      "handler": "v2DebugTerminalStreamClose",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "stream_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stream_id"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
     "debug.terminal_stream.detach": {
       "auth_required": true,
       "debug_only": true,
@@ -2570,6 +2630,88 @@
       "params": {
         "additionalProperties": false,
         "properties": {
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "window_id": {
+            "format": "window:N",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "main"
+    },
+    "debug.terminal_stream.input": {
+      "auth_required": true,
+      "debug_only": true,
+      "description": "DEBUG-build-only introspection and simulation. Types text into a terminal through the phone's input path and returns whether it was delivered.",
+      "errors": [
+        "invalid_params",
+        "not_found",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2DebugTerminalStreamInput",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "surface_id": {
+            "format": "surface:N",
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "window_id": {
+            "format": "window:N",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "workspace:N",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "main"
+    },
+    "debug.terminal_stream.open": {
+      "auth_required": true,
+      "debug_only": true,
+      "description": "DEBUG-build-only introspection and simulation. Opens a phone's raw terminal stream with this process as the phone, optionally from a resume point, and returns its stream_id.",
+      "errors": [
+        "invalid_params",
+        "not_found",
+        "unavailable"
+      ],
+      "focus_intent": false,
+      "handler": "v2DebugTerminalStreamOpen",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "resume_epoch": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "resume_offset": {
+            "type": "integer"
+          },
           "surface_id": {
             "format": "surface:N",
             "type": "string"
@@ -2618,6 +2760,37 @@
         "required": [
           "surface_id",
           "offset"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "object"
+      },
+      "threading": "off_main"
+    },
+    "debug.terminal_stream.receive": {
+      "auth_required": true,
+      "debug_only": true,
+      "description": "DEBUG-build-only introspection and simulation. Takes the next bytes a phone would receive on an open terminal stream, as base64, with the stream's status and the duration and size of each snapshot taken for it.",
+      "errors": [
+        "invalid_params",
+        "not_found"
+      ],
+      "focus_intent": false,
+      "handler": "v2DebugTerminalStreamReceive",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "max": {
+            "type": "integer"
+          },
+          "stream_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stream_id"
         ],
         "type": "object"
       },

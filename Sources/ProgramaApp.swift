@@ -437,6 +437,14 @@ struct programaApp: App {
                     String(localized: "debug.devBuildBanner.show", defaultValue: "Show Dev Build Banner"),
                     isOn: $showSidebarDevBuildBanner
                 )
+                Toggle(
+                    String(localized: "debug.menu.streamTerminals", defaultValue: "Stream Raw Terminal Output to Phone"),
+                    isOn: Binding(
+                        get: { MobileChatCompanionModel.shared.streamTerminals },
+                        set: { MobileChatCompanionModel.shared.streamTerminals = $0 }
+                    )
+                )
+                .disabled(!MobileChatCompanionModel.shared.viewWorkspaces)
 
                 Divider()
 

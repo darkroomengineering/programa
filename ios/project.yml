@@ -18,6 +18,8 @@ targets:
       - ../MobileChat/GlobalChatDiff.swift
       - ../MobileChat/LiveTerminalWire.swift
       - ../MobileChat/LiveTerminalView.swift
+      - ../MobileChat/TerminalStreamWire.swift
+      - ../MobileChat/TerminalStreamReceiver.swift
       - ../MobileChat/TerminalPromptParser.swift
       - ../MobileChat/SendKey.swift
     dependencies:

@@ -171,6 +171,7 @@ final class MobileChatCompanionModel {
         var controlWorkspaces: Bool?
         var shareGlobalChat: Bool?
         var shareBrowserControl: Bool?
+        var streamTerminals: Bool?
         var workspaceScope: WorkspaceScope?
         var pairingID: String?
         var writeID: UUID?
@@ -186,6 +187,7 @@ final class MobileChatCompanionModel {
             case controlWorkspaces
             case shareGlobalChat
             case shareBrowserControl
+            case streamTerminals
             case workspaceScope
             case pairingID
             case writeID
@@ -205,6 +207,7 @@ final class MobileChatCompanionModel {
             enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
             shareGlobalChat = try container.decodeIfPresent(Bool.self, forKey: .shareGlobalChat)
             shareBrowserControl = try container.decodeIfPresent(Bool.self, forKey: .shareBrowserControl)
+            streamTerminals = try container.decodeIfPresent(Bool.self, forKey: .streamTerminals)
             workspaceScope = try container.decodeIfPresent(WorkspaceScope.self, forKey: .workspaceScope)
             pairingID = try container.decodeIfPresent(String.self, forKey: .pairingID)
             writeID = try container.decodeIfPresent(UUID.self, forKey: .writeID)
@@ -237,6 +240,7 @@ final class MobileChatCompanionModel {
             try container.encode(controlWorkspaces ?? false, forKey: .controlWorkspaces)
             try container.encodeIfPresent(shareGlobalChat, forKey: .shareGlobalChat)
             try container.encodeIfPresent(shareBrowserControl, forKey: .shareBrowserControl)
+            try container.encodeIfPresent(streamTerminals, forKey: .streamTerminals)
             try container.encodeIfPresent(workspaceScope, forKey: .workspaceScope)
             try container.encodeIfPresent(pairingID, forKey: .pairingID)
             try container.encodeIfPresent(writeID, forKey: .writeID)
@@ -247,6 +251,7 @@ final class MobileChatCompanionModel {
             let legacy = enabled && pairing != nil && pairing?.enrollmentID == nil && pairingID == nil && migratedFromLegacy
             if !enabled || pairing?.id != pairingID || legacy {
                 shareBrowserControl = false
+                streamTerminals = nil
             }
             if !legacy && (!enabled || pairing == nil || pairing?.id != pairingID) {
                 viewWorkspaces = false
@@ -260,6 +265,9 @@ final class MobileChatCompanionModel {
             if shareGlobalChat != true || controlWorkspaces != true {
                 shareBrowserControl = false
             }
+            if viewWorkspaces != true {
+                streamTerminals = nil
+            }
             pairingID = pairing?.id
             migratedFromLegacy = false
         }
@@ -271,6 +279,9 @@ final class MobileChatCompanionModel {
             }
             if value.pairingID == nil || value.shareGlobalChat != true || value.controlWorkspaces != true {
                 value.shareBrowserControl = false
+            }
+            if value.pairingID == nil || value.viewWorkspaces != true {
+                value.streamTerminals = nil
             }
             return value
         }
@@ -376,6 +387,11 @@ final class MobileChatCompanionModel {
         if saved.shareBrowserControl == true {
             names.append(String(localized: "mobileChat.shareBrowserControl", defaultValue: "Allow Browsee Control"))
         }
+#if DEBUG
+        if saved.streamTerminals == true {
+            names.append(String(localized: "debug.menu.streamTerminals", defaultValue: "Stream Raw Terminal Output to Phone"))
+        }
+#endif
         return names
     }
 
@@ -530,6 +546,23 @@ final class MobileChatCompanionModel {
             MobileChatChangeSignal.shared.note(.global, .workspaces)
         }
     }
+
+    /// Whether the phone may follow a terminal's raw output. Unlike what `viewWorkspaces` shows, it can't be redacted.
+    /// Its only switch is in the Debug menu, and release builds never allow it.
+#if DEBUG
+    var streamTerminals: Bool {
+        get { viewWorkspaces && configuration.streamTerminals == true }
+        set {
+            guard viewWorkspaces, streamTerminals != newValue else { return }
+            var next = configuration
+            next.streamTerminals = newValue ? true : nil
+            save(next, revertingTo: newValue ? configuration : nil)
+            MobileChatChangeSignal.shared.note(.list, .workspaces, .global)
+        }
+    }
+#else
+    var streamTerminals: Bool { false }
+#endif
 
     var workspaceScope: WorkspaceScope {
         get { configuration.workspaceScope ?? .allowedFolders }
@@ -713,6 +746,13 @@ final class MobileChatCompanionModel {
                     return .failure(self.shareGlobalChat ? .unavailable : .disabled)
                 }
                 return reply.forPhone(sharingTasks: self.controlWorkspaces)
+            }, offersTerminalStream: { [weak self] owner in
+                self?.maySeeRawOutput(owner, serviceID: id) ?? false
+            }, terminalSource: { [weak self] owner, workspaceID, surfaceID in
+                guard let self, self.maySeeRawOutput(owner, serviceID: id) else { return nil }
+                return TerminalStreamSurfaceSource(workspaceID: workspaceID, surfaceID: surfaceID) { [weak self] in
+                    self?.maySeeRawOutput(owner, serviceID: id) ?? false
+                }
             }) { [weak self] device in
                 self?.deviceChanged(device, serviceID: id)
             }
@@ -739,6 +779,10 @@ final class MobileChatCompanionModel {
             service = .stopped
             issue = .start
         }
+    }
+
+    private func maySeeRawOutput(_ owner: String, serviceID: UUID) -> Bool {
+        activeConnectionID == serviceID && pairing?.id == owner && streamTerminals
     }
 
     /// The configured folders/repositories in Task Access.
@@ -1054,9 +1098,13 @@ final class MobileChatCompanionModel {
         let next = proposed.limitingPermissions
         let restricted = fallback?.limitingPermissions
         if invalidateRequests { accessRevision.revoke() }
+        let wasStreaming = streamTerminals
         defer {
             if invalidateRequests {
                 accessRevision = GlobalProviderAuthorization(browserAccess: configuration.shareBrowserControl == true)
+            }
+            if wasStreaming, !streamTerminals, case .running(let connection) = service {
+                Task { await connection.host.endTerminalStream() }
             }
         }
         if let verified = persist(next) {

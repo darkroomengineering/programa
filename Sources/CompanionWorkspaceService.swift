@@ -307,7 +307,8 @@ final class CompanionWorkspaceService {
             canManagePanes: canControl,
             canManagePorts: canControl,
             supportsPush: true,
-            supportsLiveTerminal: true
+            supportsLiveTerminal: true,
+            supportsTerminalStream: MobileChatCompanionModel.shared.streamTerminals ? true : nil
         )
 
         let globalWorkspaces = workspaces.snapshot()

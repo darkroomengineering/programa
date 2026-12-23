@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """
 Measuring instrument (not a regression gate): does the terminal output journal ("the tap",
-Sources/TerminalStreamHub.swift) slow typing?
+Sources/TerminalStreamHub.swift) or the phone stream that reads it slow typing?
 
-One focused terminal in one app instance, measured on two sides:
+One focused terminal in one app instance, measured on three sides:
   A: tap detached, which is what every user has.
   B: tap attached, with a separate process draining the journal at 30 Hz.
+  C: a phone stream open, so the app's send loop reads the journal and checks the terminal on the
+     main actor, with a separate process taking what it sends at 30 Hz.
 
-Two workloads, because the tap's cost scales with output bytes: a quiet prompt, and the same pane
-with a background printer writing at a fixed rate. Each workload runs one discarded A/B pair, then
-5 alternating pairs (A, B, A, B, ...) of 180 key events.
+Two workloads, because the cost scales with output bytes: a quiet prompt, and the same pane with a
+background printer writing at a fixed rate. Each workload runs one discarded round, then 5
+alternating rounds (A, B, C, A, B, C, ...) of 180 key events a side.
 
 Every key is timed twice from the same start:
   command: until `debug.shortcut.simulate` replies, so the round trip through the main actor. The
@@ -21,7 +23,7 @@ Keys cycle through the alphabet and the printer prints only digits, as plain scr
 only append, so a key has echoed once its letter is the last letter on screen, even when the tty
 puts the echo in the middle of a printed line.
 
-Report only: it exits non-zero when the measurement is broken (the tap could not attach, side B
+Report only: it exits non-zero when the measurement is broken (the tap could not attach, side B or C
 drained no bytes, a key was not echoed), never because of a latency number.
 """
 
@@ -52,7 +54,7 @@ from test_workspace_churn_up_arrow_lag import (  # noqa: E402
 )
 from v2_support import RawSocketClient, must, resolve_target_socket, wait_for  # noqa: E402
 
-PAIRS = 5
+ROUNDS = 5
 KEY_EVENTS = 180
 WARMUP_KEYS = 5
 KEYS = string.ascii_lowercase
@@ -101,7 +103,7 @@ class Workload:
 
 
 def verdict(a: list[float], b: list[float]) -> str:
-    """Only a B range that clears A's range entirely counts as a difference."""
+    """Only a range that clears A's range entirely counts as a difference."""
     if min(b) > max(a):
         return "slower"
     if max(b) < min(a):
@@ -149,26 +151,34 @@ def print_load(control_dir: Path) -> int:
     return 0
 
 
-# The 30 Hz reader, in its own process so its work never competes with the key timer for the GIL.
+# The 30 Hz reader of sides B and C, in its own process so its work never competes with the key timer for the GIL.
 
 
-def drain_journal(socket_path: str, surface_id: str, offset: int, conn: Connection) -> None:
+def drain(socket_path: str, surface_id: str, offset: int, stream_id: str, conn: Connection) -> None:
+    """Reads the journal from `offset`, or takes what the stream sends when `stream_id` is set."""
     drained = reads = overruns = 0
     try:
         with RawSocketClient(socket_path) as raw:
             started = time.monotonic()
             while True:
-                res = raw.call(
-                    "debug.terminal_stream.read",
-                    {"surface_id": surface_id, "offset": offset, "max": READ_MAX_BYTES},
-                )
                 reads += 1
-                if res["overrun"]:
-                    overruns += 1
-                    offset = int(res["oldest"])
-                else:
+                if stream_id:
+                    res = raw.call("debug.terminal_stream.receive", {"stream_id": stream_id, "max": READ_MAX_BYTES})
+                    must(res["status"] == "streaming", f"the stream ended: {res['status']}")
                     drained += len(base64.b64decode(res["base64"]))
-                    offset = int(res["next"])
+                    # Every snapshot after the first replaces output the stream could not follow.
+                    overruns = max(0, len(res["snapshot_ms"]) - 1)
+                else:
+                    res = raw.call(
+                        "debug.terminal_stream.read",
+                        {"surface_id": surface_id, "offset": offset, "max": READ_MAX_BYTES},
+                    )
+                    if res["overrun"]:
+                        overruns += 1
+                        offset = int(res["oldest"])
+                    else:
+                        drained += len(base64.b64decode(res["base64"]))
+                        offset = int(res["next"])
                 if reads == 1:
                     conn.send({"ready": True})
                 if conn.poll(max(0.0, started + reads / READER_HZ - time.monotonic())):
@@ -260,31 +270,44 @@ class Harness:
     def run_attached(self) -> Run:
         with always(self.detach):
             attached = self.raw.call("debug.terminal_stream.attach", self.target)
-            context = multiprocessing.get_context("spawn")
-            conn, child_conn = context.Pipe()
-            reader = context.Process(
-                target=drain_journal,
-                args=(self.socket_path, self.surface_id, int(attached["end"]), child_conn),
-                daemon=True,
-            )
-            reader.start()
-            try:
-                receive_from_reader(conn)
-                ms, text_read_ms = self.burst()
-                conn.send("stop")
-                drained = DrainTotals(**receive_from_reader(conn))
-            finally:
-                reader.terminate()
-                reader.join(timeout=5.0)
-        must(drained.bytes > 0, "side B drained no bytes: the tap did not see the pane's output")
-        return Run("B", ms, text_read_ms, drained)
+            return self.run_drained("B", int(attached["end"]), "")
+
+    def run_streamed(self) -> Run:
+        stream_id = str(self.raw.call("debug.terminal_stream.open", self.target)["stream_id"])
+
+        def close() -> None:
+            with RawSocketClient(self.socket_path) as raw:
+                raw.call("debug.terminal_stream.close", {"stream_id": stream_id})
+
+        with always(close):
+            return self.run_drained("C", 0, stream_id)
+
+    def run_drained(self, side: str, offset: int, stream_id: str) -> Run:
+        context = multiprocessing.get_context("spawn")
+        conn, child_conn = context.Pipe()
+        reader = context.Process(
+            target=drain,
+            args=(self.socket_path, self.surface_id, offset, stream_id, child_conn),
+            daemon=True,
+        )
+        reader.start()
+        try:
+            receive_from_reader(conn)
+            ms, text_read_ms = self.burst()
+            conn.send("stop")
+            drained = DrainTotals(**receive_from_reader(conn))
+        finally:
+            reader.terminate()
+            reader.join(timeout=5.0)
+        must(drained.bytes > 0, f"side {side} drained no bytes: the tap did not see the pane's output")
+        return Run(side, ms, text_read_ms, drained)
 
     def run_workload(self, name: str, check_load: Callable[[], None] = lambda: None) -> Workload:
         workload = Workload(name)
-        for pair in range(PAIRS + 1):
-            for run in (self.run_detached(), self.run_attached()):
+        for round_index in range(ROUNDS + 1):
+            for run in (self.run_detached(), self.run_attached(), self.run_streamed()):
                 check_load()
-                if pair > 0:
+                if round_index > 0:
                     workload.runs.append(run)
         return workload
 
@@ -310,18 +333,22 @@ class Harness:
 
 def report(workloads: list[Workload]) -> None:
     print("\n### Median and range (ms) of the per-run values\n")
-    print("| Workload | Probe | Statistic | A: detached | B: attached, drained | B against A |")
-    print("| --- | --- | --- | --- | --- | --- |")
+    print("| Workload | Probe | Statistic | A: detached | B: attached, drained | C: phone stream | B against A | C against A |")
+    print("| --- | --- | --- | --- | --- | --- | --- | --- |")
     for workload in workloads:
         for probe in PROBES:
             for statistic in STATISTICS:
                 a = workload.values("A", probe, statistic)
                 b = workload.values("B", probe, statistic)
-                print(f"| {workload.name} | {probe} | {statistic} | {spread(a)} | {spread(b)} | {verdict(a, b)} |")
+                c = workload.values("C", probe, statistic)
+                print(
+                    f"| {workload.name} | {probe} | {statistic} | {spread(a)} | {spread(b)} | {spread(c)} "
+                    f"| {verdict(a, b)} | {verdict(a, c)} |"
+                )
 
     print("\n### Every run (ms)\n")
     print(
-        "| Workload | Pair | Side | Echo p95 | Echo mean | Command p95 | Command mean "
+        "| Workload | Round | Side | Echo p95 | Echo mean | Command p95 | Command mean "
         "| Median text read | Bytes drained | Reads per second | Overruns |"
     )
     print("| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
@@ -332,16 +359,17 @@ def report(workloads: list[Workload]) -> None:
             if run.drained:
                 rate = run.drained.reads / run.drained.seconds
                 drained = f"{run.drained.bytes} | {rate:.1f} | {run.drained.overruns}"
-            print(f"| {workload.name} | {index // 2 + 1} | {run.side} | {values} | {run.text_read_ms:.2f} | {drained} |")
+            print(f"| {workload.name} | {index // 3 + 1} | {run.side} | {values} | {run.text_read_ms:.2f} | {drained} |")
 
     print("\n### Verdicts\n")
     for workload in workloads:
-        for probe in PROBES:
-            by_statistic = [
-                f"{statistic} {verdict(workload.values('A', probe, statistic), workload.values('B', probe, statistic))}"
-                for statistic in STATISTICS
-            ]
-            print(f"- {workload.name}, {probe}: {', '.join(by_statistic)}")
+        for side in ("B", "C"):
+            for probe in PROBES:
+                by_statistic = [
+                    f"{statistic} {verdict(workload.values('A', probe, statistic), workload.values(side, probe, statistic))}"
+                    for statistic in STATISTICS
+                ]
+                print(f"- {workload.name}, {side} against A, {probe}: {', '.join(by_statistic)}")
 
     text_read_ms = statistics.median(run.text_read_ms for workload in workloads for run in workload.runs)
     print(
@@ -356,9 +384,9 @@ def main() -> int:
     if len(sys.argv) == 3 and sys.argv[1] == PRINTER_FLAG:
         return print_load(Path(sys.argv[2]))
 
-    print("## Typing latency with the terminal output journal detached and attached (report only)\n")
+    print("## Typing latency with the terminal output journal detached, attached and streamed (report only)\n")
     print(
-        f"{PAIRS} alternating pairs per workload after one discarded pair, {KEY_EVENTS} key events per run. "
+        f"{ROUNDS} alternating rounds per workload after one discarded round, {KEY_EVENTS} key events per run. "
         f"Reader: {READER_HZ} Hz. Printer: {len(printer_line(0)) * PRINTER_HZ} bytes per second at {PRINTER_HZ} Hz."
     )
     try:
