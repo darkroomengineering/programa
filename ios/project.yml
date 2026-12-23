@@ -20,6 +20,8 @@ targets:
       - ../MobileChat/LiveTerminalView.swift
       - ../MobileChat/TerminalStreamWire.swift
       - ../MobileChat/TerminalStreamReceiver.swift
+      - ../MobileChat/TerminalStreamFilter.swift
+      - ../MobileChat/TerminalGridProjection.swift
       - ../MobileChat/TerminalPromptParser.swift
       - ../MobileChat/SendKey.swift
     dependencies:
