@@ -94,15 +94,22 @@ public sealed class GlobalChatDiffTests
             Global($$$"""{"askToFix":{"workspaceID":"{{{Workspace}}}","surfaceID":"{{{Surface}}}","filePath":"a.rs"}}"""));
         Assert.AreEqual(new GlobalChatRequest.RevertFile(Workspace, Surface, "a.rs", "abc"),
             Global($$$"""{"revertFile":{"workspaceID":"{{{Workspace}}}","surfaceID":"{{{Surface}}}","filePath":"a.rs","revision":"abc"}}"""));
+        // The phone returns the worktree of the diff it acted on.
+        Assert.AreEqual(new GlobalChatRequest.RevertFile(Workspace, Surface, "a.rs", "abc", "w1"),
+            Global($$$"""{"revertFile":{"workspaceID":"{{{Workspace}}}","surfaceID":"{{{Surface}}}","filePath":"a.rs","revision":"abc","worktree":"w1"}}"""));
+        Assert.AreEqual(new GlobalChatRequest.ReviewSend(Workspace, Surface, "w1"),
+            Global($$$"""{"reviewSend":{"workspaceID":"{{{Workspace}}}","surfaceID":"{{{Surface}}}","worktree":"w1"}}"""));
         Assert.IsTrue(MainWindow.IsDiffRequest(new GlobalChatRequest.ReviewSend(Workspace, Surface)));
         Assert.IsFalse(MainWindow.IsDiffRequest(new GlobalChatRequest.Snapshot()));
 
         var diff = GlobalChatDiffs.Build(Workspace, Surface, new ReviewSnapshot(@"C:\repo", [Modified("a.rs", "x")])) with
         {
             Comments = [new GlobalChatDiff.Comment(file, "a.rs", 2, 2, "why?", false)],
+            Worktree = "w1",
         };
         var node = JsonNode.Parse(CompanionWire.Global(new GlobalChatResponse.Diff(diff)))!["global"]!["_0"]!["diff"]!["_0"]!;
         Assert.AreEqual(CompanionWire.Uuid(Surface), node["surfaceID"]!.GetValue<string>());
+        Assert.AreEqual("w1", node["worktree"]!.GetValue<string>());
         Assert.AreEqual("modified", node["files"]![0]!["status"]!.GetValue<string>());
         Assert.AreEqual("+x", node["files"]![0]!["hunks"]![0]!["lines"]![1]!.GetValue<string>());
         Assert.IsFalse(node["files"]![0]!.AsObject().ContainsKey("skip"));
@@ -111,6 +118,44 @@ public sealed class GlobalChatDiffTests
         Assert.AreEqual(CompanionWire.Uuid(file), node["comments"]![0]!["id"]!.GetValue<string>());
         var notes = JsonNode.Parse(CompanionWire.Global(new GlobalChatResponse.Diff(GlobalChatDiffs.Build(Workspace, Surface, null, true))))!;
         Assert.AreEqual("notRepository", notes["global"]!["_0"]!["diff"]!["_0"]!["note"]!.GetValue<string>());
+    }
+
+    [TestMethod]
+    public void AnActionOnAnotherWorktreesDiffIsRefused()
+    {
+        var id = GlobalChatDiffs.WorktreeId(@"C:\repo");
+        Assert.AreEqual(32, id.Length);
+        Assert.IsTrue(GlobalChatDiffs.ActsOn(id, @"c:\Repo"), "Windows paths ignore case");
+        Assert.IsFalse(GlobalChatDiffs.ActsOn(id, @"C:\repo-feature"));
+        Assert.IsFalse(GlobalChatDiffs.ActsOn(id, null), "the terminal left every repository");
+        Assert.IsTrue(GlobalChatDiffs.ActsOn(null, @"C:\repo"), "an older phone names no worktree");
+    }
+
+    [TestMethod]
+    public void CommentsWaitInTheirWorktreeUntilAPanelTakesThem()
+    {
+        var reviews = new UnopenedReviews();
+        var first = reviews.Open(@"C:\repo").Add("a.rs", 2, 2, "why?");
+        var second = reviews.Open(@"C:\repo-feature").Add("a.rs", 2, 2, "why?");
+        Assert.AreNotEqual(first.Id, second.Id, "a comment keeps its id when it moves into a panel");
+        Assert.AreEqual(first, reviews.Find(@"c:\repo")!.Items.Single());
+
+        reviews.Find(@"C:\repo")!.Check([Modified("b.rs", "x")]);
+        Assert.IsTrue(reviews.Find(@"C:\repo")!.Items.Single().IsStale);
+
+        var taken = reviews.Take(@"C:\repo");
+        Assert.AreEqual(first.Id, taken.Single().Id);
+        Assert.IsNull(reviews.Find(@"C:\repo"));
+        Assert.AreEqual(0, reviews.Take(@"C:\repo").Count);
+        // The panel's terminal went to another worktree: its comments wait again.
+        reviews.Keep(@"C:\repo", taken);
+        Assert.AreEqual(first.Id, reviews.Find(@"C:\repo")!.Items.Single().Id);
+
+        Assert.IsTrue(reviews.Find(@"C:\repo-feature")!.Remove(second.Id));
+        reviews.DropEmpty(@"C:\repo-feature");
+        reviews.DropEmpty(@"C:\repo");
+        Assert.IsNull(reviews.Find(@"C:\repo-feature"));
+        Assert.IsNotNull(reviews.Find(@"C:\repo"));
     }
 
     [TestMethod]

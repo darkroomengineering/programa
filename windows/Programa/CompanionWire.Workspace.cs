@@ -35,14 +35,14 @@ internal static partial class CompanionWire
             "diff" => Id(value, "workspaceID") is { } workspace && Id(value, "surfaceID") is { } surface ? new WorkspaceRequest.Diff(workspace, surface) : null,
             "reviewComment" => Id(value, "workspaceID") is { } workspace && Id(value, "surfaceID") is { } surface && Text(value, "filePath") is { } path
                 && Int(value, "startLine") is { } start && Int(value, "endLine") is { } end && Text(value, "text") is { } text
-                ? new WorkspaceRequest.ReviewComment(workspace, surface, path, start, end, text) : null,
+                && OptionalText(value, "worktree", out var worktree) ? new WorkspaceRequest.ReviewComment(workspace, surface, path, start, end, text, worktree) : null,
             "reviewRemoveComment" => Id(value, "workspaceID") is { } workspace && Id(value, "surfaceID") is { } surface && Id(value, "commentID") is { } comment
-                ? new WorkspaceRequest.ReviewRemoveComment(workspace, surface, comment) : null,
-            "reviewSend" => Id(value, "workspaceID") is { } workspace && Id(value, "surfaceID") is { } surface ? new WorkspaceRequest.ReviewSend(workspace, surface) : null,
+                && OptionalText(value, "worktree", out var worktree) ? new WorkspaceRequest.ReviewRemoveComment(workspace, surface, comment, worktree) : null,
+            "reviewSend" => Id(value, "workspaceID") is { } workspace && Id(value, "surfaceID") is { } surface && OptionalText(value, "worktree", out var worktree) ? new WorkspaceRequest.ReviewSend(workspace, surface, worktree) : null,
             "askToFix" => Id(value, "workspaceID") is { } workspace && Id(value, "surfaceID") is { } surface && Text(value, "filePath") is { } path
-                ? new WorkspaceRequest.AskToFix(workspace, surface, path) : null,
+                && OptionalText(value, "worktree", out var worktree) ? new WorkspaceRequest.AskToFix(workspace, surface, path, worktree) : null,
             "revertFile" => Id(value, "workspaceID") is { } workspace && Id(value, "surfaceID") is { } surface && Text(value, "filePath") is { } path
-                && Text(value, "revision") is { } revision ? new WorkspaceRequest.RevertFile(workspace, surface, path, revision) : null,
+                && Text(value, "revision") is { } revision && OptionalText(value, "worktree", out var worktree) ? new WorkspaceRequest.RevertFile(workspace, surface, path, revision, worktree) : null,
             "stopPort" => Id(value, "workspaceID") is { } workspace && Int(value, "pid") is { } pid ? new WorkspaceRequest.StopPort(workspace, pid) : null,
             "searchRepositories" => Text(value, "query") is { } query ? new WorkspaceRequest.SearchRepositories(query) : null,
             _ => null,
