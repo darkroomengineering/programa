@@ -331,9 +331,9 @@ refuses_while_typing() {
 }
 
 refuses_enter_while_typing() {
-  # The hook hides the path, so the phone shows the command only up to it.
-  start_agent bash "cat docs/notes.txt" || return 1
-  phone_while type_at_the_mac testAllowEnterIsRefusedWhileThePersonTypesAtTheMac "COMMAND=cat" || return 1
+  # The hook hides the address, so the card has no Allow and the command is answered from the terminal.
+  start_agent bash "git log --author me@example.com" || return 1
+  phone_while type_at_the_mac testAllowEnterIsRefusedWhileThePersonTypesAtTheMac "COMMAND=git log --author" || return 1
   if [[ "$(received)" != "xyz" || -s "$RECORD.result" ]]; then
     echo "The refused Return reached the agent: \"$(received)\"." >&2
     return 1
