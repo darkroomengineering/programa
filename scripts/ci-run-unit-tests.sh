@@ -146,6 +146,9 @@ run_unit_tests() {
     -derivedDataPath "$DERIVED_DATA_DIR"
     -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR"
     -disableAutomaticPackageResolution
+    # SwiftTerm runs a build plugin, and nobody is here to approve it. Its package is pinned by revision, so this is the
+    # plugin that was read.
+    -skipPackagePluginValidation
     -destination "platform=macOS"
     -resultBundlePath "$RESULT_BUNDLE_ROOT/${mode}-${seq}.xcresult"
   )

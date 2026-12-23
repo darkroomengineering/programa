@@ -5,6 +5,12 @@ packages:
   Iroh:
     url: https://github.com/manaflow-ai/iroh-ffi.git
     revision: 6710783b85780186e8733bc016868a5867356275
+  # SwiftTerm v1.21.0. The package runs a plugin when it builds, so the revision that was read is the one to use.
+  # GhosttyTabs.xcodeproj pins it too, for the tests. The workflow steps that build it name the same tag and revision
+  # in SWIFTTERM_BUILD_TAG and SWIFTTERM_BUILD_COMMIT. Change all of them together.
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm.git
+    revision: 222bb3b8dfeeb64ebc37873f5564e5fd241fcbb5
 targets:
   Programa:
     type: application
@@ -27,6 +33,8 @@ targets:
     dependencies:
       - package: Iroh
         product: IrohLib
+      - package: SwiftTerm
+        product: SwiftTerm
     entitlements:
       path: Programa/Programa.entitlements
       properties:

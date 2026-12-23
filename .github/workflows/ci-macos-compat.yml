@@ -231,6 +231,12 @@ jobs:
           PROGRAMA_DERIVED_DATA_DIR: ${{ github.workspace }}/.ci-derived-data-compat-tests
           PROGRAMA_UNIT_TEST_SCOPE: serial
           PROGRAMA_UNIT_TEST_QUARANTINE: ${{ matrix.quarantine && '1' || '' }}
+          # What SwiftTerm's build plugin writes down, so that it doesn't run git to find out. The tag and revision are
+          # the ones the package is pinned to: change them with the pins in ios/project.yml and GhosttyTabs.xcodeproj.
+          SWIFTTERM_BUILD_BRANCH: pinned
+          SWIFTTERM_BUILD_TAG: v1.21.0
+          SWIFTTERM_BUILD_COMMIT: 222bb3b8dfeeb64ebc37873f5564e5fd241fcbb5
+          SWIFTTERM_BUILD_DIRTY: "0"
         run: |
           ./scripts/ci-run-unit-tests.sh
 
