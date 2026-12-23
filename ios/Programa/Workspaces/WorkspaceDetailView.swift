@@ -15,8 +15,12 @@ struct WorkspaceDetailView: View {
         case loading
         case live(text: String, styled: LiveTerminalStyledScreen?, columns: Int?, surfaceID: UUID)
         case reconnecting(lastText: String?, styled: LiveTerminalStyledScreen?, columns: Int?, surfaceID: UUID?)
-        case authPrompt
+        case authPrompt(since: ContinuousClock.Instant)
         case unavailable(String)
+
+        var isLocked: Bool {
+            if case .authPrompt = self { true } else { false }
+        }
 
         var text: String? {
             switch self {
@@ -125,7 +129,7 @@ struct WorkspaceDetailView: View {
     }
 
     private var detectedChoicePrompt: DetectedTerminalPrompt? {
-        guard streamPhase != .authPrompt else { return nil }
+        guard !streamPhase.isLocked else { return nil }
         return TerminalPromptParser.parse(screenText: streamPhase.text, explicitPrompt: activeSurface?.prompt)
     }
 
@@ -148,7 +152,7 @@ struct WorkspaceDetailView: View {
                     terminalOutputBody
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    if let surface = activeSurface, streamPhase != .authPrompt {
+                    if let surface = activeSurface, !streamPhase.isLocked {
                         adaptiveDock(for: surface)
                     }
                 }
@@ -1118,7 +1122,7 @@ struct WorkspaceDetailView: View {
 
         if store.supportsLiveTerminal {
             var failures = 0
-            while !Task.isCancelled {
+            connecting: while !Task.isCancelled {
                 guard let session = store.liveTerminal(workspaceID: workspaceID, surfaceID: surface.id) else {
                     break
                 }
@@ -1141,8 +1145,9 @@ struct WorkspaceDetailView: View {
                             liveSession = nil
                             switch reason {
                             case .authPrompt:
-                                streamPhase = .authPrompt
-                                return
+                                streamPhase = .authPrompt(since: .now)
+                                await waitForUnlock()
+                                continue connecting
                             case .unavailable:
                                 streamPhase = .unavailable(String(
                                     localized: "live.unavailable",
@@ -1175,13 +1180,24 @@ struct WorkspaceDetailView: View {
         }
     }
 
+    /// The prompt is finished on the computer, so nothing here says when. Asks until the terminal may be shown again.
+    private func waitForUnlock() async {
+        while streamPhase.isLocked {
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            await refreshTerminalSnapshot()
+        }
+    }
+
     private func refreshTerminalSnapshot() async {
         guard let surface = activeSurface else { return }
+        let asked = ContinuousClock.now
         let response = await store.terminalSnapshot(
             workspaceID: workspaceID,
             surfaceID: surface.id,
             promptID: surface.prompt?.id
         )
+        // An answer from before the lock can hold the screen the lock hides.
+        if case let .authPrompt(since) = streamPhase, asked < since { return }
         switch response {
         case let .terminal(terminal):
             terminalCutOff = terminal.cutOff ?? true
@@ -1195,7 +1211,7 @@ struct WorkspaceDetailView: View {
                     columns: streamPhase.columns,
                     surfaceID: terminal.surfaceID
                 )
-            } else if streamPhase != .authPrompt {
+            } else {
                 streamPhase = .live(
                     text: terminal.text,
                     styled: keepStyled,
@@ -1205,7 +1221,7 @@ struct WorkspaceDetailView: View {
             }
         case let .failure(issue):
             if issue == .authPrompt {
-                streamPhase = .authPrompt
+                streamPhase = .authPrompt(since: .now)
             } else if streamPhase.text == nil {
                 streamPhase = .unavailable(issue.label)
             }

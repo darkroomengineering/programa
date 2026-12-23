@@ -2225,6 +2225,8 @@ class TerminalController {
             return v2Result(id: id, self.v2DebugTerminalStreamAllow(params: params))
         case "debug.terminal_stream.input":
             return v2Result(id: id, self.v2DebugTerminalStreamInput(params: params))
+        case "debug.terminal_stream.view":
+            return v2Result(id: id, self.v2DebugTerminalStreamView(params: params))
         case "debug.terminal_stream.close":
             return v2Result(id: id, self.v2DebugTerminalStreamClose(params: params))
         case "debug.layout":

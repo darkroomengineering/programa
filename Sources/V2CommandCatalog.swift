@@ -221,6 +221,7 @@ enum V2CommandCatalog {
         "debug.terminal_stream.open",
         "debug.terminal_stream.read",
         "debug.terminal_stream.receive",
+        "debug.terminal_stream.view",
         "debug.terminals",
         "debug.type",
         "debug.window.screenshot",

@@ -56,3 +56,4 @@ test_event_routes.py
 test_terminal_stream_tap_bytes.py
 test_terminal_stream_snapshot_join.py
 test_terminal_stream_password_hold.py
+test_phone_password_lock.py

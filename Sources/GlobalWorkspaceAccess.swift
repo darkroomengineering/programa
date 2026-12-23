@@ -169,18 +169,20 @@ final class GlobalWorkspaceAccess {
         return workspaces
     }
 
-    /// Whether the terminal is reachable and currently showing an authentication/sign-in prompt.
+    /// Whether the terminal is reachable and shows a sign-in or a password prompt, so the phone may neither see it nor
+    /// type into it. One lock and one system call, cheap enough for every tick of a live view.
     func isShowingAuthPrompt(workspaceID: UUID, surfaceID: UUID) -> Bool {
         guard let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)) else { return false }
-        return panel.surface.activePromptHold()?.kind == .auth || panel.programStatus.root?.kind == .auth
+        return isLocked(panel)
     }
+
+    private func isLocked(_ panel: TerminalPanel) -> Bool { TerminalStreamGate.evaluate(panel) != .open }
 
     /// `promptID` is the approval the phone opened the preview for; see `GlobalChatAllowGate.previewCutOff`.
     func terminal(workspaceID: UUID, surfaceID: UUID, promptID: UUID? = nil) -> GlobalChatTerminal? {
         let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
         guard let (workspace, panel) = resolve(target),
-              panel.surface.activePromptHold()?.kind != .auth,
-              panel.programStatus.root?.kind != .auth,
+              !isLocked(panel),
               let text = TerminalController.shared.readTerminalText(terminalPanel: panel) else { return nil }
         // Revealed like a card, so hidden characters show as markers rather than vanish.
         let shown = Self.revealed(String(decoding: text.utf8.suffix(12 * 1024), as: UTF8.self), limit: 48 * 1024)
@@ -193,13 +195,12 @@ final class GlobalWorkspaceAccess {
     }
 
     /// The visible screen of one terminal for a phone's live view, or why there is none. A nil `surfaceID` names the
-    /// workspace's focused terminal. Refuses the terminals `terminal` refuses: private, gone, or showing a sign-in.
+    /// workspace's focused terminal. Refuses the terminals `terminal` refuses: private, gone, or showing a sign-in or a
+    /// password prompt.
     func liveScreen(workspaceID: UUID, surfaceID: UUID?) -> LiveTerminalFrame {
         guard let (workspace, panel) = liveTarget(workspaceID: workspaceID, surfaceID: surfaceID),
               let handle = panel.surface.surface else { return .end(.unavailable) }
-        guard panel.surface.activePromptHold()?.kind != .auth, panel.programStatus.root?.kind != .auth else {
-            return .end(.authPrompt)
-        }
+        guard !isLocked(panel) else { return .end(.authPrompt) }
         guard let text = TerminalController.shared.readTerminalText(terminalPanel: panel) else { return .end(.unavailable) }
         let size = ghostty_surface_size(handle)
         let styled = exportStyledScreen(handle: handle, surfaceID: panel.id)
@@ -237,14 +238,19 @@ final class GlobalWorkspaceAccess {
     }
 
     /// Types `input` into a terminal the way `surface.send_text`, `send_key` and `send_paste` do: no app activation and
-    /// no focus change. Refused for a gone or private terminal, while a sign-in is up, and at a password prompt in a
-    /// terminal whose raw output is being streamed. Input that answers
-    /// `promptID` is refused once that prompt is gone and while the person types at it (`GlobalChatAnswerGate`).
+    /// no focus change. Refused for a gone or private terminal, and while a sign-in or a password prompt is up.
+    /// A terminal waiting to reconnect to a program that kept running is started and the input refused: it would
+    /// reach that program unchecked.
+    /// Input that answers `promptID` is refused once that prompt is gone and while the person types at it
+    /// (`GlobalChatAnswerGate`).
     func deliver(_ input: LiveTerminalInput, id: UUID, workspaceID: UUID, surfaceID: UUID, promptID: UUID? = nil) -> Bool {
         if deliveredInputs.contains(id) { return true }
         guard input.isAcceptable, let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)),
-              panel.surface.activePromptHold()?.kind != .auth, panel.programStatus.root?.kind != .auth else { return false }
-        if TerminalStreamHub.shared.journal(for: surfaceID) != nil, TerminalStreamGate.evaluate(panel) != .open { return false }
+              !isLocked(panel) else { return false }
+        guard !panel.surface.isAwaitingReattach else {
+            panel.surface.requestBackgroundSurfaceStartIfNeeded()
+            return false
+        }
         if let promptID {
             guard isShowing(promptID: promptID, workspaceID: workspaceID, surfaceID: surfaceID),
                   !GlobalChatAnswerGate.refuses(panel.surface.draftGate) else { return false }
@@ -273,12 +279,11 @@ final class GlobalWorkspaceAccess {
     }
 
     /// Where a terminal's repository diff is read from, for a terminal the preview would show; nil for a
-    /// private or gone terminal, while a sign-in prompt is up, and when the terminal has reported no directory
-    /// (the workspace directory follows the focused pane, so it could belong to another terminal).
+    /// private or gone terminal, while a sign-in or password prompt is up, and when the terminal has reported no
+    /// directory (the workspace directory follows the focused pane, so it could belong to another terminal).
     func diffDirectory(workspaceID: UUID, surfaceID: UUID) -> String? {
         guard let (workspace, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)),
-              panel.surface.activePromptHold()?.kind != .auth,
-              panel.programStatus.root?.kind != .auth else { return nil }
+              !isLocked(panel) else { return nil }
         return workspace.panelDirectories[panel.id]
     }
 
@@ -289,11 +294,10 @@ final class GlobalWorkspaceAccess {
     }
 
     /// The end of what a terminal shows, at most `bytes` long, with hidden characters made visible. Nil for a
-    /// private or gone terminal and while a sign-in prompt is up, the same terminals the preview refuses.
+    /// private or gone terminal and while a sign-in or password prompt is up, the same terminals the preview refuses.
     func outputTail(workspaceID: UUID, surfaceID: UUID, bytes: Int) -> String? {
         guard let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)),
-              panel.surface.activePromptHold()?.kind != .auth,
-              panel.programStatus.root?.kind != .auth,
+              !isLocked(panel),
               let text = TerminalController.shared.readTerminalText(terminalPanel: panel) else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -395,7 +399,7 @@ final class GlobalWorkspaceAccess {
         guard let (target, stored) = prompts.first(where: { $0.value.value.id == promptID }).map({ ($0.key, $0.value) }),
               let (workspace, panel) = resolve(target),
               let prompt = shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id]),
-              prompt.kind == .permission,
+              prompt.kind == .permission, !isLocked(panel),
               !GlobalChatAnswerGate.refuses(panel.surface.draftGate) else { return false }
         if allow, !GlobalChatAllowGate.allows(prompt) { return false }
         let sent: Bool
@@ -423,11 +427,11 @@ final class GlobalWorkspaceAccess {
 
     /// Picks option `number` in an agent's question menu by pressing that digit, the way the owner
     /// would at the Mac. It is one key with no Enter, sent only while the question is on screen, its
-    /// agent (Claude Code or Codex) is still the terminal's foreground process, and no sign-in is
-    /// open, so it can't reach a shell, an approval menu or a login prompt. The press closes the
-    /// prompt gate, so each question takes one pick. A digit past the question's option count is
-    /// refused, since the agent would ignore it and keep waiting, and so is any digit while the
-    /// person types at the question (`GlobalChatAnswerGate`).
+    /// agent (Claude Code or Codex) is still the terminal's foreground process, and no sign-in or
+    /// password prompt is up, so it can't reach a shell, an approval menu or a login prompt. The
+    /// press closes the prompt gate, so each question takes one pick. A digit past the question's
+    /// option count is refused, since the agent would ignore it and keep waiting, and so is any
+    /// digit while the person types at the question (`GlobalChatAnswerGate`).
     func pick(promptID: UUID, number: Int) -> Bool {
         guard (1...9).contains(number),
               let (target, stored) = prompts.first(where: { $0.value.value.id == promptID }).map({ ($0.key, $0.value) }),
@@ -446,7 +450,7 @@ final class GlobalWorkspaceAccess {
         return true
     }
 
-    private enum PickRefusal { case promptNotShown, draft, agentNotInForeground, otherAgent, signIn }
+    private enum PickRefusal { case promptNotShown, draft, agentNotInForeground, otherAgent, locked }
 
     /// Why a digit for `stored` may not be typed now; nil when it may.
     private func pickRefusal(
@@ -458,8 +462,7 @@ final class GlobalWorkspaceAccess {
         guard let agent = agentBinding(workspaceID: target.workspaceID, surfaceID: target.surfaceID)
         else { return .agentNotInForeground }
         guard agent.session == stored.session else { return .otherAgent }
-        guard panel.surface.activePromptHold()?.kind != .auth, panel.programStatus.root?.kind != .auth
-        else { return .signIn }
+        guard !isLocked(panel) else { return .locked }
         return nil
     }
 
@@ -474,9 +477,9 @@ final class GlobalWorkspaceAccess {
 
     /// Types `text`, or presses one of `inputKeys`, in a terminal whose agent waits for an answer the card could
     /// not name: an approval or question with no structured request, or a prompt only the screen shows. It
-    /// refuses a terminal that is not waiting, a sign-in, and one where the owner has typed a draft, so it never
-    /// lands in a shell, a login or half-written text. `text` and `key` go in that order; a key is the answer's
-    /// Enter, Esc or Ctrl-C. With `promptID`, the reply is for that prompt only and is refused once another one
+    /// refuses a terminal that is not waiting, a sign-in or password prompt, and one where the owner has typed a
+    /// draft, so it never lands in a shell, a login or half-written text. `text` and `key` go in that order; a key
+    /// is the answer's Enter, Esc or Ctrl-C. With `promptID`, the reply is for that prompt only and is refused once another one
     /// shows. It does not close the prompt: a menu may need several keys, and the agent's next report ends it.
     func sendReply(workspaceID: UUID, surfaceID: UUID, text: String?, key: String?, promptID: UUID? = nil) -> Bool {
         let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
@@ -486,7 +489,7 @@ final class GlobalWorkspaceAccess {
               (presence.route?.state ?? presence.state) == .blocked,
               agentBinding(workspaceID: workspaceID, surfaceID: surfaceID) != nil,
               promptID.map({ id in prompts[target].map { $0.value.id == id && $0.isOpen } ?? false }) ?? true,
-              panel.surface.activePromptHold()?.kind != .auth, panel.programStatus.root?.kind != .auth,
+              !isLocked(panel),
               panel.surface.draftGate.draft == nil else { return false }
         if let text, !panel.surface.sendInput(text) { return false }
         if let key {
@@ -859,7 +862,7 @@ final class GlobalWorkspaceAccess {
         let target = Target(workspaceID: workspace.id, surfaceID: panel.id)
         guard (presence?.route?.state ?? presence?.state) == .idle,
               workspace.panelShellActivityStates[panel.id] != .promptIdle,
-              panel.surface.promptReporter == nil, panel.surface.activePromptHold() == nil,
+              panel.surface.promptReporter == nil, panel.surface.activePromptHold() == nil, !isLocked(panel),
               panel.surface.draftGate.draft == nil,
               let session = hookSession(for: target, presence: presence), let provider = provider(for: session.provider),
               let sessionID = session.sessionId, !sessionID.isEmpty,

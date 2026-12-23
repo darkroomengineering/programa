@@ -181,9 +181,10 @@ struct LiveTerminalView: View {
     }
 
     /// Shows what the Mac pushes, and reconnects after a break until the Mac ends the stream or the view goes away.
+    /// A locked terminal is asked for again, since the prompt is finished on the Mac.
     private func run() async {
         var failures = 0
-        while !Task.isCancelled {
+        connecting: while !Task.isCancelled {
             guard let next = open(workspaceID, pinned ?? surfaceID) else { phase = .unsupported; return }
             session = next
             do {
@@ -194,6 +195,10 @@ struct LiveTerminalView: View {
                         pinned = screen.surfaceID
                         phase = .live(screen)
                     case .heartbeat: break
+                    case .end(.authPrompt):
+                        phase = .ended(.authPrompt)
+                        try await Task.sleep(for: .seconds(2))
+                        continue connecting
                     case let .end(reason): phase = .ended(reason); return
                     }
                 }
