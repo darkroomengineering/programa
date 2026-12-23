@@ -411,7 +411,10 @@ public sealed partial class MainWindow
 
         // One status line: the agent while it works or waits, else the latest notification, else the
         // agent's resting state, else the latest log line.
-        var latestLog = SidebarMetadata.Of(workspaceId)?.Log.LastOrDefault();
+        var metadata = SidebarMetadata.Of(workspaceId);
+        var latestLog = metadata?.Log.LastOrDefault();
+        string RowName(string? status) => SidebarRowModel.AccessibleName(row.Title.Text, workspace.Description, status,
+            SidebarRowModel.VisibleStatus(metadata?.StatusInOrder() ?? []));
         var notification = _notifications.Latest(workspaceId);
         var notificationText = notification is null ? null : (notification.Body.Trim() is { Length: > 0 } body ? body : notification.Title.Trim()) is { Length: > 0 } shown ? shown : null;
         var source = SidebarRowModel.PickStatus(indicator?.State, notificationText is not null, latestLog is not null);
@@ -436,7 +439,7 @@ public sealed partial class MainWindow
             row.Message.Visibility = indicator.Message is null ? Visibility.Collapsed : Visibility.Visible;
             // The line is trimmed to one row; an agent's request (command, target, consequence) must still reach people in full.
             ToolTipService.SetToolTip(row.Message, indicator.Message);
-            AutomationProperties.SetName(row.Item, $"{row.Title.Text}, {label}");
+            AutomationProperties.SetName(row.Item, RowName(label));
             AutomationProperties.SetHelpText(row.Item, indicator.Message ?? string.Empty);
             return;
         }
@@ -451,7 +454,7 @@ public sealed partial class MainWindow
         row.Message.Visibility = status is null ? Visibility.Collapsed : Visibility.Visible;
         row.Elapsed.Text = status is null ? string.Empty : ElapsedText(now - at);
         ToolTipService.SetToolTip(row.Message, status);
-        AutomationProperties.SetName(row.Item, status is null ? row.Title.Text : $"{row.Title.Text}, {status}");
+        AutomationProperties.SetName(row.Item, RowName(status));
         AutomationProperties.SetHelpText(row.Item, string.Empty);
     }
 

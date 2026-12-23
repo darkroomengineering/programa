@@ -108,4 +108,16 @@ public sealed class SidebarRowModelTests
             new SidebarRowModel.BranchLine(null, @"~\src\web"),
         }, lines);
     }
+
+    [TestMethod]
+    public void AScreenReaderHearsTheDescriptionAndTheStatusEntries()
+    {
+        StatusEntry Entry(string key, string value, string format = "plain") => new(key, value, null, null, null, 0, format, DateTimeOffset.UnixEpoch);
+        var entries = SidebarRowModel.VisibleStatus([Entry("codex", "Running"), Entry("mission", "**2 of 5** done, waits for you", "markdown"), Entry("build", " ")]);
+        Assert.AreEqual(2, entries.Count, "the status pill already shows the agent's state");
+        Assert.AreEqual("api, Fixes the login\nin two steps, Needs input, 2 of 5 done, waits for you, build",
+            SidebarRowModel.AccessibleName("api", "Fixes the **login**\nin two steps", "Needs input", entries));
+        Assert.AreEqual("api", SidebarRowModel.AccessibleName("api", null, null, []));
+        Assert.AreEqual("api, a **b**", SidebarRowModel.AccessibleName("api", null, null, [Entry("note", "a **b**")]));
+    }
 }
