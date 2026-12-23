@@ -304,6 +304,7 @@ public sealed partial class MainWindow
             try
             {
                 if (!allow) return NamedKeys.Parse("escape") is { } escape && terminal.SendNamedKey(escape);
+                if (!CompanionWorkspaceService.ReportsWholeCommand(stored.Value)) return false;
                 if ((stored.Record.App switch { "codex" => "y", "claude-code" or "claude" => "1", _ => (string?)null }) is not { } shortcut) return false;
                 terminal.SendText(shortcut);
                 return true;
@@ -431,7 +432,8 @@ public sealed partial class MainWindow
             GlobalChatPromptKind? valueKind = kind switch { "question" => GlobalChatPromptKind.Question, "permission" => GlobalChatPromptKind.Permission, _ => null };
             if (valueKind is null || GlobalChatNames.ProviderFor(record.App) is null) return;
             var target = new Target(GlobalIds.For(workspace.Id), GlobalIds.For(terminal.SurfaceId));
-            var normalized = Utf8Text.Bounded(text, 1024);
+            // Hidden characters show as markers and a cut ends in "…", so a card never reads as another command.
+            var normalized = GlobalChatDiffs.Revealed(text);
             if (_prompts.TryGetValue(target, out var current) && current.Value.Kind == valueKind && current.Value.Text == normalized && ReferenceEquals(current.Record, record)) return;
             _prompts[target] = new Prompt(new GlobalChatPrompt(Guid.NewGuid(), valueKind.Value, normalized), record);
             _journal.RemoveAll(item => item.Kind == GlobalChatEventKind.NeedsInput && item.WorkspaceId == target.WorkspaceId && item.SurfaceId == target.SurfaceId);

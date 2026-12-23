@@ -33,14 +33,19 @@ use crate::Env;
 /// A request line, and the one to send instead when the server refuses it.
 pub type HookRequest = (String, Option<String>);
 
+/// What Claude's dialog asks, for `notification`: earlier hooks saved it, and the Notification itself
+/// says at most which tool it is about.
+pub enum Dialog<'a> {
+    Unknown,
+    /// The session's open AskUserQuestion.
+    Question(&'a str),
+    /// What the open permission request wants to do (`approval::describe`).
+    Approval(&'a str),
+}
+
 /// What a hook sends, in order; empty when there is nothing to report (another event, or not in a
-/// Programa terminal). `question` is the session's open AskUserQuestion, for `notification`.
-pub fn request_lines(
-    event: &str,
-    input: &str,
-    env: Env,
-    question: Option<&str>,
-) -> Vec<HookRequest> {
+/// Programa terminal).
+pub fn request_lines(event: &str, input: &str, env: Env, dialog: Dialog) -> Vec<HookRequest> {
     let (Some(surface), Some(workspace)) = (
         env("PROGRAMA_SURFACE_ID").filter(|id| !id.is_empty()),
         env("PROGRAMA_WORKSPACE_ID").filter(|id| !id.is_empty()),
@@ -122,16 +127,16 @@ pub fn request_lines(
         }
         "notification" => {
             let message = text("message").unwrap_or("Claude Code needs your input");
-            let (subtitle, kind, body) = match question {
+            let short = |text: &str| text.chars().take(180).collect::<String>();
+            let (subtitle, kind) = classify(text("notification_type").unwrap_or(""), message);
+            let (subtitle, kind, body) = match dialog {
                 // Claude Code reports its question dialog as a generic permission prompt.
-                Some(question) => ("Waiting", Some("question"), question),
-                None => {
-                    let (subtitle, kind) =
-                        classify(text("notification_type").unwrap_or(""), message);
-                    (subtitle, kind, message)
+                Dialog::Question(question) => ("Waiting", Some("question"), short(question)),
+                Dialog::Approval(wanted) if kind == Some("permission") => {
+                    (subtitle, kind, wanted.to_owned())
                 }
+                _ => (subtitle, kind, short(message)),
             };
-            let body: String = body.chars().take(180).collect();
             let mut params = target();
             params.insert("provider".to_owned(), json!("claude-code"));
             params.insert("title".to_owned(), json!("Claude Code"));
@@ -285,21 +290,11 @@ pub fn codex_request_lines(event: &str, input: &str, env: Env) -> Vec<HookReques
         "stop" => vec![state("idle")],
         "session-end" => vec![session_event("session.exited"), state("clear")],
         "notification" => {
-            let tool = &input["tool_input"];
             let (subtitle, kind, body) = if input["hook_event_name"] == "PermissionRequest"
                 || input["tool_name"].is_string()
             {
-                let body = text(&tool["description"])
-                    .or_else(|| {
-                        text(&tool["command"])
-                            .map(|command| format!("Codex wants to run {command}"))
-                    })
-                    .unwrap_or_else(|| {
-                        format!(
-                            "Codex needs your permission to use {}",
-                            text(&input["tool_name"]).unwrap_or_else(|| "a tool".into())
-                        )
-                    });
+                let body = crate::approval::describe(&input)
+                    .unwrap_or_else(|| "Codex needs your permission to use a tool".into());
                 ("Permission", Some("permission"), body)
             } else {
                 let message =
@@ -308,16 +303,13 @@ pub fn codex_request_lines(event: &str, input: &str, env: Env) -> Vec<HookReques
                     text(&input["notification_type"]).as_deref().unwrap_or(""),
                     &message,
                 );
-                (subtitle, kind, message)
+                (subtitle, kind, message.chars().take(180).collect())
             };
             let mut params = target.clone();
             params.insert("provider".into(), json!("codex"));
             params.insert("title".into(), json!("Codex"));
             params.insert("subtitle".into(), json!(subtitle));
-            params.insert(
-                "body".into(),
-                json!(body.chars().take(180).collect::<String>()),
-            );
+            params.insert("body".into(), json!(body));
             match kind {
                 Some(kind) => {
                     params.insert("kind".into(), json!(kind));
@@ -517,7 +509,7 @@ mod tests {
     }
 
     fn requests(event: &str, input: &str) -> Vec<Value> {
-        request_lines(event, input, &env, None)
+        request_lines(event, input, &env, Dialog::Unknown)
             .iter()
             .map(|(line, _)| serde_json::from_str(line).unwrap())
             .collect()
@@ -548,7 +540,7 @@ mod tests {
             _ => None,
         };
         let sent = |input: &str| -> Vec<Value> {
-            request_lines("stop-failure", input, &env, None)
+            request_lines("stop-failure", input, &env, Dialog::Unknown)
                 .into_iter()
                 .map(|(line, _)| serde_json::from_str(&line).unwrap())
                 .collect()
@@ -599,6 +591,22 @@ mod tests {
         assert_eq!(permission["method"], "agent.needs_input");
         assert_eq!(permission["params"]["kind"], "permission");
         assert_eq!(permission["params"]["session_id"], "s");
+        // The PermissionRequest hook just before saved what the dialog asks for.
+        let wanted = format!("Permission to run: {}", "ls ".repeat(100));
+        let notification = r#"{"session_id":"s","notification_type":"permission_prompt","message":"Claude needs your permission to use Bash"}"#;
+        let approval = request_lines(
+            "notification",
+            notification,
+            &env,
+            Dialog::Approval(&wanted),
+        );
+        let approval: Value = serde_json::from_str(&approval[0].0).unwrap();
+        assert_eq!(approval["params"]["kind"], "permission");
+        assert_eq!(
+            approval["params"]["body"],
+            wanted.as_str(),
+            "the whole command"
+        );
         let waiting = &requests(
             "notification",
             r#"{"notification_type":"idle_prompt","message":"Claude is waiting for your input"}"#,
@@ -612,7 +620,7 @@ mod tests {
             "notification",
             r#"{"session_id":"s","notification_type":"permission_prompt","message":"Claude needs your permission"}"#,
             &env,
-            Some("Which branch?\n[main] [dev]"),
+            Dialog::Question("Which branch?\n[main] [dev]"),
         );
         let asked: Value = serde_json::from_str(&asked[0].0).unwrap();
         assert_eq!(asked["params"]["kind"], "question");
@@ -642,7 +650,7 @@ mod tests {
         .unwrap();
         let input = json!({ "session_id": "s1", "agent_id": "a7", "agent_type": "Explore", "transcript_path": session, "last_assistant_message": "done" }).to_string();
 
-        let started = request_lines("subagent-start", &input, &env, None);
+        let started = request_lines("subagent-start", &input, &env, Dialog::Unknown);
         let start: Value = serde_json::from_str(&started[0].0).unwrap();
         assert_eq!(start["method"], "agent.task.start");
         assert_eq!(start["params"]["task"], "Find the flaky test");
@@ -660,7 +668,7 @@ mod tests {
         );
         assert_ne!(id, task_id("s2", "a7"));
 
-        let stopped = request_lines("subagent-stop", &input, &env, None);
+        let stopped = request_lines("subagent-stop", &input, &env, Dialog::Unknown);
         let finish: Value = serde_json::from_str(&stopped[0].0).unwrap();
         assert_eq!(finish["method"], "agent.task.finish");
         assert_eq!(finish["params"]["agent_id"], id.as_str());
@@ -682,10 +690,16 @@ mod tests {
             "subagent-stop",
             r#"{"session_id":"s1","agent_id":"x"}"#,
             &env,
-            None,
+            Dialog::Unknown,
         );
         assert!(fork[0].1.is_none());
-        assert!(request_lines("subagent-start", r#"{"session_id":"s1"}"#, &env, None).is_empty());
+        assert!(request_lines(
+            "subagent-start",
+            r#"{"session_id":"s1"}"#,
+            &env,
+            Dialog::Unknown
+        )
+        .is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -721,7 +735,15 @@ mod tests {
         )[0];
         assert_eq!(asked["method"], "agent.needs_input");
         assert_eq!(asked["params"]["kind"], "permission");
-        assert_eq!(asked["params"]["body"], "Codex wants to run rm -rf build");
+        assert_eq!(asked["params"]["body"], "Permission to run: rm -rf build");
+        let hidden = &lines(
+            "notification",
+            r#"{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"TOKEN=hunter2 cat /etc/hosts"}}"#,
+        )[0];
+        assert_eq!(
+            hidden["params"]["body"],
+            "Permission to run: TOKEN=<token> cat /etc/hosts …"
+        );
         assert_eq!(
             lines("session-end", r#"{"session_id":"thr_1","reason":"other"}"#)[1]["params"]
                 ["state"],
@@ -761,11 +783,11 @@ mod tests {
 
     #[test]
     fn other_events_and_other_terminals_report_nothing() {
-        assert!(request_lines("pre-tool-use", "{}", &env, None).is_empty());
-        assert!(request_lines("permission-request", "{}", &env, None).is_empty());
-        assert!(request_lines("stop", "{}", &|_: &str| None, None).is_empty());
+        assert!(request_lines("pre-tool-use", "{}", &env, Dialog::Unknown).is_empty());
+        assert!(request_lines("permission-request", "{}", &env, Dialog::Unknown).is_empty());
+        assert!(request_lines("stop", "{}", &|_: &str| None, Dialog::Unknown).is_empty());
         // Unreadable input still reports, without a session id.
-        let (line, _) = &request_lines("stop", "not json", &env, None)[0];
+        let (line, _) = &request_lines("stop", "not json", &env, Dialog::Unknown)[0];
         assert!(!line.contains("session_id"));
     }
 }

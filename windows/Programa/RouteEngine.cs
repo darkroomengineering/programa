@@ -197,8 +197,9 @@ internal static class RouteEngine
 
     private static void Notify(RouteEvent routeEvent, NotifyAction notify)
     {
-        var title = Routes.Render(notify.Title, routeEvent.Fields);
-        var body = string.Join(" — ", new[] { notify.Subtitle, notify.Body }.OfType<string>().Select(text => Routes.Render(text, routeEvent.Fields)).Where(text => text.Length > 0));
+        var fields = ApprovalBannerText.RouteFields(routeEvent);
+        var title = Routes.Render(notify.Title, fields);
+        var body = string.Join(" — ", new[] { notify.Subtitle, notify.Body }.OfType<string>().Select(text => Routes.Render(text, fields)).Where(text => text.Length > 0));
         var window = (routeEvent.SurfaceId is { } surface ? WindowRegistry.OwnerOfSurface(surface) : null)
             ?? (routeEvent.WorkspaceId is { } workspace ? WindowRegistry.OwnerOfWorkspace(workspace) : null);
         // A needs_input call's notification honours notification.claim_banners, as the built-in one does.
@@ -267,7 +268,9 @@ internal static class RouteEngine
             _dispatcher!.TryEnqueue(() =>
             {
                 route.Held = false;
-                if (error is not null && generation == _generation) Failed(route, error, output);
+                if (error is not null && generation == _generation)
+                    // The command can print the approval's text back.
+                    Failed(route, error, output is not null && ApprovalBannerText.IsApproval(routeEvent) ? ApprovalBannerText.HidingPathsInOutput(output) : output);
             });
         });
     }
