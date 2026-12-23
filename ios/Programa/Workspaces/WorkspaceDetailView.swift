@@ -1118,7 +1118,7 @@ struct WorkspaceDetailView: View {
 
         if store.supportsLiveTerminal {
             var failures = 0
-            while !Task.isCancelled {
+            connecting: while !Task.isCancelled {
                 guard let session = store.liveTerminal(workspaceID: workspaceID, surfaceID: surface.id) else {
                     break
                 }
@@ -1142,7 +1142,8 @@ struct WorkspaceDetailView: View {
                             switch reason {
                             case .authPrompt:
                                 streamPhase = .authPrompt
-                                return
+                                await waitForUnlock()
+                                continue connecting
                             case .unavailable:
                                 streamPhase = .unavailable(String(
                                     localized: "live.unavailable",
@@ -1175,6 +1176,14 @@ struct WorkspaceDetailView: View {
         }
     }
 
+    /// The prompt is finished on the computer, so nothing here says when. Asks until the terminal may be shown again.
+    private func waitForUnlock() async {
+        while streamPhase == .authPrompt {
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            await refreshTerminalSnapshot()
+        }
+    }
+
     private func refreshTerminalSnapshot() async {
         guard let surface = activeSurface else { return }
         let response = await store.terminalSnapshot(
@@ -1195,7 +1204,7 @@ struct WorkspaceDetailView: View {
                     columns: streamPhase.columns,
                     surfaceID: terminal.surfaceID
                 )
-            } else if streamPhase != .authPrompt {
+            } else {
                 streamPhase = .live(
                     text: terminal.text,
                     styled: keepStyled,

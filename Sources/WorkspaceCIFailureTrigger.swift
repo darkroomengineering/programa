@@ -1058,7 +1058,7 @@ final class WorkspaceCIFailureTrigger {
         }
 
         let promptHold = panel.surface.activePromptHold()
-        let isAuth = promptHold?.kind == .auth || panel.programStatus.root?.kind == .auth
+        let isAuth = TerminalStreamGate.evaluate(panel) != .open
         let hasOtherPrompt = (promptHold != nil && !isAuth)
             || panel.surface.promptReporter != nil
             || GlobalWorkspaceAccess.shared.hasPromptUp(workspaceID: workspaceID, surfaceID: surfaceID)
