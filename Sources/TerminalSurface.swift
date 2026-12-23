@@ -350,6 +350,10 @@ final class TerminalSurface: Identifiable, ObservableObject {
     /// `createSurface` copies it into `surfaceConfig` -- see
     /// `TerminalSurfaceReviveDescriptor`'s doc comment.
     private var reviveDescriptor: TerminalSurfaceReviveDescriptor?
+
+    /// True until this terminal is reattached to a program that kept running while the app was closed.
+    var isAwaitingReattach: Bool { surface == nil && reviveDescriptor != nil }
+
     /// Digest of the `PROGRAMA_STATUS_TOKEN` this surface's shell holds: set at each spawn, or
     /// adopted from the revive descriptor in `init`. OSC 7501 reports are checked against it.
     private(set) var programStatusTokenDigest: ProgramStatusToken.Digest?

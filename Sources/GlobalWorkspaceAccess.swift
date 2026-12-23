@@ -239,14 +239,15 @@ final class GlobalWorkspaceAccess {
 
     /// Types `input` into a terminal the way `surface.send_text`, `send_key` and `send_paste` do: no app activation and
     /// no focus change. Refused for a gone or private terminal, and while a sign-in or a password prompt is up.
-    /// A terminal that has not started is started and the input refused: it would be typed at the start, unchecked.
+    /// A terminal waiting to reconnect to a program that kept running is started and the input refused: it would
+    /// reach that program unchecked.
     /// Input that answers `promptID` is refused once that prompt is gone and while the person types at it
     /// (`GlobalChatAnswerGate`).
     func deliver(_ input: LiveTerminalInput, id: UUID, workspaceID: UUID, surfaceID: UUID, promptID: UUID? = nil) -> Bool {
         if deliveredInputs.contains(id) { return true }
         guard input.isAcceptable, let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)),
               !isLocked(panel) else { return false }
-        guard panel.surface.surface != nil else {
+        guard !panel.surface.isAwaitingReattach else {
             panel.surface.requestBackgroundSurfaceStartIfNeeded()
             return false
         }
@@ -262,9 +263,10 @@ final class GlobalWorkspaceAccess {
             _ = controller.v2DeliverSocketText(text, to: panel, reason: "phone.terminalInput")
             controller.v2NoteSocketSubmit(text: text, terminalPanel: panel)
         case let .paste(text):
+            let attached = panel.surface.surface != nil
             panel.surface.sendPaste(text)
             panel.surface.noteDraftEvent(.socketWriteDelivered)
-            panel.surface.forceRefresh(reason: "phone.terminalInput")
+            if attached { panel.surface.forceRefresh(reason: "phone.terminalInput") }
         case let .key(key):
             guard controller.v2DeliverNamedKey(key.name, to: panel, reason: "phone.terminalInput") else { return false }
             controller.v2NoteSocketSubmit(text: "", keys: [key.name], terminalPanel: panel)
