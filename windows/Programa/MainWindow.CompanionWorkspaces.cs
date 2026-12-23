@@ -427,8 +427,7 @@ public sealed partial class MainWindow
         {
             if (GlobalAccess.Shared.Find(workspaceId, surfaceId) is not (_, _, var terminal)) return WorkspaceIssue.NotFound;
             if (terminal.EffectiveStatus?.Kind == "auth") return WorkspaceIssue.AuthPrompt;
-            if (promptId is { } expected && GlobalAccess.Shared.PromptFor(workspaceId, surfaceId)?.Id != expected) return WorkspaceIssue.Stale;
-            return GlobalAccess.Shared.DeliverInput(workspaceId, surfaceId, input, id) ? null : WorkspaceIssue.Stale;
+            return GlobalAccess.Shared.DeliverInput(workspaceId, surfaceId, input, id, promptId) ? null : WorkspaceIssue.Stale;
         }
 
         public WorkspaceIssue? Chat(GlobalChatRequest request) =>
