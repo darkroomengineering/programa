@@ -7,7 +7,7 @@ extension CompanionClient {
     /// `onAccessRemoved` runs when the Mac ends the view because this phone isn't paired.
     nonisolated func liveTerminal(
         workspaceID: UUID, surfaceID: UUID?, on mac: PairedMac, onAccessRemoved: @escaping @Sendable () async -> Void
-    ) -> AsyncThrowingStream<LiveTerminalFrame, any Error> {
+    ) -> AsyncThrowingStream<LiveTerminalUpdate, any Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -33,9 +33,14 @@ extension CompanionClient {
                                     }
                                     return try await receive.readExact(size: UInt32(length))
                                 }
-                                let frame = try JSONDecoder().decode(LiveTerminalFrame.self, from: body)
-                                continuation.yield(frame)
-                                if case .end = frame { continuation.finish(); return }
+                                switch try JSONDecoder().decode(LiveTerminalFrame.self, from: body) {
+                                case let .screen(screen): continuation.yield(.screen(screen))
+                                case .heartbeat: break
+                                case let .end(reason):
+                                    continuation.yield(.end(reason))
+                                    continuation.finish()
+                                    return
+                                }
                             }
                         } onCancel: {
                             close()

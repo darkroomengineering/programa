@@ -7577,6 +7577,38 @@
           }
         }
       }
+    },
+    "settings.liveStream": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live stream (beta)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライブストリーム（ベータ）"
+          }
+        }
+      }
+    },
+    "settings.liveStream.footer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminals update as they run, up to ten times a second. If one looks wrong, turn this off."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルの表示が実行に合わせて最大毎秒10回更新されます。表示がおかしいときはオフにしてください。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

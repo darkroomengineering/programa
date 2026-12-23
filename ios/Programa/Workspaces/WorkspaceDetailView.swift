@@ -60,6 +60,7 @@ struct WorkspaceDetailView: View {
         let isActive: Bool
         let isTerminalVisible: Bool
         let supportsLive: Bool
+        let usesStream: Bool
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -251,7 +252,8 @@ struct WorkspaceDetailView: View {
             surfaceID: activeSurface?.id,
             isActive: scenePhase == .active,
             isTerminalVisible: activeSheet == nil,
-            supportsLive: store.supportsLiveTerminal
+            supportsLive: store.supportsLiveTerminal,
+            usesStream: store.usesTerminalStream
         )) {
             guard scenePhase == .active, activeSheet == nil, let surface = activeSurface else {
                 liveSession = nil
@@ -1128,10 +1130,10 @@ struct WorkspaceDetailView: View {
                 }
                 liveSession = session
                 do {
-                    for try await frame in session.frames {
+                    for try await update in session.updates {
                         guard !Task.isCancelled else { return }
                         failures = 0
-                        switch frame {
+                        switch update {
                         case let .screen(screen):
                             streamPhase = .live(
                                 text: screen.text,
@@ -1139,8 +1141,9 @@ struct WorkspaceDetailView: View {
                                 columns: screen.columns,
                                 surfaceID: screen.surfaceID
                             )
-                        case .heartbeat:
-                            break
+                        case .locked:
+                            // The session stays open: a stream shows the terminal again once the prompt is done.
+                            streamPhase = .authPrompt(since: .now)
                         case let .end(reason):
                             liveSession = nil
                             switch reason {
@@ -1196,6 +1199,11 @@ struct WorkspaceDetailView: View {
             surfaceID: surface.id,
             promptID: surface.prompt?.id
         )
+        // A stream alone says what its terminal shows, and when it locks.
+        if store.usesTerminalStream {
+            if case let .terminal(terminal) = response { terminalCutOff = terminal.cutOff ?? true }
+            return
+        }
         // An answer from before the lock can hold the screen the lock hides.
         if case let .authPrompt(since) = streamPhase, asked < since { return }
         switch response {

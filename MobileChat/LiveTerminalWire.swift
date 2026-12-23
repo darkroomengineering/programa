@@ -301,9 +301,18 @@ extension LiveTerminalInput {
     }
 }
 
+/// What a live terminal shows from now on, whichever way the Mac sends it.
+nonisolated enum LiveTerminalUpdate: Sendable, Equatable {
+    case screen(LiveTerminalScreen)
+    /// The Mac shows nothing for now, and the last screen must go. A screen may follow in the same session.
+    case locked
+    /// Nothing follows.
+    case end(LiveTerminalEnd)
+}
+
 /// A live terminal the phone holds open: the screens the Mac pushes, and a way to type back.
 struct LiveTerminalSession: Sendable {
-    let frames: AsyncThrowingStream<LiveTerminalFrame, Error>
+    let updates: AsyncThrowingStream<LiveTerminalUpdate, Error>
     /// Delivers input to the terminal a screen named, in the order sent; false when the Mac refused it or could not be
     /// reached.
     let send: @Sendable (UUID, LiveTerminalInput) async -> Bool
