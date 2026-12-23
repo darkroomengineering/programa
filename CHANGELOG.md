@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Programa are documented here.
+All notable changes to Programa are documented here. Each entry says what people using Programa will notice: what they can do now, or what stopped going wrong. How it works inside goes in the pull request.
 
 Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history prior to the fork, see the upstream changelog.
 
@@ -8,14 +8,14 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 
 ### Added
 - **Waiting for You:** When an agent stops for your approval, Notifications lists what it wants to do, with Approve, Request Changes and Hold right there. The one that has waited longest is first. If your feedback could not reach the agent, the row tells you instead of disappearing.
-- **Group a mission's workspaces in the sidebar:** `programa workspace-parent --workspace <id> --parent <id>` nests one workspace under another, and `--clear` takes it out again. Closing the lead workspace leaves the others open, and groups come back after a relaunch.
+- **Keep a mission's workspaces together in the sidebar:** Workspaces can sit indented under the one that leads the mission. Closing the lead workspace leaves the others open, and groups come back after a relaunch. To group one yourself, run `programa workspace-parent --workspace <id> --parent <id>`; `--clear` takes it out again.
 - **See why a mission is waiting:** The mission line in the sidebar has an icon and a color when it waits for a worker slot, waits for you, or is blocked.
 - **Answer a stopped agent's notice from the keyboard (macOS):** When an agent stops unexpectedly, "Dismiss Stopped Agent Notice" in the command palette closes the notice over its terminal without typing anything. "Resume Agent Session" now works from the notice too, and opens a new terminal if the whole pane was killed.
 
 ### Changed
-- **Stricter approval requests:** A check that an agent reports as passed with a failing exit code now counts as failed. `gate.open` refuses a title over 1,024 bytes or a summary over 16,384 bytes.
+- **Failed checks show as failed in approval requests:** When an agent says a check passed but its command failed, the request shows the check as failed. An agent can no longer send you a request with a title or summary too long to read.
 - **Approve commands that name a file from your phone (iPhone, Android and Mac):** A Claude Code approval now shows the whole command, paths and long names included, so you can tap Allow, and the card no longer cuts off a command you can allow. Emails and most keys stay hidden, now for Codex too, and a command with something hidden has no Allow. Approval notifications show `<path>` in place of paths. Update both apps to get this.
-- **Comment on a diff from the phone without opening Review (macOS):** A comment you add on the phone is now kept when the Review panel isn't open on your Mac, and nothing opens. Send Review and Ask to Fix use it, and the panel shows it when you open Review for that terminal. Comments survive a restart and go away when you close the terminal. They stay with the repository or worktree they were made in: if the terminal moves to another one they wait there until it comes back. This works with every value of `app.reviewPanel`; with `agentsToo` a phone comment still opens the panel.
+- **Comment on a diff from the phone without opening Review (macOS):** A comment you add on the phone is now kept when the Review panel isn't open on your Mac, and nothing opens. Send Review and Ask to Fix use it, and the panel shows it when you open Review for that terminal. Comments survive a restart and go away when you close the terminal. They stay with the repository or worktree they were made in: if the terminal moves to another one they wait there until it comes back. If Review is set to open When Agents Ask Too, a phone comment still opens it.
 
 ### Fixed
 - **The Provider Usage popover shows its whole list (macOS):** It grows to fit your providers and Fleet instead of cutting off the last lines, and scrolls when the list is taller than your screen.
