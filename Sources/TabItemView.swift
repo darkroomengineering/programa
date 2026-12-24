@@ -515,6 +515,306 @@ struct TabItemView: View, Equatable {
             .popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
 
+    /// The elapsed time, the hover menu and the close button, flush right in the title line.
+    @ViewBuilder
+    private func trailingControls(
+        since: Date?,
+        moreActionsLabel: String,
+        closeButtonTooltip: String,
+        closeWorkspaceTooltip: String
+    ) -> some View {
+        ZStack(alignment: .trailing) {
+            if let since {
+                SidebarElapsedTimeLabel(since: since, color: activeSecondaryColor(0.7))
+                    .padding(.trailing, showsTrailingAccessory ? trailingAccessoryWidth + 4 : 0)
+                    .opacity(isHovering ? 0 : 1)
+            }
+            HStack(spacing: 4) {
+                Button(action: { showRowMenu() }) {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: ChromeScale.controlIconSize, weight: .regular))
+                        .foregroundColor(activeSecondaryColor(0.8))
+                        .frame(width: ChromeScale.minimumHitTarget, height: ChromeScale.minimumHitTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .frame(width: ChromeScale.minimumHitTarget, height: 16)
+                .safeHelp(moreActionsLabel)
+                .accessibilityLabel(Text(moreActionsLabel))
+                .opacity(isHovering ? 1 : 0)
+                .allowsHitTesting(isHovering)
+
+                SidebarTrailingAccessorySlot(
+                    minimumWidth: trailingAccessoryWidth,
+                    minimumHeight: 16,
+                    alignment: .trailing
+                ) {
+                    ZStack(alignment: .trailing) {
+                        Button(action: {
+                            #if DEBUG
+                            dlog("sidebar.close workspace=\(tab.id.uuidString.prefix(5)) method=button")
+                            #endif
+                            tabManager.closeWorkspaceWithConfirmation(tab)
+                        }) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: ChromeScale.closeIconSize, weight: .semibold))
+                                .foregroundColor(activeSecondaryColor(0.7))
+                                .frame(width: ChromeScale.minimumHitTarget, height: ChromeScale.minimumHitTarget)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .safeHelp(closeButtonTooltip)
+                        .accessibilityLabel(Text(closeWorkspaceTooltip))
+                        .frame(width: SidebarTrailingAccessoryWidthPolicy.closeButtonWidth, height: 16, alignment: .center)
+                        .opacity(showCloseButton && !showsWorkspaceShortcutHint ? 1 : 0)
+                        .allowsHitTesting(showCloseButton && !showsWorkspaceShortcutHint)
+
+                        if showsWorkspaceShortcutHint, let workspaceShortcutLabel {
+                            ShortcutHintPill(emphasis: shortcutHintEmphasis) {
+                                Text(workspaceShortcutLabel)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                    .monospacedDigit()
+                                    .foregroundColor(activePrimaryTextColor)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                            }
+                                .offset(
+                                    x: ShortcutHintDebugSettings.clamped(sidebarShortcutHintXOffset),
+                                    y: ShortcutHintDebugSettings.clamped(sidebarShortcutHintYOffset)
+                                )
+                                .transition(.opacity)
+                        }
+                    }
+                    .animation(.easeOut(duration: 0.14), value: showsModifierShortcutHints || alwaysShowShortcutHints)
+                }
+            }
+        }
+        .layoutPriority(1)
+    }
+
+    /// Opens the list of helpers and their reports.
+    @ViewBuilder
+    private var helpersLine: some View {
+        if runningHelperCount > 0 || finishedHelperCount > 0 {
+            Button(action: {
+                isShowingHelpers.toggle()
+            }) {
+                HStack(spacing: 4) {
+                    Image(systemName: "person.2")
+                        .font(.system(size: ChromeScale.captionFontSize))
+                        .accessibilityHidden(true)
+                    Text(helperLineLabel)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: ChromeScale.captionFontSize, weight: .semibold))
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: ChromeScale.captionFontSize))
+                .foregroundColor(activeSecondaryColor(0.8))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .safeHelp(String(localized: "sidebar.helpers.show", defaultValue: "Show helpers and their reports"))
+            .popover(isPresented: $isShowingHelpers, arrowEdge: .trailing) {
+                AgentHelpersPopover(workspace: tab)
+            }
+        }
+    }
+
+    /// The workspace's progress bar and its label.
+    @ViewBuilder
+    private var progressLine: some View {
+        if let progress = tab.progress {
+            VStack(alignment: .leading, spacing: 2) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(activeProgressTrackColor)
+                        Capsule()
+                            .fill(activeProgressFillColor)
+                            .frame(width: max(0, geo.size.width * CGFloat(progress.value)))
+                    }
+                }
+                .frame(height: 3)
+
+                if let label = progress.label {
+                    Text(label)
+                        .font(.system(size: ChromeScale.captionFontSize))
+                        .foregroundColor(activeSecondaryColor(0.6))
+                        .lineLimit(1)
+                }
+            }
+            .transition(.opacity)
+        }
+    }
+
+    /// Each checkout's branch and folder.
+    @ViewBuilder
+    private func branchLines(_ branchDirectoryLines: [VerticalBranchDirectoryLine]) -> some View {
+        let branchLinesContainBranch = sidebarShowGitBranch && branchDirectoryLines.contains { $0.branch != nil }
+        if !branchDirectoryLines.isEmpty {
+            HStack(alignment: .top, spacing: 3) {
+                if sidebarShowGitBranchIcon, branchLinesContainBranch {
+                    Image(systemName: "arrow.triangle.branch")
+                        .font(.system(size: ChromeScale.captionFontSize))
+                        .foregroundColor(activeSecondaryColor(0.6))
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(Array(branchDirectoryLines.enumerated()), id: \.offset) { _, line in
+                        HStack(spacing: 3) {
+                            if let branch = line.branch {
+                                Text(branch)
+                                    .font(.system(size: ChromeScale.captionFontSize, design: .monospaced))
+                                    .foregroundColor(activeSecondaryColor(0.75))
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                            if line.branch != nil, line.directory != nil {
+                                Image(systemName: "circle.fill")
+                                    .font(.system(size: 3))
+                                    .foregroundColor(activeSecondaryColor(0.6))
+                                    .padding(.horizontal, 1)
+                            }
+                            if let directory = line.directory {
+                                Text(directory)
+                                    .font(.system(size: ChromeScale.captionFontSize, design: .monospaced))
+                                    .foregroundColor(activeSecondaryColor(0.75))
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A link to each pull request.
+    @ViewBuilder
+    private func pullRequestLines(_ pullRequestRows: [PullRequestDisplay]) -> some View {
+        if !pullRequestRows.isEmpty {
+            VStack(alignment: .leading, spacing: 1) {
+                ForEach(pullRequestRows) { pullRequest in
+                    Button(action: {
+                        openPullRequestLink(pullRequest.url)
+                    }) {
+                        HStack(spacing: 4) {
+                            PullRequestStatusIcon(
+                                status: pullRequest.status,
+                                color: pullRequestForegroundColor
+                            )
+                            Text("\(pullRequest.label) #\(pullRequest.number)")
+                                .underline()
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Text(pullRequestStatusLabel(pullRequest.status, checks: pullRequest.checks))
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .font(.system(size: ChromeScale.captionFontSize, weight: .semibold))
+                        .foregroundColor(pullRequestForegroundColor)
+                    }
+                    .buttonStyle(.plain)
+                    .safeHelp(String(localized: "sidebar.pullRequest.openTooltip", defaultValue: "Open \(pullRequest.label) #\(pullRequest.number)"))
+                }
+            }
+        }
+    }
+
+    /// Pending reviews: every distinct diff for this workspace; identical mirrors collapse
+    /// within the same authorized project and revision while preserving all source choices.
+    /// Click-only, rechecked before opening, never sends, approves, or merges automatically.
+    @ViewBuilder
+    private var pendingReviewLines: some View {
+        let pendingReviews = tab.pendingReviewItems
+        if !pendingReviews.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(pendingReviews) { item in
+                    if item.isCollapsedMirror {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "plus.forwardslash.minus")
+                                    .font(.system(size: ChromeScale.captionFontSize, weight: .semibold))
+                                    .accessibilityHidden(true)
+                                Text(reviewNudgeFileCountLabel(item.revision.fileCount))
+                                    .lineLimit(1)
+                                Text(verbatim: "·")
+                                    .accessibilityHidden(true)
+                                Text(PendingReviewAccessibilityFormatter.mirrorCountLabel(item.sources.count))
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .font(.system(size: ChromeScale.captionFontSize, weight: .semibold))
+                            .foregroundColor(pullRequestForegroundColor)
+
+                            ForEach(item.sources) { source in
+                                Button(action: {
+                                    openPendingReview(item: item, source: source)
+                                }) {
+                                    HStack(spacing: 4) {
+                                        Text(source.surfaceTitle ?? source.workspaceTitle)
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
+                                        Text(verbatim: "·")
+                                            .accessibilityHidden(true)
+                                        Text(String(localized: "sidebar.reviewNudge.action", defaultValue: "Review"))
+                                            .underline()
+                                            .lineLimit(1)
+                                        Spacer(minLength: 0)
+                                    }
+                                    .font(.system(size: ChromeScale.captionFontSize, weight: .medium))
+                                    .foregroundColor(pullRequestForegroundColor)
+                                    .padding(.leading, 12)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(PendingReviewAccessibilityFormatter.rowLabel(for: item, source: source))
+                                .accessibilityHint(PendingReviewAccessibilityFormatter.reopenHint())
+                                .safeHelp(String(localized: "sidebar.reviewNudge.tooltip", defaultValue: "Open the review panel for these changes"))
+                            }
+                        }
+                    } else {
+                        let source = item.primarySource
+                        Button(action: {
+                            openPendingReview(item: item, source: source)
+                        }) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "plus.forwardslash.minus")
+                                    .font(.system(size: ChromeScale.captionFontSize, weight: .semibold))
+                                    .accessibilityHidden(true)
+                                Text(reviewNudgeFileCountLabel(item.revision.fileCount))
+                                    .lineLimit(1)
+                                if pendingReviews.count > 1,
+                                   let surfaceTitle = source.surfaceTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+                                   !surfaceTitle.isEmpty {
+                                    Text(verbatim: "·")
+                                        .accessibilityHidden(true)
+                                    Text(surfaceTitle)
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
+                                }
+                                Text(verbatim: "·")
+                                    .accessibilityHidden(true)
+                                Text(String(localized: "sidebar.reviewNudge.action", defaultValue: "Review"))
+                                    .underline()
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .font(.system(size: ChromeScale.captionFontSize, weight: .semibold))
+                            .foregroundColor(pullRequestForegroundColor)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(PendingReviewAccessibilityFormatter.rowLabel(for: item, source: source))
+                        .accessibilityHint(PendingReviewAccessibilityFormatter.reopenHint())
+                        .safeHelp(String(localized: "sidebar.reviewNudge.tooltip", defaultValue: "Open the review panel for these changes"))
+                    }
+                }
+            }
+        }
+    }
+
     var body: some View {
         let _ = workspaceObservationGeneration
         let closeWorkspaceTooltip = String(localized: "sidebar.closeWorkspace.tooltip", defaultValue: "Close Workspace")
@@ -536,7 +836,6 @@ struct TabItemView: View, Equatable {
             $0.droppingRedundantDirectory(title: tab.title)
         }
         let pullRequestRows: [PullRequestDisplay] = cachedPullRequestRows
-        let branchLinesContainBranch = sidebarShowGitBranch && branchDirectoryLines.contains { $0.branch != nil }
 
         let indicator = agentIndicator
         let status = rowStatus(indicator: indicator)
@@ -589,75 +888,12 @@ struct TabItemView: View, Equatable {
 
                         // The elapsed time sits flush right while the trailing controls are hidden.
                         // On hover the `•••` menu replaces it; both swap instantly.
-                        ZStack(alignment: .trailing) {
-                            if let since = status?.date {
-                                SidebarElapsedTimeLabel(since: since, color: activeSecondaryColor(0.7))
-                                    .padding(.trailing, showsTrailingAccessory ? trailingAccessoryWidth + 4 : 0)
-                                    .opacity(isHovering ? 0 : 1)
-                            }
-                            HStack(spacing: 4) {
-                                Button(action: { showRowMenu() }) {
-                                    Image(systemName: "ellipsis")
-                                        .font(.system(size: ChromeScale.controlIconSize, weight: .regular))
-                                        .foregroundColor(activeSecondaryColor(0.8))
-                                        .frame(width: ChromeScale.minimumHitTarget, height: ChromeScale.minimumHitTarget)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .frame(width: ChromeScale.minimumHitTarget, height: 16)
-                                .safeHelp(moreActionsLabel)
-                                .accessibilityLabel(Text(moreActionsLabel))
-                                .opacity(isHovering ? 1 : 0)
-                                .allowsHitTesting(isHovering)
-
-                                SidebarTrailingAccessorySlot(
-                                    minimumWidth: trailingAccessoryWidth,
-                                    minimumHeight: 16,
-                                    alignment: .trailing
-                                ) {
-                                    ZStack(alignment: .trailing) {
-                                        Button(action: {
-                                            #if DEBUG
-                                            dlog("sidebar.close workspace=\(tab.id.uuidString.prefix(5)) method=button")
-                                            #endif
-                                            tabManager.closeWorkspaceWithConfirmation(tab)
-                                        }) {
-                                            Image(systemName: "xmark")
-                                                .font(.system(size: ChromeScale.closeIconSize, weight: .semibold))
-                                                .foregroundColor(activeSecondaryColor(0.7))
-                                                .frame(width: ChromeScale.minimumHitTarget, height: ChromeScale.minimumHitTarget)
-                                                .contentShape(Rectangle())
-                                        }
-                                        .buttonStyle(.plain)
-                                        .safeHelp(closeButtonTooltip)
-                                        .accessibilityLabel(Text(closeWorkspaceTooltip))
-                                        .frame(width: SidebarTrailingAccessoryWidthPolicy.closeButtonWidth, height: 16, alignment: .center)
-                                        .opacity(showCloseButton && !showsWorkspaceShortcutHint ? 1 : 0)
-                                        .allowsHitTesting(showCloseButton && !showsWorkspaceShortcutHint)
-
-                                        if showsWorkspaceShortcutHint, let workspaceShortcutLabel {
-                                            ShortcutHintPill(emphasis: shortcutHintEmphasis) {
-                                                Text(workspaceShortcutLabel)
-                                                    .lineLimit(1)
-                                                    .fixedSize(horizontal: true, vertical: false)
-                                                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                                                    .monospacedDigit()
-                                                    .foregroundColor(activePrimaryTextColor)
-                                                    .padding(.horizontal, 6)
-                                                    .padding(.vertical, 2)
-                                            }
-                                                .offset(
-                                                    x: ShortcutHintDebugSettings.clamped(sidebarShortcutHintXOffset),
-                                                    y: ShortcutHintDebugSettings.clamped(sidebarShortcutHintYOffset)
-                                                )
-                                                .transition(.opacity)
-                                        }
-                                    }
-                                    .animation(.easeOut(duration: 0.14), value: showsModifierShortcutHints || alwaysShowShortcutHints)
-                                }
-                            }
-                        }
-                        .layoutPriority(1)
+                        trailingControls(
+                            since: status?.date,
+                            moreActionsLabel: moreActionsLabel,
+                            closeButtonTooltip: closeButtonTooltip,
+                            closeWorkspaceTooltip: closeWorkspaceTooltip
+                        )
                     }
                     .frame(minHeight: Self.titleLineHeight)
 
@@ -682,31 +918,7 @@ struct TabItemView: View, Equatable {
                     .id(description)
                 }
 
-                if runningHelperCount > 0 || finishedHelperCount > 0 {
-                    Button(action: {
-                        isShowingHelpers.toggle()
-                    }) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "person.2")
-                                .font(.system(size: ChromeScale.captionFontSize))
-                                .accessibilityHidden(true)
-                            Text(helperLineLabel)
-                                .lineLimit(1)
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: ChromeScale.captionFontSize, weight: .semibold))
-                                .accessibilityHidden(true)
-                            Spacer(minLength: 0)
-                        }
-                        .font(.system(size: ChromeScale.captionFontSize))
-                        .foregroundColor(activeSecondaryColor(0.8))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .safeHelp(String(localized: "sidebar.helpers.show", defaultValue: "Show helpers and their reports"))
-                    .popover(isPresented: $isShowingHelpers, arrowEdge: .trailing) {
-                        AgentHelpersPopover(workspace: tab)
-                    }
-                }
+                helpersLine
 
                 let metadataEntries = visibleStatusEntries
                 let metadataBlocks = tab.sidebarMetadataBlocksInDisplayOrder()
@@ -741,180 +953,13 @@ struct TabItemView: View, Equatable {
                     .transition(.opacity)
                 }
 
-                if let progress = tab.progress {
-                    VStack(alignment: .leading, spacing: 2) {
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule()
-                                    .fill(activeProgressTrackColor)
-                                Capsule()
-                                    .fill(activeProgressFillColor)
-                                    .frame(width: max(0, geo.size.width * CGFloat(progress.value)))
-                            }
-                        }
-                        .frame(height: 3)
+                progressLine
 
-                        if let label = progress.label {
-                            Text(label)
-                                .font(.system(size: ChromeScale.captionFontSize))
-                                .foregroundColor(activeSecondaryColor(0.6))
-                                .lineLimit(1)
-                        }
-                    }
-                    .transition(.opacity)
-                }
+                branchLines(branchDirectoryLines)
 
-                if !branchDirectoryLines.isEmpty {
-                    HStack(alignment: .top, spacing: 3) {
-                        if sidebarShowGitBranchIcon, branchLinesContainBranch {
-                            Image(systemName: "arrow.triangle.branch")
-                                .font(.system(size: ChromeScale.captionFontSize))
-                                .foregroundColor(activeSecondaryColor(0.6))
-                        }
-                        VStack(alignment: .leading, spacing: 1) {
-                            ForEach(Array(branchDirectoryLines.enumerated()), id: \.offset) { _, line in
-                                HStack(spacing: 3) {
-                                    if let branch = line.branch {
-                                        Text(branch)
-                                            .font(.system(size: ChromeScale.captionFontSize, design: .monospaced))
-                                            .foregroundColor(activeSecondaryColor(0.75))
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
-                                    }
-                                    if line.branch != nil, line.directory != nil {
-                                        Image(systemName: "circle.fill")
-                                            .font(.system(size: 3))
-                                            .foregroundColor(activeSecondaryColor(0.6))
-                                            .padding(.horizontal, 1)
-                                    }
-                                    if let directory = line.directory {
-                                        Text(directory)
-                                            .font(.system(size: ChromeScale.captionFontSize, design: .monospaced))
-                                            .foregroundColor(activeSecondaryColor(0.75))
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                pullRequestLines(pullRequestRows)
 
-                if !pullRequestRows.isEmpty {
-                    VStack(alignment: .leading, spacing: 1) {
-                        ForEach(pullRequestRows) { pullRequest in
-                            Button(action: {
-                                openPullRequestLink(pullRequest.url)
-                            }) {
-                                HStack(spacing: 4) {
-                                    PullRequestStatusIcon(
-                                        status: pullRequest.status,
-                                        color: pullRequestForegroundColor
-                                    )
-                                    Text("\(pullRequest.label) #\(pullRequest.number)")
-                                        .underline()
-                                        .lineLimit(1)
-                                        .truncationMode(.tail)
-                                    Text(pullRequestStatusLabel(pullRequest.status, checks: pullRequest.checks))
-                                        .lineLimit(1)
-                                    Spacer(minLength: 0)
-                                }
-                                .font(.system(size: ChromeScale.captionFontSize, weight: .semibold))
-                                .foregroundColor(pullRequestForegroundColor)
-                            }
-                            .buttonStyle(.plain)
-                            .safeHelp(String(localized: "sidebar.pullRequest.openTooltip", defaultValue: "Open \(pullRequest.label) #\(pullRequest.number)"))
-                        }
-                    }
-                }
-
-                // Pending reviews: every distinct diff for this workspace; identical mirrors collapse
-                // within the same authorized project and revision while preserving all source choices.
-                // Click-only, rechecked before opening, never sends, approves, or merges automatically.
-                let pendingReviews = tab.pendingReviewItems
-                if !pendingReviews.isEmpty {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(pendingReviews) { item in
-                            if item.isCollapsedMirror {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: "plus.forwardslash.minus")
-                                            .font(.system(size: ChromeScale.captionFontSize, weight: .semibold))
-                                            .accessibilityHidden(true)
-                                        Text(reviewNudgeFileCountLabel(item.revision.fileCount))
-                                            .lineLimit(1)
-                                        Text(verbatim: "·")
-                                            .accessibilityHidden(true)
-                                        Text(PendingReviewAccessibilityFormatter.mirrorCountLabel(item.sources.count))
-                                            .lineLimit(1)
-                                        Spacer(minLength: 0)
-                                    }
-                                    .font(.system(size: ChromeScale.captionFontSize, weight: .semibold))
-                                    .foregroundColor(pullRequestForegroundColor)
-
-                                    ForEach(item.sources) { source in
-                                        Button(action: {
-                                            openPendingReview(item: item, source: source)
-                                        }) {
-                                            HStack(spacing: 4) {
-                                                Text(source.surfaceTitle ?? source.workspaceTitle)
-                                                    .lineLimit(1)
-                                                    .truncationMode(.tail)
-                                                Text(verbatim: "·")
-                                                    .accessibilityHidden(true)
-                                                Text(String(localized: "sidebar.reviewNudge.action", defaultValue: "Review"))
-                                                    .underline()
-                                                    .lineLimit(1)
-                                                Spacer(minLength: 0)
-                                            }
-                                            .font(.system(size: ChromeScale.captionFontSize, weight: .medium))
-                                            .foregroundColor(pullRequestForegroundColor)
-                                            .padding(.leading, 12)
-                                        }
-                                        .buttonStyle(.plain)
-                                        .accessibilityLabel(PendingReviewAccessibilityFormatter.rowLabel(for: item, source: source))
-                                        .accessibilityHint(PendingReviewAccessibilityFormatter.reopenHint())
-                                        .safeHelp(String(localized: "sidebar.reviewNudge.tooltip", defaultValue: "Open the review panel for these changes"))
-                                    }
-                                }
-                            } else {
-                                let source = item.primarySource
-                                Button(action: {
-                                    openPendingReview(item: item, source: source)
-                                }) {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: "plus.forwardslash.minus")
-                                            .font(.system(size: ChromeScale.captionFontSize, weight: .semibold))
-                                            .accessibilityHidden(true)
-                                        Text(reviewNudgeFileCountLabel(item.revision.fileCount))
-                                            .lineLimit(1)
-                                        if pendingReviews.count > 1,
-                                           let surfaceTitle = source.surfaceTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
-                                           !surfaceTitle.isEmpty {
-                                            Text(verbatim: "·")
-                                                .accessibilityHidden(true)
-                                            Text(surfaceTitle)
-                                                .lineLimit(1)
-                                                .truncationMode(.tail)
-                                        }
-                                        Text(verbatim: "·")
-                                            .accessibilityHidden(true)
-                                        Text(String(localized: "sidebar.reviewNudge.action", defaultValue: "Review"))
-                                            .underline()
-                                            .lineLimit(1)
-                                        Spacer(minLength: 0)
-                                    }
-                                    .font(.system(size: ChromeScale.captionFontSize, weight: .semibold))
-                                    .foregroundColor(pullRequestForegroundColor)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(PendingReviewAccessibilityFormatter.rowLabel(for: item, source: source))
-                                .accessibilityHint(PendingReviewAccessibilityFormatter.reopenHint())
-                                .safeHelp(String(localized: "sidebar.reviewNudge.tooltip", defaultValue: "Open the review panel for these changes"))
-                            }
-                        }
-                    }
-                }
+                pendingReviewLines
 
                 trackedJobsAndPorts
             }
