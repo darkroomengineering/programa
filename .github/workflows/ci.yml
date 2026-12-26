@@ -94,6 +94,7 @@ jobs:
     outputs:
       run_app_jobs: ${{ steps.detect.outputs.run_app_jobs }}
       run_windows_jobs: ${{ steps.detect.outputs.run_windows_jobs }}
+      run_rolling_release_test: ${{ steps.detect.outputs.run_rolling_release_test }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -117,16 +118,22 @@ jobs:
           set -euo pipefail
 
           if [[ "$WINDOWS_ONLY" == "true" ]]; then
-            echo "run_app_jobs=false" >> "$GITHUB_OUTPUT"
-            echo "run_windows_jobs=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "run_app_jobs=false"
+              echo "run_windows_jobs=true"
+              echo "run_rolling_release_test=false"
+            } >> "$GITHUB_OUTPUT"
             echo "Manual Windows verification: macOS jobs excluded." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
           # Keep full CI for push events and non-PR runs.
           if [[ "${{ github.event_name }}" != "pull_request" ]]; then
-            echo "run_app_jobs=true" >> "$GITHUB_OUTPUT"
-            echo "run_windows_jobs=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "run_app_jobs=true"
+              echo "run_windows_jobs=true"
+              echo "run_rolling_release_test=true"
+            } >> "$GITHUB_OUTPUT"
             echo "Changed files: full suite (non-PR context)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -162,6 +169,17 @@ jobs:
             RUN_WINDOWS_JOBS=true
           fi
           echo "run_windows_jobs=${RUN_WINDOWS_JOBS}" >> "$GITHUB_OUTPUT"
+
+          # test_rolling_release_publication.sh takes ~4 min on Linux; run it on
+          # PRs only when release/Sparkle scripts, the test, release.yml, or the
+          # release attestation action change (or when the changed-file list is
+          # empty, matching classify_ci_changes.sh). Non-PR runs (including
+          # pushes to main) always run it via the early exit above.
+          RUN_ROLLING_RELEASE_TEST=false
+          if [[ -z "$CHANGED_FILES" ]] || grep -qE '^(scripts/[^/]*release[^/]*$|scripts/[^/]*sparkle[^/]*$|tests/test_rolling_release_publication\.sh$|\.github/workflows/release\.yml$|\.github/actions/attest-release/)' <<< "$CHANGED_FILES"; then
+            RUN_ROLLING_RELEASE_TEST=true
+          fi
+          echo "run_rolling_release_test=${RUN_ROLLING_RELEASE_TEST}" >> "$GITHUB_OUTPUT"
           {
             echo "### CI scope decision"
             if [[ "$RUN_APP_JOBS" == "true" ]]; then
@@ -178,6 +196,7 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
   workflow-guard-tests:
+    needs: change-detection
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -199,6 +218,7 @@ jobs:
         run: ./tests/test_ci_universal_release_settings.sh
 
       - name: Validate rolling release publication
+        if: needs.change-detection.outputs.run_rolling_release_test == 'true'
         run: ./tests/test_rolling_release_publication.sh
 
       - name: Validate rolling release state transitions
@@ -580,20 +600,15 @@ jobs:
           ./scripts/download-prebuilt-ghosttykit.sh
 
 
-      - name: Cache DerivedData
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ${{ env.PROGRAMA_DERIVED_DATA_DIR }}
-          key: deriveddata-tests-macos26-shard${{ matrix.shard }}-${{ hashFiles('GhosttyTabs.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-${{ hashFiles('GhosttyTabs.xcodeproj/project.pbxproj') }}
-          restore-keys: |
-            deriveddata-tests-macos26-shard${{ matrix.shard }}-${{ hashFiles('GhosttyTabs.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-
-
-      - name: Cache Swift packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      # Restore only: unit-tests-shard never runs on main, so read the
+      # package cache that build-app saves on main instead of saving
+      # per-PR shard caches that bloat and evict shared caches.
+      - name: Restore Swift packages cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .ci-source-packages
-          key: spm-shard${{ matrix.shard }}-${{ hashFiles('GhosttyTabs.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-          restore-keys: spm-shard${{ matrix.shard }}-
+          key: spm-build-app-${{ hashFiles('GhosttyTabs.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: spm-build-app-
 
       - name: Resolve Swift packages
         run: |
@@ -615,11 +630,13 @@ jobs:
             sleep $((attempt * 5))
           done
 
-      # Build and exercise the standalone CLI before the long XCTest bundle. This
-      # keeps parser/security regressions observable even when an unrelated UI
-      # unit test flakes later in the job.
+      # Build and exercise the standalone CLI on shard 1 before the long XCTest
+      # bundle. This keeps parser/security regressions observable even when an
+      # unrelated UI unit test flakes later in the job, without duplicating the
+      # build and CLI scripts on shard 2.
       - name: Build programa CLI regression target
         id: cli-build
+        if: matrix.shard == 1
         run: |
           CLI_REGRESSION_DIR="$RUNNER_TEMP/programa-cli-regression"
           rm -rf "$CLI_REGRESSION_DIR"
@@ -634,7 +651,7 @@ jobs:
         run: brew install fish
 
       - name: Run typed CLI registry behavior regression
-        if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.cli-build.outcome == 'success' }}
         run: |
           set -euo pipefail
 
@@ -647,7 +664,7 @@ jobs:
           PROGRAMA_CLI_BIN="$CLI_BIN" python3 tests/test_cli_registry_behavior.py
 
       - name: Run CLI argument grammar regression
-        if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.cli-build.outcome == 'success' }}
         run: |
           set -euo pipefail
 
@@ -660,7 +677,7 @@ jobs:
           PROGRAMA_CLI_BIN="$CLI_BIN" python3 tests/test_cli_argument_grammar.py
 
       - name: Run offline CLI help and examples regression
-        if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.cli-build.outcome == 'success' }}
         run: |
           set -euo pipefail
 
@@ -673,7 +690,7 @@ jobs:
           PROGRAMA_CLI_BIN="$CLI_BIN" python3 tests/test_cli_help_examples.py
 
       - name: Run Codex hook trust regression
-        if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.cli-build.outcome == 'success' }}
         run: |
           set -euo pipefail
 
@@ -686,7 +703,7 @@ jobs:
           PROGRAMA_CLI_BIN="$CLI_BIN" python3 tests/test_cli_codex_hook_trust.py
 
       - name: Run CLI sweep regressions
-        if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.cli-build.outcome == 'success' }}
         run: |
           set -euo pipefail
           CLI_BIN="$RUNNER_TEMP/programa-cli-regression/Debug/programa"
@@ -713,7 +730,7 @@ jobs:
           exit "$result"
 
       - name: Run hook confirmation EOF regressions
-        if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.cli-build.outcome == 'success' }}
         run: |
           set -euo pipefail
           CLI_BIN="$RUNNER_TEMP/programa-cli-regression/Debug/programa"
@@ -726,7 +743,7 @@ jobs:
 
       - name: Run unit tests
         id: unit-run
-        if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
+        if: ${{ (matrix.shard == 1 && !cancelled() && steps.cli-build.outcome == 'success') || (matrix.shard != 1 && success()) }}
         # Leave time in the 45-minute job for symbol collection and result uploads.
         timeout-minutes: 30
         env:
@@ -817,6 +834,7 @@ jobs:
           retention-days: 7
 
       - name: Run CLI version memory guard regression
+        if: matrix.shard == 1
         run: |
           set -euo pipefail
 
