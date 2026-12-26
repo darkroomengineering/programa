@@ -10,9 +10,11 @@ import XCTest
 final class TerminalStreamFilterTests: XCTestCase {
     private typealias Piece = TerminalStreamFilter.Piece
 
-    /// The pieces with neighboring bytes joined, so where the output was split doesn't show.
+    /// The pieces with neighboring bytes and sequences joined, so where the output was split doesn't show.
     private func pieces(_ chunks: [Data], filter: inout TerminalStreamFilter) -> [Piece] {
-        chunks.flatMap { filter.pieces(of: $0) }.reduce(into: []) { joined, piece in
+        chunks.flatMap { filter.pieces(of: $0) }.map { piece in
+            if case let .control(sequence) = piece { .bytes(sequence) } else { piece }
+        }.reduce(into: []) { joined, piece in
             if case let .bytes(more) = piece, case let .bytes(bytes)? = joined.last {
                 joined[joined.count - 1] = .bytes(bytes + more)
             } else {
@@ -22,7 +24,7 @@ final class TerminalStreamFilterTests: XCTestCase {
     }
 
     private func pieces(_ bytes: [UInt8]) -> [Piece] {
-        var filter = TerminalStreamFilter()
+        var filter = TerminalStreamFilter(columns: 20, rows: 5)
         return pieces([Data(bytes)], filter: &filter)
     }
 
@@ -59,10 +61,10 @@ final class TerminalStreamFilterTests: XCTestCase {
         let ordinary = Array("é✓👩\u{200D}💻\u{1b}[1;31mred\u{1b}[0m\u{1b}(0q\u{1b}(B\u{1b}]4;1;rgb:ff/00/00\u{1b}\\\u{1b}[?2026h.\u{1b}[?2026l".utf8)
         for (name, bytes) in Self.hostile + [("ordinary", ordinary)] {
             let whole = pieces(bytes)
-            var byByte = TerminalStreamFilter()
+            var byByte = TerminalStreamFilter(columns: 20, rows: 5)
             XCTAssertEqual(pieces(bytes.map { Data([$0]) }, filter: &byByte), whole, "\(name), byte by byte")
             for cut in 1..<bytes.count {
-                var filter = TerminalStreamFilter()
+                var filter = TerminalStreamFilter(columns: 20, rows: 5)
                 XCTAssertEqual(
                     pieces([Data(bytes[..<cut]), Data(bytes[cut...])], filter: &filter), whole, "\(name), cut at \(cut)"
                 )
@@ -76,7 +78,7 @@ final class TerminalStreamFilterTests: XCTestCase {
             ("\u{1b}]4;", UInt8(ascii: "1")), ("\u{1b}]", UInt8(ascii: "0")), ("\u{1b}[", UInt8(ascii: "1")), ("\u{1b}", UInt8(ascii: " ")),
         ]
         for (introducer, filler) in endless {
-            var filter = TerminalStreamFilter()
+            var filter = TerminalStreamFilter(columns: 20, rows: 5)
             XCTAssertEqual(filter.pieces(of: Data(introducer.utf8)), [], introducer)
             for _ in 0..<32 {
                 XCTAssertEqual(filter.pieces(of: Data(repeating: filler, count: 64 * 1024)), [], introducer)
@@ -97,16 +99,55 @@ final class TerminalStreamFilterTests: XCTestCase {
     }
 
     func testSynchronizedUpdatesAreFollowedButNotPassedOn() {
-        var filter = TerminalStreamFilter()
+        var filter = TerminalStreamFilter(columns: 20, rows: 5)
         XCTAssertEqual(filter.pieces(of: Data("\u{1b}[?2026h".utf8)), [])
         XCTAssertTrue(filter.isDrawing)
-        XCTAssertEqual(filter.pieces(of: Data("\u{1b}[?25;2026;7l".utf8)), text("\u{1b}[?25;7l"))
+        XCTAssertEqual(
+            filter.pieces(of: Data("\u{1b}[?25;2026;7l".utf8)),
+            [.control(Array("\u{1b}[?25l".utf8)), .control(Array("\u{1b}[?7l".utf8))]
+        )
         XCTAssertFalse(filter.isDrawing)
-        // The engine reads a colon as a separator too, and doesn't mind zeros.
-        XCTAssertEqual(filter.pieces(of: Data("\u{1b}[?7:02026h".utf8)), text("\u{1b}[?7h"))
+        // The Mac's terminal reads a colon only in colors and styles, and doesn't mind zeros.
+        XCTAssertEqual(filter.pieces(of: Data("\u{1b}[?7:2026h".utf8)), [])
+        XCTAssertFalse(filter.isDrawing)
+        XCTAssertEqual(filter.pieces(of: Data("\u{1b}[?7;02026h".utf8)), [.control(Array("\u{1b}[?7h".utf8))])
         XCTAssertTrue(filter.isDrawing)
         _ = filter.pieces(of: Data("\u{1b}c".utf8))
         XCTAssertFalse(filter.isDrawing)
+    }
+
+    /// Whatever only the engine would run makes the phone show another command than the Mac.
+    func testCommandsTheMacsTerminalIgnoresAreDropped() {
+        let ignored = [
+            "(4", "(K", "-A", ".A", "/A", "%G", "%@", "#3", "#5", "#6", " F",
+            "[1;1;2;2;1;1;1$v", "[65;1;1;2;2$x", "[1;1;2;2$z", "[1;1;2;2${", "[4~", "[4$~", "[4\"~", "[4 S", "[4 k",
+            "[>5L", "[?5M", "[=5P", "[>5S", "[?5@", "[>5X", "[>5b", "[>5A", "[4:2L", "[2;3L", "[4;5G", "[3K", "[4J", "[>2J",
+            "[?1243h", "[?2500h", "[8h", "[2h", "[?1034h", "[?3h", "[0L", "[0M", "[0P", "[0S", "[0T", "[8;10;10t", "[c", "[6n",
+            "[" + String(repeating: "1;", count: 24) + "31m",
+        ]
+        for sequence in ignored { XCTAssertEqual(pieces(Array("a\u{1b}\(sequence)b".utf8)), text("ab"), sequence) }
+        for set in "()*+" {
+            for code in "0AB" { XCTAssertEqual(pieces(Array("\u{1b}\(set)\(code)".utf8)), text("\u{1b}\(set)\(code)")) }
+        }
+        XCTAssertEqual(pieces(Array("\u{1b}[2'~\u{1b}[2'}".utf8)), text("\u{1b}[2'~\u{1b}[2'}"))
+    }
+
+    func testCountsStopAtTheSizeOfTheGrid() {
+        for (final, limit) in [("L", 5), ("M", 5), ("S", 5), ("T", 5), ("@", 20), ("P", 20), ("X", 20)] {
+            for count in ["9999", "65535", "99999999999999999999999"] {
+                XCTAssertEqual(pieces(Array("\u{1b}[\(count)\(final)".utf8)), text("\u{1b}[\(limit)\(final)"), final)
+            }
+            XCTAssertEqual(pieces(Array("\u{1b}[3\(final)".utf8)), text("\u{1b}[3\(final)"), final)
+        }
+        // A screenful, and as far into the next line as the whole count would end.
+        XCTAssertEqual(pieces(Array("x\u{1b}[9999b".utf8)), [.bytes([0x78]), .repeated([0x78], 119)])
+    }
+
+    /// The last character printed is what repeats, not the one the cursor has moved to.
+    func testRepeatingTakesTheLastCharacterPrinted() {
+        XCTAssertEqual(pieces(Array("✓\u{1b}[H\u{1b}[2b".utf8)).last, .repeated(Array("✓".utf8), 2))
+        XCTAssertEqual(pieces(Array("\u{1b}[2b".utf8)), [])
+        XCTAssertEqual(pieces(Array("x\u{1b}c\u{1b}[2b".utf8)).contains(.repeated([0x78], 2)), false)
     }
 
     func testColorsArriveWithTheirNumber() {
@@ -123,7 +164,7 @@ final class TerminalStreamFilterTests: XCTestCase {
     }
 
     func testJoinersAreMarkedAndCounted() {
-        var filter = TerminalStreamFilter()
+        var filter = TerminalStreamFilter(columns: 20, rows: 5)
         XCTAssertEqual(
             filter.pieces(of: Data("e\u{301}x".utf8)), [.bytes([0x65]), .joiner([0xcc, 0x81]), .bytes([0x78])]
         )

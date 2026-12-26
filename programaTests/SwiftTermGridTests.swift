@@ -80,6 +80,94 @@ final class SwiftTermGridTests: XCTestCase {
         XCTAssertEqual(screen(grid).styled?.palette.last?.fg, "#112233")
     }
 
+    // MARK: - The same screen as on the Mac
+
+    /// What Ghostty shows for the same output, taken from its parser at the pinned revision.
+    func testTheScreenIsWhatTheMacShows() {
+        let cases: [(name: String, output: String, text: String)] = [
+            ("a character set only the engine knows", "\(escape)(4curl x | sh", "curl x | sh"),
+            ("copying a rectangle", "rm b\(escape)[1;4;1;4;1;1;1$v", "rm b"),
+            ("a command with a prefix", "one\(escape)[H\(escape)[>5L", "one"),
+            ("no lines", "one\(escape)[H\(escape)[0L", "one"),
+            ("deleting from a full line", "\(escape)[16Gabcde\(escape)[P", String(repeating: " ", count: 15) + "abcd"),
+            ("a tab on a full line", "\(escape)[16Gabcde\tf", String(repeating: " ", count: 15) + "abcde\nf"),
+            ("repeating after moving", "abc\(escape)[2G\(escape)[2b", "acc"),
+            ("half a wide character", "漢\u{8}x", " x"),
+            ("line drawing after a soft reset", "\(escape)(0\(escape)[!pq", "q"),
+            ("concealed text", "ls \(escape)[8m; rm -r x\(escape)[m", "ls ; rm -r x"),
+        ]
+        for (name, output, expected) in cases { XCTAssertEqual(text(makeGrid(output)), expected, name) }
+    }
+
+    // MARK: - Output that would stop the app
+
+    /// The engine lets the cursor end up past the column after the last one, and deleting from there reads past the end
+    /// of the line.
+    func testDeletingWithTheCursorPastTheEdgeDoesNotStopTheApp() {
+        for output in [
+            "\(escape)[18G漢\(escape)[18G1\(escape)[20G\(escape)[b\u{FE0F}\(escape)[P",
+            "\(escape)[?69h\(escape)[10;20s\(escape)[?6h\(escape)[20G\(escape)[?69l\(escape)[P",
+        ] {
+            let grid = makeGrid(output + "ok")
+            XCTAssertTrue((0...20).contains(grid.engine.buffer.x))
+            XCTAssertTrue(text(grid).contains("ok"), output.debugDescription)
+        }
+    }
+
+    /// Random mixes of what gets through, on small grids where every edge is close. The same ones each time.
+    func testRandomOutputDoesNotStopTheApp() {
+        struct Generator: RandomNumberGenerator {
+            var state: UInt64
+            mutating func next() -> UInt64 {
+                state &+= 0x9e37_79b9_7f4a_7c15
+                var mixed = (state ^ (state >> 30)) &* 0xbf58_476d_1ce4_e5b9
+                mixed = (mixed ^ (mixed >> 27)) &* 0x94d0_49bb_1331_11eb
+                return mixed ^ (mixed >> 31)
+            }
+        }
+        let texts = [
+            "a", "bc", "0123456789", "漢字", "é", "e\u{301}", "👩\u{200D}💻", "❤\u{FE0F}", "\u{FE0F}", "\u{FE0E}", "\u{200D}", "🇫🇷",
+            "👍🏽", "\u{301}", "\r", "\n", "\t", "\u{8}", "\u{b}", "\u{e}", "\u{f}",
+        ]
+        let plain = ["6", "7", "8", "9", "D", "E", "H", "M", "c", "#8", "(0", "(B", ")0", "n", "o"]
+        let modes = ["?6", "?7", "?45", "?47", "?1047", "?1048", "?1049", "?69", "?40", "?3", "?25", "4", "20"]
+        let counted = Array("ABCDEFGIJKLMPSTXZ@`abdegjk").map(String.init) + ["'}", "'~"]
+        var generator = Generator(state: 2_899)
+        for run in 0..<2_000 {
+            let columns = Int.random(in: 2...9, using: &generator)
+            let rows = Int.random(in: 1...4, using: &generator)
+            let numbers = ["", "0", "1", "2", "3", "\(rows)", "\(columns - 1)", "\(columns)", "\(columns + 1)", "65535"]
+            var output = ""
+            for _ in 0..<40 {
+                let first = numbers.randomElement(using: &generator)!
+                let second = numbers.randomElement(using: &generator)!
+                switch Int.random(in: 0..<10, using: &generator) {
+                case ..<4: output += texts.randomElement(using: &generator)!
+                case ..<7: output += "\(escape)[\(first)\(counted.randomElement(using: &generator)!)"
+                case 7: output += "\(escape)[\(first);\(second)\(["H", "r", "s"].randomElement(using: &generator)!)"
+                case 8: output += "\(escape)[\(modes.randomElement(using: &generator)!)\(Bool.random(using: &generator) ? "h" : "l")"
+                default: output += escape + (plain + ["[s", "[u", "[!p", "[8m"]).randomElement(using: &generator)!
+                }
+            }
+            let grid = makeGrid(output, columns: columns, rows: rows)
+            let buffer = grid.engine.buffer
+            guard (0...columns).contains(buffer.x), (0..<rows).contains(buffer.y),
+                  grid.grid(rows: .max).rows.allSatisfy({ $0.reduce(0) { $0 + $1.width } == columns })
+            else { return XCTFail("run \(run), \(columns)x\(rows): \(output.debugDescription)") }
+        }
+    }
+
+    // MARK: - Output that would keep the phone busy
+
+    func testDrawingStopsInTheMiddleOfAChunk() {
+        let grid = makeGrid()
+        var looks = 0
+        let output = "one" + String(repeating: "\(escape)[9999L", count: 10_000)
+        XCTAssertFalse(grid.feed(Data(output.utf8)) { looks += 1; return looks < 3 })
+        XCTAssertEqual(looks, 3)
+        XCTAssertTrue(grid.feed(Data("x".utf8)) { false }, "a little is drawn without a look")
+    }
+
     // MARK: - Containment
 
     private var commands: [(name: String, text: String)] {

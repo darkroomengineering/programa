@@ -60,7 +60,15 @@ final class TerminalGridProjectionTests: XCTestCase {
         XCTAssertEqual(screen([cells("rm\u{200B} x")]).text, "rm⟨U+200B⟩ x")
         XCTAssertEqual(screen([cells("a\u{202E}b")]).text, "a⟨U+202E⟩b")
         // These are how the characters are written, and hide nothing.
-        for text in ["👩\u{200D}💻", "✔\u{FE0F}", "e\u{301}", "\u{2800}⣿"] { XCTAssertEqual(screen([cells(text)]).text, text) }
+        for text in ["👩\u{200D}💻", "👩🏽\u{200D}💻", "❤\u{FE0F}\u{200D}🔥", "✔\u{FE0F}", "1\u{FE0F}\u{20E3}", "e\u{301}", "\u{2800}⣿"] { XCTAssertEqual(screen([cells(text)]).text, text) }
+    }
+
+    /// Digits, `#` and `*` count as emoji in Unicode.
+    func testAJoinerIsHiddenOnlyBetweenTwoEmoji() {
+        for (text, shown) in [
+            ("1\u{200D}", "1⟨U+200D⟩"), ("#\u{200D}", "#⟨U+200D⟩"), ("1\u{FE0F}", "1⟨U+FE0F⟩"), ("👩\u{200D}", "👩⟨U+200D⟩"),
+            ("👩\u{200D}\u{301}", "👩⟨U+200D⟩\u{301}"), ("a\u{FE0F}", "a⟨U+FE0F⟩"),
+        ] { XCTAssertEqual(screen([cells(text)]).text, shown, shown) }
     }
 
     func testPaletteCommandsAndResets() {

@@ -11,10 +11,12 @@ final class TerminalStreamEngineTests: XCTestCase {
     private let surface = UUID()
 
     /// An engine, and everything it publishes.
-    private func makeEngine() -> (TerminalStreamEngine, AsyncStream<LiveTerminalUpdate>.Iterator) {
+    private func makeEngine(
+        frameBudget: Duration = TerminalStreamEngine.frameBudget
+    ) -> (TerminalStreamEngine, AsyncStream<LiveTerminalUpdate>.Iterator) {
         let (stream, continuation) = AsyncStream.makeStream(of: LiveTerminalUpdate.self)
         return (
-            TerminalStreamEngine(surfaceID: surface, title: "zsh") { continuation.yield($0) }, stream.makeAsyncIterator()
+            TerminalStreamEngine(surfaceID: surface, title: "zsh", frameBudget: frameBudget) { continuation.yield($0) }, stream.makeAsyncIterator()
         )
     }
 
@@ -96,7 +98,7 @@ final class TerminalStreamEngineTests: XCTestCase {
         let gap = await engine.apply(.data(offset: 9, Data("x".utf8)))
         XCTAssertEqual(gap, .restart)
 
-        let (worn, _) = makeEngine()
+        let (worn, _) = makeEngine(frameBudget: .seconds(600))
         await start(worn, seed: "one")
         let chunk = Data(String(repeating: "😀", count: TerminalStreamWire.maximumContentBytes / 4).utf8)
         var offset: UInt64 = 0
@@ -106,6 +108,37 @@ final class TerminalStreamEngineTests: XCTestCase {
             offset += UInt64(chunk.count)
         }
         XCTAssertEqual(next, .restart)
+    }
+
+    func testAFrameThatTakesTooLongDropsTheGrid() async {
+        let (engine, _) = makeEngine(frameBudget: .zero)
+        await start(engine, seed: "one")
+        let busy = Data(String(repeating: "\u{1b}[9999L", count: 1_000).utf8)
+        let next = await engine.apply(.data(offset: 0, busy))
+        XCTAssertEqual(next, .restart)
+    }
+
+    /// The Mac cuts the connection for a password prompt while the phone is still drawing.
+    func testACutConnectionStopsTheDrawing() async {
+        var (engine, updates) = makeEngine(frameBudget: .seconds(600))
+        await start(engine, seed: "one")
+        let shown = await updates.next()
+        XCTAssertEqual(text(shown), "one")
+        let next = await engine.apply(.data(offset: 0, Data(String(repeating: "x\u{1b}[9999L", count: 1_000).utf8)), isCut: { true })
+        XCTAssertEqual(next, .keepReading, "the next read says why")
+        await engine.lock()
+        let locked = await updates.next()
+        XCTAssertEqual(locked, .locked, "nothing of what was cut is shown")
+    }
+
+    func testOnlyAnInterruptionReconnectsWithoutAPause() {
+        XCTAssertEqual(TerminalStreamEnding.interrupted.next(hasShownScreen: true), .reconnect(after: .zero))
+        for (ending, hasShown) in [(TerminalStreamEnding.interrupted, false), (.restart, true), (.restart, false), (.ended(.unavailable), true)] {
+            XCTAssertEqual(ending.next(hasShownScreen: hasShown), .reconnect(after: .seconds(1)), "\(ending)")
+        }
+        XCTAssertEqual(TerminalStreamEnding.ended(.disabled).next(hasShownScreen: true), .refused)
+        XCTAssertEqual(TerminalStreamEnding.ended(.unavailable).next(hasShownScreen: false), .unavailable)
+        XCTAssertEqual(TerminalStreamEnding.ended(.closed).next(hasShownScreen: true), .unavailable)
     }
 
     func testTheEndIsReported() async {
