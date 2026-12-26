@@ -1,3 +1,5 @@
+using Markdig;
+
 namespace Programa;
 
 /// <summary>The parts of a sidebar row that are plain rules, as on macOS (Sources/TabItemView.swift,
@@ -35,6 +37,28 @@ internal static class SidebarRowModel
             : agentState is not null ? StatusSource.Agent
             : hasLog ? StatusSource.Log
             : null;
+
+    // Entries an older CLI sent for the agent state, which the status pill already shows.
+    private static readonly string[] AgentStatusKeys = ["claude_code", "codex", "opencode"];
+    private static readonly string[] AgentStatusValues = ["Running", "Waiting", "Needs input", "Idle"];
+
+    /// <summary>The status entries a row shows (a mission's progress among them), in display order.</summary>
+    internal static List<StatusEntry> VisibleStatus(IEnumerable<StatusEntry> entries) =>
+        entries.Where(entry => !(AgentStatusKeys.Contains(entry.Key) && AgentStatusValues.Contains(entry.Value))).ToList();
+
+    /// <summary>What a status entry says: its value, or its key when that is blank.</summary>
+    internal static string StatusText(StatusEntry entry) => entry.Value.Trim() is { Length: > 0 } value ? value : entry.Key;
+
+    /// <summary>A row's name for a screen reader, which reads it in place of the row's lines: the title, the description,
+    /// the agent status or latest notification, then the status entries, markdown as plain text.</summary>
+    internal static string AccessibleName(string title, string? description, string? status, IEnumerable<StatusEntry> entries) =>
+        string.Join(", ", new[] { title, description is null ? null : Plain(description), status }
+            .Concat(entries.Select(entry => entry.Format == "markdown" ? Plain(StatusText(entry)) : StatusText(entry)))
+            .Where(part => !string.IsNullOrWhiteSpace(part)));
+
+    /// <summary>Inline markdown as plain text, its line breaks kept.</summary>
+    private static string Plain(string markdown) =>
+        string.Join('\n', markdown.Replace("\r\n", "\n").Split('\n').Select(line => Markdown.ToPlainText(line).Trim())).Trim();
 
     /// <summary>One line per directory (or per branch, for a panel without one), in panel order: a
     /// later panel's branch replaces an earlier one's, `*` marks a dirty tree, and the home directory
