@@ -3443,6 +3443,22 @@
         }
       }
     },
+    "workspaces.permission.macScreen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On your Mac’s screen"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Macの画面"
+          }
+        }
+      }
+    },
     "workspaces.title": {
       "localizations": {
         "en": {
@@ -7574,6 +7590,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "または自由に入力…"
+          }
+        }
+      }
+    },
+    "settings.liveStream": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live stream (beta)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライブストリーム（ベータ）"
+          }
+        }
+      }
+    },
+    "settings.liveStream.footer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminals update as they run, up to ten times a second. If one looks wrong, turn this off."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルの表示が実行に合わせて最大毎秒10回更新されます。表示がおかしいときはオフにしてください。"
           }
         }
       }

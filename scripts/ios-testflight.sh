@@ -48,11 +48,15 @@ echo "== xcodegen generate"
 (cd "$IOS_DIR" && xcodegen generate)
 
 echo "== archive build $IOS_BUILD_NUMBER"
+# SwiftTerm runs a build plugin, and nobody is here to approve it. Its package is pinned by revision, so
+# -skipPackagePluginValidation lets through the plugin that was read.
 xcodebuild \
   -project "$IOS_DIR/Programa.xcodeproj" \
   -scheme "$SCHEME" \
   -destination "generic/platform=iOS" \
   -archivePath "$ARCHIVE" \
+  -skipPackagePluginValidation \
+  -onlyUsePackageVersionsFromResolvedFile \
   CURRENT_PROJECT_VERSION="$IOS_BUILD_NUMBER" \
   DEVELOPMENT_TEAM="$TEAM_ID" \
   -allowProvisioningUpdates "${AUTH[@]}" \
@@ -83,4 +87,7 @@ xcodebuild \
   -exportPath "$WORK_DIR/export" \
   -allowProvisioningUpdates "${AUTH[@]}"
 
+echo "SwiftTerm's build plugin wrote:"
+find "$HOME/Library/Developer/Xcode/DerivedData" -name SwiftTermBuildInfo.swift -print0 | xargs -0 cat | grep "static let" || true
+echo "App: $(du -sk "$ARCHIVE/Products/Applications/Programa.app" | cut -f1) KB unpacked."
 echo "Build $IOS_BUILD_NUMBER: $DESTINATION finished."
