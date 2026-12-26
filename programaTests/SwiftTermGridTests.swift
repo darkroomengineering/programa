@@ -168,6 +168,20 @@ final class SwiftTermGridTests: XCTestCase {
         XCTAssertTrue(grid.feed(Data("x".utf8)) { false }, "a little is drawn without a look")
     }
 
+    func testFilteredFloodStopsAtSliceBoundary() {
+        let grid = makeGrid()
+        var looks = 0
+        let ignored = Data(String(repeating: "\(escape)[?2500h", count: 2_000).utf8)
+        XCTAssertFalse(grid.feed(ignored) { looks += 1; return false })
+        XCTAssertEqual(looks, 1)
+    }
+
+    func testWideCharacterRepeatPreservesColumnOnOddWidth() {
+        let grid = makeGrid("漢\(escape)[16bx", columns: 5, rows: 2)
+        XCTAssertTrue(text(grid).hasSuffix("\n漢x"))
+        XCTAssertEqual(grid.engine.buffer.x, 3)
+    }
+
     // MARK: - Containment
 
     private var commands: [(name: String, text: String)] {

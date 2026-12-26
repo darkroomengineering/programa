@@ -74,8 +74,12 @@ nonisolated final class SwiftTermGrid {
     func feed(_ data: Data, while shouldContinue: () -> Bool = { true }) -> Bool {
         var cells = 0
         for start in stride(from: data.startIndex, to: data.endIndex, by: Self.sliceBytes) {
+            if start > data.startIndex {
+                guard shouldContinue() else { return false }
+            }
             for piece in filter.pieces(of: data[start..<min(start + Self.sliceBytes, data.endIndex)]) {
-                cells += draw(piece)
+                guard let drawn = draw(piece, while: shouldContinue) else { return false }
+                cells += drawn
                 guard cells >= Self.sliceCells else { continue }
                 guard shouldContinue() else { return false }
                 cells = 0
@@ -85,14 +89,17 @@ nonisolated final class SwiftTermGrid {
         return true
     }
 
-    /// Returns about how many cells that took.
-    private func draw(_ piece: TerminalStreamFilter.Piece) -> Int {
+    /// Returns about how many cells that took, or nil if stopped early.
+    private func draw(_ piece: TerminalStreamFilter.Piece, while shouldContinue: () -> Bool) -> Int? {
         switch piece {
         case let .bytes(bytes):
             engine.feed(byteArray: bytes)
             return bytes.reduce(bytes.count) { $1 == 0x0a ? $0 + engine.cols : $0 }
         case let .repeated(character, count):
             for start in stride(from: 0, to: count, by: Self.sliceBytes) {
+                if start > 0 {
+                    guard shouldContinue() else { return nil }
+                }
                 let length = min(Self.sliceBytes, count - start)
                 engine.feed(byteArray: Array(repeatElement(character, count: length).joined()))
             }

@@ -23,6 +23,7 @@ struct WorkspaceDetailView: View {
     private struct MacScreen {
         let promptID: UUID
         let text: String
+        let cutOff: Bool
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -36,7 +37,6 @@ struct WorkspaceDetailView: View {
     @State private var selectedSurfaceID: UUID?
     @State private var streamPhase: TerminalScreenPhase = .loading
     @State private var liveSession: LiveTerminalSession?
-    @State private var terminalCutOff = true
     @State private var macScreen: MacScreen?
     @State private var userOverrodeModeForSurface = false
 
@@ -660,7 +660,8 @@ struct WorkspaceDetailView: View {
     }
 
     private func allowsWholeCommand(_ prompt: GlobalChatPrompt) -> Bool {
-        !terminalCutOff && prompt.reportsWholeCommand
+        guard let macScreen, macScreen.promptID == prompt.id else { return false }
+        return !macScreen.cutOff && prompt.reportsWholeCommand
     }
 
     /// Allow (Enter) approves whatever the Mac's screen says, and a streamed screen is drawn by the phone. So the card
@@ -1107,7 +1108,6 @@ struct WorkspaceDetailView: View {
         selectedSurfaceID = surfaceID
         streamPhase = .loading
         liveSession = nil
-        terminalCutOff = true
         macScreen = nil
         userOverrodeModeForSurface = false
         controlArmed = false
@@ -1197,16 +1197,20 @@ struct WorkspaceDetailView: View {
         // Another terminal may have been chosen since.
         guard !Task.isCancelled, activeSurface?.id == surface.id else { return }
         let answer: TerminalScreenPhase.Answer
+        let cutOff: Bool
         switch response {
         case let .terminal(terminal):
-            terminalCutOff = terminal.cutOff ?? true
+            cutOff = terminal.cutOff ?? true
             answer = .text(terminal.text, surfaceID: terminal.surfaceID)
-        case let .failure(issue): answer = issue == .authPrompt ? .authPrompt : .failed(issue.label)
+        case let .failure(issue):
+            cutOff = true
+            answer = issue == .authPrompt ? .authPrompt : .failed(issue.label)
         default: return
         }
         streamPhase.apply(answer, asked: asked, now: .now, streams: store.usesTerminalStream)
+        guard activeSurface?.prompt?.id == surface.prompt?.id else { return }
         if case let .text(text, _) = answer, let prompt = surface.prompt, !streamPhase.isLocked {
-            macScreen = .init(promptID: prompt.id, text: text)
+            macScreen = .init(promptID: prompt.id, text: text, cutOff: cutOff)
         } else {
             macScreen = nil
         }
@@ -1348,7 +1352,7 @@ struct WorkspaceDetailView: View {
         actionFeedback = nil
         Task {
             let response: WorkspaceResponse
-            if !allow || (!terminalCutOff && prompt.reportsWholeCommand) {
+            if !allow || allowsWholeCommand(prompt) {
                 response = await store.answerPrompt(promptID: prompt.id, allow: allow)
             } else {
                 response = await store.sendWorkspaceInput(

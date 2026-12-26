@@ -281,8 +281,10 @@ nonisolated struct TerminalStreamFilter: Sendable {
         case "b":
             guard numbers.count <= 1, let last = modes.lastPrinted, !modes.printsToStatusLine else { return }
             var count = max(numbers.first ?? 1, 1)
-            // More than a screenful looks the same as one that ends in the same column.
-            if count > columns * rows { count = columns * rows + (count - columns * rows) % columns }
+            // More than a screenful looks the same as one that ends in the same column for 1-column ASCII without side margins.
+            if !modes.hasSideMargins, last.value >= 0x20, last.value < 0x7f, count > columns * rows {
+                count = columns * rows + (count - columns * rows) % columns
+            }
             output.append(.repeated(Array(String(last).utf8), count))
         case "g":
             guard numbers.count <= 1, [0, 3].contains(numbers.first ?? 0) else { return }
