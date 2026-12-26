@@ -99,6 +99,7 @@ build() {
     -destination "platform=iOS Simulator,id=$phone" \
     -derivedDataPath "$PHONE_DERIVED_DATA" \
     -skipPackagePluginValidation \
+    -onlyUsePackageVersionsFromResolvedFile \
     COMPILER_INDEX_STORE_ENABLE=NO > "$UPLOAD_DIR/phone-build.log" 2>&1; then
     grep -E "error:|BUILD FAILED" "$UPLOAD_DIR/phone-build.log" | sort -u | head -40 >&2 || true
     fail "the iPhone app did not build for the simulator"

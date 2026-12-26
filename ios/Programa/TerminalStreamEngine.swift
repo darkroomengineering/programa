@@ -9,6 +9,34 @@ import Foundation
 #endif
 #endif
 
+/// How one connection came to its end, and what to do next.
+enum TerminalStreamEnding: Sendable, Equatable {
+    /// The Mac cut it to take back what it had queued.
+    case interrupted
+    /// The phone needs a new snapshot.
+    case restart
+    case ended(TerminalStreamFrame.End)
+
+    enum Step: Sendable, Equatable {
+        case reconnect(after: Duration)
+        case refused
+        case unavailable
+    }
+
+    /// After an interruption the next answer says whether the terminal is locked, so it is asked for at once. Anything
+    /// else that keeps happening must not become a loop without a pause.
+    func next(hasShownScreen: Bool) -> Step {
+        switch self {
+        case .interrupted: .reconnect(after: hasShownScreen ? .zero : .seconds(1))
+        case .restart: .reconnect(after: .seconds(1))
+        case .ended(.disabled): .refused
+        // The Mac started the terminal's output over. The next answer says whether it is still there.
+        case .ended(.unavailable) where hasShownScreen: .reconnect(after: .seconds(1))
+        case .ended: .unavailable
+        }
+    }
+}
+
 /// Reads one connection's stream into a grid, away from the main thread, and publishes what the grid shows at most ten
 /// times a second.
 actor TerminalStreamEngine {
@@ -24,9 +52,12 @@ actor TerminalStreamEngine {
     private static let settle: Duration = .milliseconds(15)
     /// How long a program may keep an update of its own unfinished. The Mac's terminal waits as long.
     private static let maximumDrawing: Duration = .seconds(1)
+    /// How long the phone may work on one frame. Output that takes longer is made to keep it busy.
+    static let frameBudget: Duration = .seconds(2)
 
     private let surfaceID: UUID
     private let title: String
+    private let frameBudget: Duration
     private let publish: @Sendable (LiveTerminalUpdate) -> Void
 
     private var receiver = TerminalStreamReceiver()
@@ -38,13 +69,20 @@ actor TerminalStreamEngine {
     /// Whether this connection has shown a screen.
     var hasPublished: Bool { lastPublished != nil }
 
-    init(surfaceID: UUID, title: String, publish: @escaping @Sendable (LiveTerminalUpdate) -> Void) {
+    init(
+        surfaceID: UUID, title: String, frameBudget: Duration = TerminalStreamEngine.frameBudget,
+        publish: @escaping @Sendable (LiveTerminalUpdate) -> Void
+    ) {
         self.surfaceID = surfaceID
         self.title = title
+        self.frameBudget = frameBudget
         self.publish = publish
     }
 
-    func apply(_ frame: TerminalStreamFrame) -> Next {
+    /// `isCut` says whether the connection is already gone. Then what is left of the frame is not drawn, and the
+    /// caller learns why from its next read.
+    func apply(_ frame: TerminalStreamFrame, isCut: @Sendable () -> Bool = { false }) -> Next {
+        let deadline = ContinuousClock.now + frameBudget
         for action in receiver.apply(frame) {
             switch action {
             case let .reset(columns, rows):
@@ -53,7 +91,10 @@ actor TerminalStreamEngine {
                 grid = SwiftTermGrid(columns: columns, rows: rows)
                 isSeeded = false
             case let .feed(bytes):
-                grid?.feed(bytes)
+                let isWhole = grid?.feed(bytes) { !isCut() && !Task.isCancelled && ContinuousClock.now < deadline }
+                guard isWhole == false else { continue }
+                stop()
+                return isCut() || Task.isCancelled ? .keepReading : .restart
             case .hold(.resizing):
                 // Lasts a moment and ends in a snapshot. The last screen is still one the Mac showed.
                 pending?.cancel()

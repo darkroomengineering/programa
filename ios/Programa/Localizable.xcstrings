@@ -3443,6 +3443,22 @@
         }
       }
     },
+    "workspaces.permission.macScreen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On your Mac’s screen"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Macの画面"
+          }
+        }
+      }
+    },
     "workspaces.title": {
       "localizations": {
         "en": {

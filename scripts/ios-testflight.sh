@@ -56,6 +56,7 @@ xcodebuild \
   -destination "generic/platform=iOS" \
   -archivePath "$ARCHIVE" \
   -skipPackagePluginValidation \
+  -onlyUsePackageVersionsFromResolvedFile \
   CURRENT_PROJECT_VERSION="$IOS_BUILD_NUMBER" \
   DEVELOPMENT_TEAM="$TEAM_ID" \
   -allowProvisioningUpdates "${AUTH[@]}" \

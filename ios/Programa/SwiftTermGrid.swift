@@ -21,15 +21,19 @@ nonisolated final class SwiftTermGrid {
     static let maximumJoinedScalars = 16
     /// The engine keeps every new character it has ever drawn. This many after the snapshot, the grid is worn out.
     static let maximumTableEntries = 100_000
+    /// How much is read, and roughly how many cells are drawn, between two looks at whether to go on.
+    static let sliceBytes = 1_024
+    static let sliceCells = 16 * 1_024
 
     let engine: Terminal
     let host: Host
-    private var filter = TerminalStreamFilter()
+    private var filter: TerminalStreamFilter
     private(set) var palette = TerminalPalette()
     private var snapshotEntries = 0
 
     init(columns: Int, rows: Int) {
         host = Host(columns: columns, rows: rows)
+        filter = TerminalStreamFilter(columns: columns, rows: rows)
         var options = TerminalOptions(
             cols: columns, rows: rows,
             // A very wide grid keeps less history, so what it can take up doesn't depend on the width.
@@ -64,15 +68,119 @@ nonisolated final class SwiftTermGrid {
         snapshotEntries = filter.tableEntries
     }
 
-    func feed(_ data: Data) {
-        for piece in filter.pieces(of: data) {
-            switch piece {
-            case let .bytes(bytes): engine.feed(byteArray: bytes)
-            case let .joiner(bytes): if hasRoomToJoin { engine.feed(byteArray: bytes) }
-            case let .color(command, content): palette.apply(command: command, content)
+    /// Draws `data`, and asks in between whether to go on. Returns false when it stopped early, which leaves the grid
+    /// somewhere in the middle: it must not be shown.
+    @discardableResult
+    func feed(_ data: Data, while shouldContinue: () -> Bool = { true }) -> Bool {
+        var cells = 0
+        for start in stride(from: data.startIndex, to: data.endIndex, by: Self.sliceBytes) {
+            for piece in filter.pieces(of: data[start..<min(start + Self.sliceBytes, data.endIndex)]) {
+                cells += draw(piece)
+                guard cells >= Self.sliceCells else { continue }
+                guard shouldContinue() else { return false }
+                cells = 0
             }
         }
         host.keepSize(of: engine)
+        return true
+    }
+
+    /// Returns about how many cells that took.
+    private func draw(_ piece: TerminalStreamFilter.Piece) -> Int {
+        switch piece {
+        case let .bytes(bytes):
+            engine.feed(byteArray: bytes)
+            return bytes.reduce(bytes.count) { $1 == 0x0a ? $0 + engine.cols : $0 }
+        case let .repeated(character, count):
+            for start in stride(from: 0, to: count, by: Self.sliceBytes) {
+                let length = min(Self.sliceBytes, count - start)
+                engine.feed(byteArray: Array(repeatElement(character, count: length).joined()))
+            }
+            return count
+        case let .control(sequence):
+            return run(sequence)
+        case let .joiner(bytes):
+            guard hasRoomToJoin else { return 1 }
+            let last = lastCharacter
+            engine.feed(byteArray: bytes)
+            if bytes == Array("\u{fe0f}".utf8), let last, lastCharacter != last { moveToNextLine() }
+            keepCursorInside()
+            return 1
+        case let .color(command, content):
+            palette.apply(command: command, content)
+            return 1
+        }
+    }
+
+    /// The character that fills up the line, when it takes one column.
+    private var lastCharacter: Character? {
+        guard engine.buffer.x == engine.cols,
+              let cell = engine.getCharData(col: engine.cols - 1, row: engine.buffer.y), cell.width == 1 else { return nil }
+        return engine.getCharacter(for: cell)
+    }
+
+    /// U+FE0F makes a character two columns wide, which the last column has no room for. It belongs on the next line
+    /// then, as if it had been that wide all along.
+    private func moveToNextLine() {
+        guard let character = lastCharacter else { return }
+        engine.buffer.x = engine.cols - 1
+        engine.feed(text: "\u{1b}[X")
+        engine.buffer.x = engine.cols
+        engine.feed(text: String(character))
+    }
+
+    private func run(_ sequence: [UInt8]) -> Int {
+        let buffer = engine.buffer
+        let cursor = (buffer.x, buffer.y)
+        let isControl = sequence.starts(with: Array("\u{1b}[".utf8))
+        let command = String(decoding: isControl ? sequence.filter { !(0x30...0x3b).contains($0) } : sequence, as: UTF8.self)
+        // On a full line the engine's cursor is past the last column, and the terminal's is still in it.
+        let isFull = buffer.x >= engine.cols
+        if isFull, sequence != Array("\u{1b}[3J".utf8), Self.usesColumn.contains(command) { buffer.x = engine.cols - 1 }
+        switch command {
+        case "\t" where isFull, "\u{1b}[I" where isFull: break
+        case "\u{1b}[L", "\u{1b}[M": moveLines(sequence, in: buffer)
+        default: engine.feed(byteArray: sequence)
+        }
+        if isFull, command == "\u{1b}M" { buffer.x = engine.cols }
+        keepCursorInside()
+        if engine.buffer !== buffer, command != "\u{1b}c" {
+            // The cursor goes along to the other screen, unless the program asked for the one it saved.
+            if command == "\u{1b}[?h" {
+                (engine.buffer.x, engine.buffer.y) = cursor
+            } else if sequence != Array("\u{1b}[?1049l".utf8) {
+                (engine.buffer.x, engine.buffer.y) = (min(cursor.0, engine.cols - 1), cursor.1)
+            }
+            // Each of the engine's two screens has its own margins. A terminal has one set for both.
+            (engine.buffer.scrollTop, engine.buffer.scrollBottom) = (buffer.scrollTop, buffer.scrollBottom)
+            (engine.buffer.marginLeft, engine.buffer.marginRight) = (buffer.marginLeft, buffer.marginRight)
+        }
+        // The engine clears the program's own screen only when it wasn't showing already.
+        if sequence == Array("\u{1b}[?1049h".utf8) { engine.feed(text: "\u{1b}[2J") }
+        return command == "\t" || command == "\u{1b}[m" ? 1 : engine.cols * engine.rows
+    }
+
+    private static let usesColumn = Set("ABCDEFGJKLMPXZ@`ade".map { "\u{1b}[\($0)" })
+        .union(["\u{1b}['}", "\u{1b}['~", "\u{1b}6", "\u{1b}9"])
+
+    /// Inserts or deletes lines, and leaves the cursor in the first column as terminals do.
+    private func moveLines(_ sequence: [UInt8], in buffer: Buffer) {
+        guard (buffer.scrollTop...buffer.scrollBottom).contains(buffer.y),
+              (buffer.marginLeft...buffer.marginRight).contains(min(buffer.x, engine.cols - 1)) else { return }
+        // Between side margins the engine takes the height of the region for the number of lines below the cursor.
+        let top = buffer.scrollTop
+        buffer.scrollTop = buffer.y
+        engine.feed(byteArray: sequence)
+        buffer.scrollTop = top
+        buffer.x = buffer.marginLeft
+    }
+
+    /// The engine can leave the cursor further out than the column after the last one, where its next command would
+    /// read past the end of the line and stop the app.
+    private func keepCursorInside() {
+        let buffer = engine.buffer
+        if buffer.x > engine.cols { buffer.x = engine.cols }
+        if buffer.y >= engine.rows { buffer.y = engine.rows - 1 }
     }
 
     /// Skips the filter, to test what the engine does with a sequence the filter would have stopped.
@@ -88,7 +196,14 @@ nonisolated final class SwiftTermGrid {
         let start = max(0, history + engine.rows - max(count, engine.rows))
         let rows = (start..<(history + engine.rows)).map { index -> [TerminalGrid.Cell] in
             guard let line = engine.getScrollInvariantLine(row: trimmed + index) else { return [] }
-            return (0..<min(line.count, engine.cols)).map { cell(line[$0]) }
+            var cells = (0..<min(line.count, engine.cols)).map { cell(line[$0]) }
+            // The engine can write over half of a wide character. A terminal clears the other half.
+            for index in cells.indices {
+                let isHalf = cells[index].width == 2 && (index + 1 == cells.count || cells[index + 1].width != 0)
+                    || cells[index].width == 0 && (index == 0 || cells[index - 1].width != 2)
+                if isHalf { cells[index] = .init(character: nil, width: 1, style: cells[index].style) }
+            }
+            return cells
         }
         let cursor = engine.getCursorLocation()
         return TerminalGrid(
@@ -115,7 +230,8 @@ nonisolated final class SwiftTermGrid {
         for (style, flag) in styleFlags where attribute.style.contains(style) { flags |= flag }
         let character = engine.getCharacter(for: data)
         return TerminalGrid.Cell(
-            character: character == "\u{0}" ? nil : (attribute.style.contains(.invisible) ? " " : character),
+            // Concealed text too. It is on the Mac's screen, and hiding it here could hide what a command does.
+            character: character == "\u{0}" ? nil : character,
             width: Int(data.width),
             style: .init(foreground: Self.ink(attribute.fg), background: Self.ink(attribute.bg), flags: flags)
         )

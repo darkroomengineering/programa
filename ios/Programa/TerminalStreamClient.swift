@@ -21,17 +21,13 @@ extension CompanionClient {
                     while true {
                         let engine = TerminalStreamEngine(surfaceID: surfaceID, title: title) { continuation.yield($0) }
                         let end = try await self.readTerminalStream(request, on: mac, into: engine)
-                        switch end {
-                        case nil:
-                            // A connection that showed nothing is not asked for again without a pause.
-                            if await !engine.hasPublished { try await Task.sleep(for: .seconds(1)) }
-                        case .disabled:
+                        switch end.next(hasShownScreen: await engine.hasPublished) {
+                        case let .reconnect(pause):
+                            if pause > .zero { try await Task.sleep(for: pause) }
+                        case .refused:
                             await onRefused()
                             throw CompanionIssue.unreachable
-                        case .unavailable where await engine.hasPublished:
-                            // The Mac started the terminal's output over. The next answer says whether it is still there.
-                            continue
-                        case .closed, .unavailable, .other:
+                        case .unavailable:
                             continuation.yield(.end(.unavailable))
                             continuation.finish()
                             return
@@ -46,10 +42,10 @@ extension CompanionClient {
         }
     }
 
-    /// One connection, from the request to its end. Returns nil when the phone should ask again at once.
+    /// One connection, from the request to its end.
     private nonisolated func readTerminalStream(
         _ request: Data, on mac: PairedMac, into engine: TerminalStreamEngine
-    ) async throws -> TerminalStreamFrame.End? {
+    ) async throws -> TerminalStreamEnding {
         let connection = try await connect(to: mac)
         let close: @Sendable () -> Void = { try? connection.close(errorCode: 0, reason: Data()) }
         defer { close() }
@@ -70,10 +66,10 @@ extension CompanionClient {
                         return try await receive.readExact(size: UInt32(try TerminalStreamWire.bodyLength(header)))
                     }
                     guard let frame = try TerminalStreamWire.decode(body) else { continue }
-                    switch await engine.apply(frame) {
+                    switch await engine.apply(frame, isCut: { connection.closeReason() != nil }) {
                     case .keepReading: break
-                    case .restart: return nil
-                    case let .ended(reason): return reason
+                    case .restart: return .restart
+                    case let .ended(reason): return .ended(reason)
                     }
                 }
             } onCancel: {
@@ -84,7 +80,7 @@ extension CompanionClient {
             // went away. Which one is in the next answer. Until then the terminal is locked.
             if !Task.isCancelled, connection.closeReason()?.contains(TerminalStreamWire.interruptedReason) == true {
                 await engine.lock()
-                return nil
+                return .interrupted
             }
             await engine.stop()
             throw Self.refusal(error, on: connection)

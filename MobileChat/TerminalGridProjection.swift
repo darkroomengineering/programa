@@ -243,14 +243,17 @@ nonisolated extension TerminalGrid {
     /// Characters that would hide part of what the terminal holds are spelled out, as in the Mac's own screens. The
     /// parts of an emoji and the empty Braille cell that graphs are drawn with are what they look like.
     private static func revealed(_ character: Character) -> String {
-        let scalars = character.unicodeScalars
-        guard let first = scalars.first, scalars.contains(where: { $0.value > 0x7e && $0.hidesText }) else {
-            return String(character)
-        }
+        let scalars = Array(character.unicodeScalars)
+        guard scalars.contains(where: { $0.value > 0x7e && $0.hidesText }) else { return String(character) }
         var shown = ""
-        for scalar in scalars {
-            let belongs = scalar == "\u{2800}"
-                || (first.properties.isEmoji && ["\u{200D}", "\u{FE0E}", "\u{FE0F}"].contains(scalar))
+        for (index, scalar) in scalars.enumerated() {
+            let next = index + 1 < scalars.count ? scalars[index + 1] : nil
+            let belongs: Bool = switch scalar {
+            case "\u{2800}": true
+            case "\u{200D}": scalars[..<index].last { $0 != "\u{FE0F}" }?.isPicture == true && next?.isPicture == true
+            case "\u{FE0E}", "\u{FE0F}": index > 0 && (scalars[index - 1].isPicture || next == "\u{20E3}")
+            default: false
+            }
             if scalar.hidesText, !belongs {
                 shown += String(format: "⟨U+%04X⟩", scalar.value)
             } else {
@@ -263,6 +266,11 @@ nonisolated extension TerminalGrid {
 
 private nonisolated extension TerminalGrid.Cell {
     var isBlank: Bool { character == nil && style == .plain }
+}
+
+private nonisolated extension Unicode.Scalar {
+    /// An emoji on its own. Digits, `#` and `*` count as emoji too, because keycaps are made of them.
+    var isPicture: Bool { properties.isEmoji && value > 0x7f }
 }
 
 nonisolated extension Unicode.Scalar {

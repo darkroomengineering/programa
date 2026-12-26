@@ -1,6 +1,9 @@
 name: Programa
 options:
   bundleIdPrefix: com.darkroom.programa
+  # The project is generated, so its lock file is kept next to this one. After changing a package, resolve again and
+  # copy the new file back here.
+  postGenCommand: mkdir -p Programa.xcodeproj/project.xcworkspace/xcshareddata/swiftpm && cp Package.resolved Programa.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 packages:
   Iroh:
     url: https://github.com/manaflow-ai/iroh-ffi.git
@@ -27,6 +30,7 @@ targets:
       - ../MobileChat/TerminalStreamWire.swift
       - ../MobileChat/TerminalStreamReceiver.swift
       - ../MobileChat/TerminalStreamFilter.swift
+      - ../MobileChat/TerminalScreenPhase.swift
       - ../MobileChat/TerminalGridProjection.swift
       - ../MobileChat/TerminalPromptParser.swift
       - ../MobileChat/SendKey.swift

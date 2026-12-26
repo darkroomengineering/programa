@@ -11,56 +11,18 @@ struct WorkspaceDetailView: View {
         var id: String { rawValue }
     }
 
-    private enum TerminalStreamPhase: Equatable {
-        case loading
-        case live(text: String, styled: LiveTerminalStyledScreen?, columns: Int?, surfaceID: UUID)
-        case reconnecting(lastText: String?, styled: LiveTerminalStyledScreen?, columns: Int?, surfaceID: UUID?)
-        case authPrompt(since: ContinuousClock.Instant)
-        case unavailable(String)
-
-        var isLocked: Bool {
-            if case .authPrompt = self { true } else { false }
-        }
-
-        var text: String? {
-            switch self {
-            case let .live(text, _, _, _): text
-            case let .reconnecting(lastText, _, _, _): lastText
-            case .loading, .authPrompt, .unavailable: nil
-            }
-        }
-
-        var styled: LiveTerminalStyledScreen? {
-            switch self {
-            case let .live(_, styled, _, _): styled
-            case let .reconnecting(_, styled, _, _): styled
-            case .loading, .authPrompt, .unavailable: nil
-            }
-        }
-
-        var columns: Int? {
-            switch self {
-            case let .live(_, _, columns, _): columns
-            case let .reconnecting(_, _, columns, _): columns
-            case .loading, .authPrompt, .unavailable: nil
-            }
-        }
-
-        var resolvedSurfaceID: UUID? {
-            switch self {
-            case let .live(_, _, _, id): id
-            case let .reconnecting(_, _, _, id): id
-            case .loading, .authPrompt, .unavailable: nil
-            }
-        }
-    }
-
     private struct TerminalStreamKey: Equatable {
         let surfaceID: UUID?
         let isActive: Bool
         let isTerminalVisible: Bool
         let supportsLive: Bool
         let usesStream: Bool
+    }
+
+    /// The terminal's text as the Mac itself read it when asked about this prompt.
+    private struct MacScreen {
+        let promptID: UUID
+        let text: String
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -72,9 +34,10 @@ struct WorkspaceDetailView: View {
 
     @State private var activeSheet: ActiveSheet?
     @State private var selectedSurfaceID: UUID?
-    @State private var streamPhase: TerminalStreamPhase = .loading
+    @State private var streamPhase: TerminalScreenPhase = .loading
     @State private var liveSession: LiveTerminalSession?
     @State private var terminalCutOff = true
+    @State private var macScreen: MacScreen?
     @State private var userOverrodeModeForSurface = false
 
     @State private var draft = ""
@@ -104,7 +67,7 @@ struct WorkspaceDetailView: View {
     }
 
     private var terminalMode: MobileTerminalMode {
-        if !userOverrodeModeForSurface, streamPhase.styled?.altScreen == true {
+        if !userOverrodeModeForSurface, streamPhase.screen?.styled?.altScreen == true {
             return .raw
         }
         return MobileTerminalMode(rawValue: storedTerminalModeRaw) ?? .reader
@@ -601,11 +564,11 @@ struct WorkspaceDetailView: View {
                     .tint(.white)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case let .live(text, styled, columns, _):
+        case let .live(screen):
             MobileTerminalView(
-                text: text,
-                styled: styled,
-                columns: columns,
+                text: screen.text,
+                styled: screen.styled,
+                columns: screen.columns,
                 isReconnecting: false,
                 mode: Binding(
                     get: { terminalMode },
@@ -617,11 +580,11 @@ struct WorkspaceDetailView: View {
                 fitWidthInRaw: $fitWidthInRaw,
                 fontSize: $terminalFontSize
             )
-        case let .reconnecting(text?, styled, columns, _):
+        case let .reconnecting(screen?):
             MobileTerminalView(
-                text: text,
-                styled: styled,
-                columns: columns,
+                text: screen.text,
+                styled: screen.styled,
+                columns: screen.columns,
                 isReconnecting: true,
                 mode: Binding(
                     get: { terminalMode },
@@ -633,7 +596,7 @@ struct WorkspaceDetailView: View {
                 fitWidthInRaw: $fitWidthInRaw,
                 fontSize: $terminalFontSize
             )
-        case .reconnecting(nil, _, _, _):
+        case .reconnecting(nil):
             ZStack {
                 Color(red: 0.059, green: 0.067, blue: 0.090)
                 ProgressView(String(localized: "live.reconnecting", defaultValue: "Reconnecting…"))
@@ -670,6 +633,12 @@ struct WorkspaceDetailView: View {
                         .frame(minHeight: 160)
                 }
                 .id(prompt.id)
+                .task(id: "\(prompt.id) \(showsMacScreen(for: prompt))") {
+                    while showsMacScreen(for: prompt), !Task.isCancelled {
+                        await refreshTerminalSnapshot()
+                        do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    }
+                }
             } else if let choicePrompt, showingChoices {
                 choicePickerCard(choicePrompt, signature: signature!, surface: surface)
             } else if let choicePrompt, !showingChoices {
@@ -690,8 +659,19 @@ struct WorkspaceDetailView: View {
         }
     }
 
+    private func allowsWholeCommand(_ prompt: GlobalChatPrompt) -> Bool {
+        !terminalCutOff && prompt.reportsWholeCommand
+    }
+
+    /// Allow (Enter) approves whatever the Mac's screen says, and a streamed screen is drawn by the phone. So the card
+    /// has the Mac's own text for it.
+    private func showsMacScreen(for prompt: GlobalChatPrompt) -> Bool {
+        store.usesTerminalStream && !allowsWholeCommand(prompt)
+    }
+
     private func permissionCard(prompt: GlobalChatPrompt, surface: RemoteSurface) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let macText = macScreen?.promptID == prompt.id ? macScreen?.text : nil
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.shield.fill")
                     .font(.caption.weight(.semibold))
@@ -707,6 +687,21 @@ struct WorkspaceDetailView: View {
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            if showsMacScreen(for: prompt) {
+                Text(String(localized: "workspaces.permission.macScreen", defaultValue: "On your Mac’s screen"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                ScrollView([.vertical, .horizontal]) {
+                    Text(verbatim: macText ?? "…")
+                        .font(.system(.caption2, design: .monospaced))
+                        .textSelection(.enabled)
+                        .fixedSize()
+                }
+                .defaultScrollAnchor(.bottomLeading)
+                .frame(maxWidth: .infinity)
+                .frame(height: 160)
+            }
+
             HStack(spacing: 10) {
                 Button {
                     sendPermission(prompt: prompt, allow: false, surface: surface)
@@ -721,7 +716,7 @@ struct WorkspaceDetailView: View {
                     sendPermission(prompt: prompt, allow: true, surface: surface)
                 } label: {
                     Text(
-                        (!terminalCutOff && prompt.reportsWholeCommand)
+                        allowsWholeCommand(prompt)
                             ? String(localized: "global.ask.allow", defaultValue: "Allow")
                             : String(localized: "workspaces.allowEnter", defaultValue: "Allow (Enter)")
                     )
@@ -729,6 +724,7 @@ struct WorkspaceDetailView: View {
                     .frame(maxWidth: .infinity, minHeight: 34)
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(showsMacScreen(for: prompt) && macText == nil)
             }
             .disabled(sending)
         }
@@ -1112,6 +1108,7 @@ struct WorkspaceDetailView: View {
         streamPhase = .loading
         liveSession = nil
         terminalCutOff = true
+        macScreen = nil
         userOverrodeModeForSurface = false
         controlArmed = false
         actionFeedback = nil
@@ -1135,20 +1132,23 @@ struct WorkspaceDetailView: View {
                         failures = 0
                         switch update {
                         case let .screen(screen):
-                            streamPhase = .live(
+                            streamPhase = .live(.init(
                                 text: screen.text,
                                 styled: screen.styled,
                                 columns: screen.columns,
-                                surfaceID: screen.surfaceID
-                            )
+                                surfaceID: screen.surfaceID,
+                                shownAt: .now
+                            ))
                         case .locked:
                             // The session stays open: a stream shows the terminal again once the prompt is done.
                             streamPhase = .authPrompt(since: .now)
+                            macScreen = nil
                         case let .end(reason):
                             liveSession = nil
                             switch reason {
                             case .authPrompt:
                                 streamPhase = .authPrompt(since: .now)
+                                macScreen = nil
                                 await waitForUnlock()
                                 continue connecting
                             case .unavailable:
@@ -1164,12 +1164,7 @@ struct WorkspaceDetailView: View {
                     if Task.isCancelled { return }
                 }
                 liveSession = nil
-                streamPhase = .reconnecting(
-                    lastText: streamPhase.text,
-                    styled: streamPhase.styled,
-                    columns: streamPhase.columns,
-                    surfaceID: streamPhase.resolvedSurfaceID
-                )
+                streamPhase.disconnect()
                 failures += 1
                 await refreshTerminalSnapshot()
                 do { try await Task.sleep(for: .seconds(min(2 * failures, 10))) } catch { return }
@@ -1199,42 +1194,21 @@ struct WorkspaceDetailView: View {
             surfaceID: surface.id,
             promptID: surface.prompt?.id
         )
-        // A stream alone says what its terminal shows, and when it locks.
-        if store.usesTerminalStream {
-            if case let .terminal(terminal) = response { terminalCutOff = terminal.cutOff ?? true }
-            return
-        }
-        // An answer from before the lock can hold the screen the lock hides.
-        if case let .authPrompt(since) = streamPhase, asked < since { return }
+        // Another terminal may have been chosen since.
+        guard !Task.isCancelled, activeSurface?.id == surface.id else { return }
+        let answer: TerminalScreenPhase.Answer
         switch response {
         case let .terminal(terminal):
             terminalCutOff = terminal.cutOff ?? true
-            // Clear any older styled frame when plain-text snapshot polling updates text so the
-            // visible canvas never lags behind newly detected prompts.
-            let keepStyled = streamPhase.text == terminal.text ? streamPhase.styled : nil
-            if case .reconnecting = streamPhase {
-                streamPhase = .reconnecting(
-                    lastText: terminal.text,
-                    styled: keepStyled,
-                    columns: streamPhase.columns,
-                    surfaceID: terminal.surfaceID
-                )
-            } else {
-                streamPhase = .live(
-                    text: terminal.text,
-                    styled: keepStyled,
-                    columns: streamPhase.columns,
-                    surfaceID: terminal.surfaceID
-                )
-            }
-        case let .failure(issue):
-            if issue == .authPrompt {
-                streamPhase = .authPrompt(since: .now)
-            } else if streamPhase.text == nil {
-                streamPhase = .unavailable(issue.label)
-            }
-        default:
-            break
+            answer = .text(terminal.text, surfaceID: terminal.surfaceID)
+        case let .failure(issue): answer = issue == .authPrompt ? .authPrompt : .failed(issue.label)
+        default: return
+        }
+        streamPhase.apply(answer, asked: asked, now: .now, streams: store.usesTerminalStream)
+        if case let .text(text, _) = answer, let prompt = surface.prompt, !streamPhase.isLocked {
+            macScreen = .init(promptID: prompt.id, text: text)
+        } else {
+            macScreen = nil
         }
     }
 
@@ -1265,7 +1239,7 @@ struct WorkspaceDetailView: View {
 
     private func deliverSequence(_ inputs: [LiveTerminalInput], to surface: RemoteSurface) {
         guard store.canControlWorkspaces, !inputs.isEmpty else { return }
-        let targetSurfaceID = streamPhase.resolvedSurfaceID ?? surface.id
+        let targetSurfaceID = streamPhase.screen?.surfaceID ?? surface.id
         actionFeedback = nil
         sending = true
         Task {
@@ -1329,7 +1303,7 @@ struct WorkspaceDetailView: View {
     ) {
         guard store.canControlWorkspaces else { return }
         if case .key = input { controlArmed = false }
-        let targetSurfaceID = streamPhase.resolvedSurfaceID ?? surface.id
+        let targetSurfaceID = streamPhase.screen?.surfaceID ?? surface.id
         actionFeedback = nil
 
         if let liveSession {
