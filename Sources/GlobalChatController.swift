@@ -1702,13 +1702,8 @@ final class GlobalChatController {
     }
 
     /// The task card is the owner's only view of what will run, so provider text must not be able to
-    /// hide part of itself: control, format and other invisible characters (variation selectors,
-    /// fillers), and line or paragraph separators. Agents' ask cards use the same check.
-    nonisolated static func hidesText(_ scalar: Unicode.Scalar) -> Bool {
-        CharacterSet.controlCharacters.contains(scalar) || scalar.properties.isDefaultIgnorableCodePoint
-            || scalar == "\u{2028}" || scalar == "\u{2029}" || scalar == "\u{2800}"
-            || scalar == "\u{1D159}" || scalar == "\u{FFFC}"
-    }
+    /// hide part of itself. Agents' ask cards use the same check.
+    nonisolated static func hidesText(_ scalar: Unicode.Scalar) -> Bool { scalar.hidesText }
 
     /// Rejects padding that would push part of the prompt out of view on the card: more than 80 lines,
     /// more than two blank lines in a row, or long runs of horizontal whitespace.

@@ -60,7 +60,7 @@ SOFTWARE.
 ## SwiftTerm
 
 - **License:** MIT License
-- **Copyright:** Copyright (c) 2019-2022 Miguel de Icaza, The xterm.js authors, SourceLair Private Company, Christopher Jeffrey
+- **Copyright:** Copyright (c) 2019-2026 Miguel de Icaza, The xterm.js authors, SourceLair Private Company, Christopher Jeffrey
 - **Source:** https://github.com/migueldeicaza/SwiftTerm
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

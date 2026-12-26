@@ -731,11 +731,23 @@ jobs:
         timeout-minutes: 30
         env:
           PROGRAMA_UNIT_TEST_SCOPE: split-stateful
+          # What SwiftTerm's build plugin writes down, so that it doesn't run git to find out. The tag and revision are
+          # the ones the package is pinned to: change them with the pins in ios/project.yml and GhosttyTabs.xcodeproj.
+          SWIFTTERM_BUILD_BRANCH: pinned
+          SWIFTTERM_BUILD_TAG: v1.21.0
+          SWIFTTERM_BUILD_COMMIT: 222bb3b8dfeeb64ebc37873f5564e5fd241fcbb5
+          SWIFTTERM_BUILD_DIRTY: "0"
         run: |
           PROGRAMA_TEST_OUTPUT_FILE="$(mktemp "$RUNNER_TEMP/programa-unit-XXXXXX")"
           export PROGRAMA_TEST_OUTPUT_FILE
           printf 'PROGRAMA_TEST_OUTPUT_FILE=%s\n' "$PROGRAMA_TEST_OUTPUT_FILE" >> "$GITHUB_ENV"
           ./scripts/ci-run-unit-tests.sh
+
+      # "pinned" means Xcode passed the variables above on. Anything else means the plugin asked git.
+      - name: Show what SwiftTerm's build plugin wrote
+        if: ${{ !cancelled() && steps.unit-run.outcome != 'skipped' }}
+        run: |
+          find "$PROGRAMA_DERIVED_DATA_DIR" -name SwiftTermBuildInfo.swift -print0 | xargs -0 cat | grep "static let" || true
 
       # A step timeout kills the runner script before it can name failing tests,
       # so name them here, including the test the pass was stuck in.

@@ -20,6 +20,14 @@
 		2898A1150000000000000001 /* TerminalStreamHostTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2898A1160000000000000002 /* TerminalStreamHostTests.swift */; };
 		2898A1130000000000000001 /* TerminalStreamGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2898A1140000000000000002 /* TerminalStreamGateTests.swift */; };
 		2898A1110000000000000001 /* TerminalStreamReceiverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2898A1120000000000000002 /* TerminalStreamReceiverTests.swift */; };
+		2899A1110000000000000001 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = 2899A1120000000000000003 /* SwiftTerm */; };
+		2899A10F0000000000000001 /* TerminalStreamEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2899A1100000000000000002 /* TerminalStreamEngine.swift */; };
+		2899A10D0000000000000001 /* SwiftTermGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2899A10E0000000000000002 /* SwiftTermGrid.swift */; };
+		2899A10B0000000000000001 /* TerminalStreamEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2899A10C0000000000000002 /* TerminalStreamEngineTests.swift */; };
+		2899A1090000000000000001 /* SwiftTermGridTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2899A10A0000000000000002 /* SwiftTermGridTests.swift */; };
+		2899A1070000000000000001 /* TerminalGridProjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2899A1080000000000000002 /* TerminalGridProjectionTests.swift */; };
+		2899A1050000000000000001 /* TerminalStreamFilterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2899A1060000000000000002 /* TerminalStreamFilterTests.swift */; };
+		2899A1170000000000000001 /* TerminalScreenPhaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2899A1180000000000000002 /* TerminalScreenPhaseTests.swift */; };
 		2898A10F0000000000000001 /* TerminalStreamSenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2898A1100000000000000002 /* TerminalStreamSenderTests.swift */; };
 		2898A10D0000000000000001 /* TerminalStreamWireTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2898A10E0000000000000002 /* TerminalStreamWireTests.swift */; };
 		2895A1150000000000000001 /* TerminalStreamRingPerformanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2895A1160000000000000002 /* TerminalStreamRingPerformanceTests.swift */; };
@@ -674,6 +682,9 @@
 					AB1C00000000000000002291 /* MobileChatLiveTerminal.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000002292 /* MobileChatLiveTerminal.swift */; };
 			1C2299000000000000000001 /* LiveTerminalWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000002 /* LiveTerminalWire.swift */; };
 			2898A10B0000000000000001 /* TerminalStreamReceiver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2898A10C0000000000000002 /* TerminalStreamReceiver.swift */; };
+			2899A1030000000000000001 /* TerminalGridProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2899A1040000000000000002 /* TerminalGridProjection.swift */; };
+			2899A1010000000000000001 /* TerminalStreamFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2899A1020000000000000002 /* TerminalStreamFilter.swift */; };
+			2899A1150000000000000001 /* TerminalScreenPhase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2899A1160000000000000002 /* TerminalScreenPhase.swift */; };
 			2898A1090000000000000001 /* TerminalStreamWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2898A10A0000000000000002 /* TerminalStreamWire.swift */; };
 			1C2299000000000000000011 /* WorkspaceWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000012 /* WorkspaceWire.swift */; };
 			1C2299000000000000000021 /* TerminalPromptParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2299000000000000000022 /* TerminalPromptParser.swift */; };
@@ -782,6 +793,13 @@
 		2898A1160000000000000002 /* TerminalStreamHostTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalStreamHostTests.swift; sourceTree = "<group>"; };
 		2898A1140000000000000002 /* TerminalStreamGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalStreamGateTests.swift; sourceTree = "<group>"; };
 		2898A1120000000000000002 /* TerminalStreamReceiverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalStreamReceiverTests.swift; sourceTree = "<group>"; };
+		2899A1100000000000000002 /* TerminalStreamEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ios/Programa/TerminalStreamEngine.swift; sourceTree = SOURCE_ROOT; };
+		2899A10E0000000000000002 /* SwiftTermGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ios/Programa/SwiftTermGrid.swift; sourceTree = SOURCE_ROOT; };
+		2899A10C0000000000000002 /* TerminalStreamEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalStreamEngineTests.swift; sourceTree = "<group>"; };
+		2899A10A0000000000000002 /* SwiftTermGridTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftTermGridTests.swift; sourceTree = "<group>"; };
+		2899A1080000000000000002 /* TerminalGridProjectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalGridProjectionTests.swift; sourceTree = "<group>"; };
+		2899A1060000000000000002 /* TerminalStreamFilterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalStreamFilterTests.swift; sourceTree = "<group>"; };
+		2899A1180000000000000002 /* TerminalScreenPhaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalScreenPhaseTests.swift; sourceTree = "<group>"; };
 		2898A1100000000000000002 /* TerminalStreamSenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalStreamSenderTests.swift; sourceTree = "<group>"; };
 		2898A10E0000000000000002 /* TerminalStreamWireTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalStreamWireTests.swift; sourceTree = "<group>"; };
 		2895A1160000000000000002 /* TerminalStreamRingPerformanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalStreamRingPerformanceTests.swift; sourceTree = "<group>"; };
@@ -1420,6 +1438,9 @@
 			AB1C00000000000000002292 /* MobileChatLiveTerminal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChatLiveTerminal.swift; sourceTree = "<group>"; };
 			1C2299000000000000000002 /* LiveTerminalWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/LiveTerminalWire.swift; sourceTree = SOURCE_ROOT; };
 			2898A10C0000000000000002 /* TerminalStreamReceiver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/TerminalStreamReceiver.swift; sourceTree = SOURCE_ROOT; };
+			2899A1040000000000000002 /* TerminalGridProjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/TerminalGridProjection.swift; sourceTree = SOURCE_ROOT; };
+			2899A1020000000000000002 /* TerminalStreamFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/TerminalStreamFilter.swift; sourceTree = SOURCE_ROOT; };
+			2899A1160000000000000002 /* TerminalScreenPhase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/TerminalScreenPhase.swift; sourceTree = SOURCE_ROOT; };
 			2898A10A0000000000000002 /* TerminalStreamWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/TerminalStreamWire.swift; sourceTree = SOURCE_ROOT; };
 			1C2299000000000000000012 /* WorkspaceWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/WorkspaceWire.swift; sourceTree = SOURCE_ROOT; };
 			1C2299000000000000000022 /* TerminalPromptParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileChat/TerminalPromptParser.swift; sourceTree = SOURCE_ROOT; };
@@ -1448,6 +1469,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2899A1110000000000000001 /* SwiftTerm in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1594,6 +1616,9 @@
 					1C2246000000000000000002 /* GlobalChatDiff.swift */,
 					1C2299000000000000000002 /* LiveTerminalWire.swift */,
 					2898A10C0000000000000002 /* TerminalStreamReceiver.swift */,
+					2899A1040000000000000002 /* TerminalGridProjection.swift */,
+					2899A1020000000000000002 /* TerminalStreamFilter.swift */,
+					2899A1160000000000000002 /* TerminalScreenPhase.swift */,
 					2898A10A0000000000000002 /* TerminalStreamWire.swift */,
 					1C2299000000000000000012 /* WorkspaceWire.swift */,
 					1C2299000000000000000022 /* TerminalPromptParser.swift */,
@@ -2117,6 +2142,13 @@
 					2898A1160000000000000002 /* TerminalStreamHostTests.swift */,
 					2898A1140000000000000002 /* TerminalStreamGateTests.swift */,
 					2898A1120000000000000002 /* TerminalStreamReceiverTests.swift */,
+					2899A1100000000000000002 /* TerminalStreamEngine.swift */,
+					2899A10E0000000000000002 /* SwiftTermGrid.swift */,
+					2899A10C0000000000000002 /* TerminalStreamEngineTests.swift */,
+					2899A10A0000000000000002 /* SwiftTermGridTests.swift */,
+					2899A1080000000000000002 /* TerminalGridProjectionTests.swift */,
+					2899A1060000000000000002 /* TerminalStreamFilterTests.swift */,
+					2899A1180000000000000002 /* TerminalScreenPhaseTests.swift */,
 					2898A1100000000000000002 /* TerminalStreamSenderTests.swift */,
 					2898A10E0000000000000002 /* TerminalStreamWireTests.swift */,
 					2895A1160000000000000002 /* TerminalStreamRingPerformanceTests.swift */,
@@ -2374,6 +2406,9 @@
 				F1000009A1B2C3D4E5F60718 /* PBXTargetDependency */,
 			);
 			name = programaTests;
+			packageProductDependencies = (
+				2899A1120000000000000003 /* SwiftTerm */,
+			);
 			productName = programaTests;
 			productReference = F1000002A1B2C3D4E5F60718 /* programaTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
@@ -2403,6 +2438,7 @@
 				05A57C4D24BA3C92ED8757AB /* XCRemoteSwiftPackageReference "swift-sdk" */,
 				TOML0001 /* XCRemoteSwiftPackageReference "swift-toml" */,
 				AB1C00000000000000000021 /* XCRemoteSwiftPackageReference "iroh-ffi" */,
+				2899A1130000000000000004 /* XCRemoteSwiftPackageReference "SwiftTerm" */,
 			);
 			productRefGroup = A5001042 /* Products */;
 			projectDirPath = "";
@@ -2463,6 +2499,9 @@
 					1C2246000000000000000001 /* GlobalChatDiff.swift in Sources */,
 					1C2299000000000000000001 /* LiveTerminalWire.swift in Sources */,
 					2898A10B0000000000000001 /* TerminalStreamReceiver.swift in Sources */,
+					2899A1030000000000000001 /* TerminalGridProjection.swift in Sources */,
+					2899A1010000000000000001 /* TerminalStreamFilter.swift in Sources */,
+					2899A1150000000000000001 /* TerminalScreenPhase.swift in Sources */,
 					2898A1090000000000000001 /* TerminalStreamWire.swift in Sources */,
 					1C2299000000000000000011 /* WorkspaceWire.swift in Sources */,
 					1C2299000000000000000021 /* TerminalPromptParser.swift in Sources */,
@@ -2842,6 +2881,13 @@
 					2898A1150000000000000001 /* TerminalStreamHostTests.swift in Sources */,
 					2898A1130000000000000001 /* TerminalStreamGateTests.swift in Sources */,
 					2898A1110000000000000001 /* TerminalStreamReceiverTests.swift in Sources */,
+					2899A10F0000000000000001 /* TerminalStreamEngine.swift in Sources */,
+					2899A10D0000000000000001 /* SwiftTermGrid.swift in Sources */,
+					2899A10B0000000000000001 /* TerminalStreamEngineTests.swift in Sources */,
+					2899A1090000000000000001 /* SwiftTermGridTests.swift in Sources */,
+					2899A1070000000000000001 /* TerminalGridProjectionTests.swift in Sources */,
+					2899A1050000000000000001 /* TerminalStreamFilterTests.swift in Sources */,
+					2899A1170000000000000001 /* TerminalScreenPhaseTests.swift in Sources */,
 					2898A10F0000000000000001 /* TerminalStreamSenderTests.swift in Sources */,
 					2898A10D0000000000000001 /* TerminalStreamWireTests.swift in Sources */,
 					2895A1150000000000000001 /* TerminalStreamRingPerformanceTests.swift in Sources */,
@@ -3451,6 +3497,14 @@
 				version = "1.0.2-cmux.3";
 			};
 		};
+		2899A1130000000000000004 /* XCRemoteSwiftPackageReference "SwiftTerm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/migueldeicaza/SwiftTerm.git";
+			requirement = {
+				kind = revision;
+				revision = 222bb3b8dfeeb64ebc37873f5564e5fd241fcbb5;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -3478,6 +3532,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AB1C00000000000000000021 /* XCRemoteSwiftPackageReference "iroh-ffi" */;
 			productName = IrohLib;
+		};
+		2899A1120000000000000003 /* SwiftTerm */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2899A1130000000000000004 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
+			productName = SwiftTerm;
 		};
 /* End XCSwiftPackageProductDependency section */
 

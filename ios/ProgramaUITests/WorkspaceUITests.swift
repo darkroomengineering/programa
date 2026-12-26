@@ -97,7 +97,8 @@ final class WorkspaceUITests: PhoneUITestCase {
         XCTAssertTrue(app.buttons["Allow"].firstMatch.exists, "The prompt can no longer be answered")
     }
 
-    /// A command with a path has no Allow on its card, so it is answered from the terminal, with the same rule.
+    /// A command with something hidden, such as an email address, has no Allow on its card. It is answered from the
+    /// terminal, with the same rule.
     func testAllowEnterIsRefusedWhileThePersonTypesAtTheMac() throws {
         let app = launch()
         let card = element(app.buttons, containing: "Permission to run: \(try setting("COMMAND"))")

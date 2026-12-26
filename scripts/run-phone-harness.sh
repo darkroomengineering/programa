@@ -92,10 +92,14 @@ build() {
   xcrun simctl boot "$phone"
 
   (cd ios && xcodegen generate)
+  # SwiftTerm runs a build plugin, and nobody is here to approve it. Its package is pinned by revision, so
+  # -skipPackagePluginValidation lets through the plugin that was read.
   if ! xcodebuild build-for-testing \
     -project ios/Programa.xcodeproj -scheme Programa -configuration Debug \
     -destination "platform=iOS Simulator,id=$phone" \
     -derivedDataPath "$PHONE_DERIVED_DATA" \
+    -skipPackagePluginValidation \
+    -onlyUsePackageVersionsFromResolvedFile \
     COMPILER_INDEX_STORE_ENABLE=NO > "$UPLOAD_DIR/phone-build.log" 2>&1; then
     grep -E "error:|BUILD FAILED" "$UPLOAD_DIR/phone-build.log" | sort -u | head -40 >&2 || true
     fail "the iPhone app did not build for the simulator"
@@ -331,9 +335,9 @@ refuses_while_typing() {
 }
 
 refuses_enter_while_typing() {
-  # The hook hides the path, so the phone shows the command only up to it.
-  start_agent bash "cat docs/notes.txt" || return 1
-  phone_while type_at_the_mac testAllowEnterIsRefusedWhileThePersonTypesAtTheMac "COMMAND=cat" || return 1
+  # The hook hides the address, so the card has no Allow and the command is answered from the terminal.
+  start_agent bash "git log --author me@example.com" || return 1
+  phone_while type_at_the_mac testAllowEnterIsRefusedWhileThePersonTypesAtTheMac "COMMAND=git log --author" || return 1
   if [[ "$(received)" != "xyz" || -s "$RECORD.result" ]]; then
     echo "The refused Return reached the agent: \"$(received)\"." >&2
     return 1

@@ -192,6 +192,24 @@ struct SettingsView: View {
                     ))
                 }
 
+                if store.supportsTerminalStream {
+                    Section {
+                        Toggle(isOn: Binding(
+                            get: { store.prefersTerminalStream }, set: { store.prefersTerminalStream = $0 }
+                        )) {
+                            Label(
+                                String(localized: "settings.liveStream", defaultValue: "Live stream (beta)"),
+                                systemImage: "terminal"
+                            )
+                        }
+                    } footer: {
+                        Text(String(
+                            localized: "settings.liveStream.footer",
+                            defaultValue: "Terminals update as they run, up to ten times a second. If one looks wrong, turn this off."
+                        ))
+                    }
+                }
+
                 Section(String(localized: "settings.notifications", defaultValue: "Notifications")) {
                     LabeledContent(
                         String(localized: "settings.notifications.status", defaultValue: "Status"),
