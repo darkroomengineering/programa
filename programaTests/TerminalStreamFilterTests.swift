@@ -12,7 +12,7 @@ final class TerminalStreamFilterTests: XCTestCase {
 
     /// The pieces with neighboring bytes and sequences joined, so where the output was split doesn't show.
     private func pieces(_ chunks: [Data], filter: inout TerminalStreamFilter) -> [Piece] {
-        chunks.flatMap { filter.pieces(of: $0) }.map { piece in
+        chunks.flatMap { filter.pieces(of: $0) }.map { (piece: Piece) -> Piece in
             if case let .control(sequence) = piece { .bytes(sequence) } else { piece }
         }.reduce(into: []) { joined, piece in
             if case let .bytes(more) = piece, case let .bytes(bytes)? = joined.last {
