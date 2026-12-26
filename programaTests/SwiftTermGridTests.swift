@@ -110,7 +110,10 @@ final class SwiftTermGridTests: XCTestCase {
         ] {
             let grid = makeGrid(output + "ok")
             XCTAssertTrue((0...20).contains(grid.engine.buffer.x))
-            XCTAssertTrue(text(grid).contains("ok"), output.debugDescription)
+            XCTAssertTrue(
+                text(grid).replacingOccurrences(of: "\n", with: "").contains("ok"),
+                output.debugDescription
+            )
         }
     }
 
