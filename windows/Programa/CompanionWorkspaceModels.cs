@@ -101,11 +101,11 @@ internal abstract record WorkspaceRequest
     internal sealed record ScheduleUsageLimitResume(Guid ActionId) : WorkspaceRequest;
     internal sealed record DismissAttention(Guid Id) : WorkspaceRequest;
     internal sealed record Diff(Guid WorkspaceId, Guid SurfaceId) : WorkspaceRequest;
-    internal sealed record ReviewComment(Guid WorkspaceId, Guid SurfaceId, string FilePath, int StartLine, int EndLine, string Text) : WorkspaceRequest;
-    internal sealed record ReviewRemoveComment(Guid WorkspaceId, Guid SurfaceId, Guid CommentId) : WorkspaceRequest;
-    internal sealed record ReviewSend(Guid WorkspaceId, Guid SurfaceId) : WorkspaceRequest;
-    internal sealed record AskToFix(Guid WorkspaceId, Guid SurfaceId, string FilePath) : WorkspaceRequest;
-    internal sealed record RevertFile(Guid WorkspaceId, Guid SurfaceId, string FilePath, string Revision) : WorkspaceRequest;
+    internal sealed record ReviewComment(Guid WorkspaceId, Guid SurfaceId, string FilePath, int StartLine, int EndLine, string Text, string? Worktree = null) : WorkspaceRequest;
+    internal sealed record ReviewRemoveComment(Guid WorkspaceId, Guid SurfaceId, Guid CommentId, string? Worktree = null) : WorkspaceRequest;
+    internal sealed record ReviewSend(Guid WorkspaceId, Guid SurfaceId, string? Worktree = null) : WorkspaceRequest;
+    internal sealed record AskToFix(Guid WorkspaceId, Guid SurfaceId, string FilePath, string? Worktree = null) : WorkspaceRequest;
+    internal sealed record RevertFile(Guid WorkspaceId, Guid SurfaceId, string FilePath, string Revision, string? Worktree = null) : WorkspaceRequest;
     internal sealed record StopPort(Guid WorkspaceId, int Pid) : WorkspaceRequest;
     internal sealed record SearchRepositories(string Query) : WorkspaceRequest;
 }

@@ -6,7 +6,7 @@ namespace Programa;
 /// <summary>A terminal's uncommitted changes for the phone, read-only, as macOS's GlobalChatDiff: files and lines
 /// past the caps are left out or noted, never sent.</summary>
 internal sealed record GlobalChatDiff(Guid WorkspaceId, Guid SurfaceId, IReadOnlyList<GlobalChatDiff.File> Files, int OmittedFiles,
-    GlobalChatDiff.DiffNote? Note, IReadOnlyList<GlobalChatDiff.Comment>? Comments = null)
+    GlobalChatDiff.DiffNote? Note, IReadOnlyList<GlobalChatDiff.Comment>? Comments = null, string? Worktree = null)
 {
     internal enum DiffNote { NotRepository, Failed }
 
@@ -141,6 +141,17 @@ internal static class GlobalChatDiffs
         }
         return shown.ToString();
     }
+
+    /// <summary>The checkout holding <paramref name="directory"/>; null outside Git.</summary>
+    internal static string? WorktreeRoot(string directory) => MainWindow.CompanionWorkspaceHost.RepositoryRoot(directory)?.Path;
+
+    /// <summary>What the phone calls a worktree: a digest, so its path stays on the PC.</summary>
+    internal static string WorktreeId(string root) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(root.ToUpperInvariant())).AsSpan(0, 16));
+
+    /// <summary>Whether a request made on the diff of <paramref name="worktree"/> may act on <paramref name="root"/>; an
+    /// older phone names no worktree and acts on the terminal's.</summary>
+    internal static bool ActsOn(string? worktree, string? root) => worktree is null || (root is not null && WorktreeId(root) == worktree);
 
     /// <summary>A repository-relative path: no root, no "." or ".." segment, no empty segment, no control character.</summary>
     internal static bool IsValidPath(string path) =>

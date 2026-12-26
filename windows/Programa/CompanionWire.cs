@@ -99,15 +99,15 @@ internal static partial class CompanionWire
             "reviewComment" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId && Text(value, "filePath") is { } path
                 && value["startLine"] is JsonValue start && start.TryGetValue<int>(out var startLine) && value["endLine"] is JsonValue end && end.TryGetValue<int>(out var endLine)
                 && Text(value, "text") is { } comment
-                ? new GlobalChatRequest.ReviewComment(workspaceId, surfaceId, path, startLine, endLine, comment) : null,
+                && OptionalText(value, "worktree", out var worktree) ? new GlobalChatRequest.ReviewComment(workspaceId, surfaceId, path, startLine, endLine, comment, worktree) : null,
             "reviewRemoveComment" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId && Id(value, "commentID") is { } commentId
-                ? new GlobalChatRequest.ReviewRemoveComment(workspaceId, surfaceId, commentId) : null,
-            "reviewSend" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId ? new GlobalChatRequest.ReviewSend(workspaceId, surfaceId) : null,
+                && OptionalText(value, "worktree", out var worktree) ? new GlobalChatRequest.ReviewRemoveComment(workspaceId, surfaceId, commentId, worktree) : null,
+            "reviewSend" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId && OptionalText(value, "worktree", out var worktree) ? new GlobalChatRequest.ReviewSend(workspaceId, surfaceId, worktree) : null,
             "askToFix" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId && Text(value, "filePath") is { } path
-                ? new GlobalChatRequest.AskToFix(workspaceId, surfaceId, path) : null,
+                && OptionalText(value, "worktree", out var worktree) ? new GlobalChatRequest.AskToFix(workspaceId, surfaceId, path, worktree) : null,
             "revertFile" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId && Text(value, "filePath") is { } path
                 && Text(value, "revision") is { } revision
-                ? new GlobalChatRequest.RevertFile(workspaceId, surfaceId, path, revision) : null,
+                && OptionalText(value, "worktree", out var worktree) ? new GlobalChatRequest.RevertFile(workspaceId, surfaceId, path, revision, worktree) : null,
             "terminalInput" => Id(value, "workspaceID") is { } workspaceId && Id(value, "surfaceID") is { } surfaceId && Id(value, "id") is { } id
                 && value["input"] is JsonObject input && TerminalInput(input) is { } typed
                 ? new GlobalChatRequest.TerminalInput(workspaceId, surfaceId, typed, id) : null,
@@ -385,6 +385,7 @@ internal static partial class CompanionWire
             ["omittedFiles"] = diff.OmittedFiles,
         };
         if (diff.Note is { } note) node["note"] = Camel(note.ToString());
+        if (diff.Worktree is { } worktree) node["worktree"] = worktree;
         if (diff.Comments is { } comments)
             node["comments"] = new JsonArray(comments.Select(comment => (JsonNode?)new JsonObject
             {
