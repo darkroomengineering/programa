@@ -9,13 +9,14 @@
 //!
 //! Offsets are a monotonically increasing byte counter since the session
 //! was created (never reset by truncation), matching the "replay from
-//! offset" semantics `session.read`/`session.attach` expose. A sidecar
-//! `wal.meta` file persists `base_offset` (bytes dropped by truncation) and
-//! `total_len` (bytes ever written) as `{"base_offset":N,"total_len":N}` so
-//! offsets stay valid across a daemon restart. Metadata writes use a synced
-//! temporary file and atomic rename. Compaction additionally persists an
-//! intent record before replacing the live data file; startup completes that
-//! transaction if the process stopped between the data and metadata renames.
+//! offset" semantics `session.read`/`session.attach` expose. Each WAL file
+//! begins with a 16-byte self-describing header (`HEADER_MAGIC` +
+//! little-endian `base_offset`), so `total_len` is always `base_offset +
+//! payload_len` and offsets stay valid across daemon restarts without a
+//! separate metadata sidecar. Compaction writes a complete replacement file
+//! (header + tail bytes), syncs it once, atomically renames it over the live
+//! WAL, and syncs the parent directory once. Startup also completes any
+//! legacy `wal.meta`/`wal.compact-intent` transaction left on disk.
 //!
 //! **Truncation rule**: when the on-disk file would exceed `max_bytes`
 //! (default 8 MiB) after an append, the oldest half of the file is dropped:
@@ -41,6 +42,23 @@ use serde::{Deserialize, Serialize};
 pub const DEFAULT_MAX_BYTES: u64 = 8 * 1024 * 1024;
 pub const DEFAULT_FSYNC_INTERVAL: Duration = Duration::from_millis(200);
 
+const HEADER_MAGIC: [u8; 8] = [0x00, b'P', b'W', b'A', b'L', 0x00, 0x01, 0xFE];
+const HEADER_LEN: usize = 16;
+
+fn encode_header(base_offset: u64) -> [u8; HEADER_LEN] {
+    let mut header = [0u8; HEADER_LEN];
+    header[..8].copy_from_slice(&HEADER_MAGIC);
+    header[8..16].copy_from_slice(&base_offset.to_le_bytes());
+    header
+}
+
+fn decode_header(bytes: &[u8]) -> Option<u64> {
+    if bytes.len() < HEADER_LEN || bytes[..8] != HEADER_MAGIC {
+        return None;
+    }
+    Some(u64::from_le_bytes(bytes[8..16].try_into().ok()?))
+}
+
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 struct WalMeta {
     base_offset: u64,
@@ -51,8 +69,8 @@ pub struct WalStore {
     data_path: PathBuf,
     meta_path: PathBuf,
     compact_data_path: PathBuf,
-    compact_intent_path: PathBuf,
     file: File,
+    header_len: u64,
     meta: WalMeta,
     max_bytes: u64,
     fsync_interval: Duration,
@@ -90,27 +108,68 @@ impl WalStore {
             &compact_intent_path,
         )?;
 
-        let file = OpenOptions::new()
+        let mut file = OpenOptions::new()
             .create(true)
             .read(true)
             .append(true)
             .open(&data_path)?;
 
-        let mut meta = read_meta(&meta_path)?.unwrap_or_default();
-        // Reconcile meta.total_len with actual file length in case of a
-        // prior unclean shutdown between an append and its meta write.
         let file_len = file.metadata()?.len();
-        let expected_len = meta.total_len.saturating_sub(meta.base_offset);
-        if file_len != expected_len {
-            meta.total_len = meta.base_offset + file_len;
-        }
+        let legacy_meta = read_meta(&meta_path)?;
+        let (header_len, meta) = if let Some(mut meta) = legacy_meta {
+            // Legacy sidecar metadata takes precedence: treat the WAL file
+            // unconditionally as raw payload without sniffing HEADER_MAGIC.
+            let expected_len = meta.total_len.saturating_sub(meta.base_offset);
+            if file_len != expected_len {
+                meta.total_len = meta.base_offset.checked_add(file_len).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, "WAL offset overflow")
+                })?;
+            }
+            (0, meta)
+        } else if file_len >= HEADER_LEN as u64 {
+            let mut header_buf = [0u8; HEADER_LEN];
+            file.seek(SeekFrom::Start(0))?;
+            file.read_exact(&mut header_buf)?;
+            if let Some(base_offset) = decode_header(&header_buf) {
+                let payload_len = file_len - HEADER_LEN as u64;
+                let total_len = base_offset.checked_add(payload_len).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, "WAL header offset overflow")
+                })?;
+                (
+                    HEADER_LEN as u64,
+                    WalMeta {
+                        base_offset,
+                        total_len,
+                    },
+                )
+            } else {
+                (
+                    0,
+                    WalMeta {
+                        base_offset: 0,
+                        total_len: file_len,
+                    },
+                )
+            }
+        } else if file_len == 0 {
+            file.write_all(&encode_header(0))?;
+            (HEADER_LEN as u64, WalMeta::default())
+        } else {
+            (
+                0,
+                WalMeta {
+                    base_offset: 0,
+                    total_len: file_len,
+                },
+            )
+        };
 
         Ok(WalStore {
             data_path,
             meta_path,
             compact_data_path,
-            compact_intent_path,
             file,
+            header_len,
             meta,
             max_bytes: max_bytes.max(4096),
             fsync_interval,
@@ -142,18 +201,20 @@ impl WalStore {
             self.truncate_head(file_len)?;
         }
 
-        if self.last_fsync.elapsed() >= self.fsync_interval {
+        if self.dirty && self.last_fsync.elapsed() >= self.fsync_interval {
             self.flush()?;
         }
         Ok(())
     }
 
-    /// Force a flush + fsync + meta persist regardless of the debounce
-    /// window. Called on clean shutdown.
+    /// Force a flush + fsync regardless of the debounce window. Called on
+    /// clean shutdown.
     pub fn flush(&mut self) -> io::Result<()> {
         self.file.flush()?;
         self.file.sync_data()?;
-        write_json_atomic(&self.meta_path, &self.meta)?;
+        if self.header_len == 0 {
+            write_json_atomic(&self.meta_path, &self.meta)?;
+        }
         self.last_fsync = Instant::now();
         self.dirty = false;
         Ok(())
@@ -176,6 +237,8 @@ impl WalStore {
     }
 
     fn truncate_head(&mut self, file_len: u64) -> io::Result<()> {
+        use std::os::unix::fs::OpenOptionsExt;
+
         let keep = self.max_bytes / 2;
         let drop_bytes = file_len - keep;
         let new_meta = WalMeta {
@@ -185,38 +248,41 @@ impl WalStore {
 
         let mut buf = Vec::with_capacity(keep as usize);
         self.file.flush()?;
-        self.file.seek(SeekFrom::Start(drop_bytes))?;
+        self.file
+            .seek(SeekFrom::Start(self.header_len + drop_bytes))?;
         self.file.read_to_end(&mut buf)?;
 
-        // Never truncate the live WAL in place. A compacted replacement and
-        // an intent record are synced first; recovery can then finish either
-        // rename after a crash without guessing which offsets the data uses.
+        // Never truncate the live WAL in place. Open the replacement in
+        // read+append mode before renaming so the live handle can be installed
+        // immediately after rename without any fallible reopen step.
         let _ = std::fs::remove_file(&self.compact_data_path);
         let mut new_file = OpenOptions::new()
             .create_new(true)
-            .write(true)
             .read(true)
+            .append(true)
+            .mode(0o600)
             .open(&self.compact_data_path)?;
+        new_file.write_all(&encode_header(new_meta.base_offset))?;
         new_file.write_all(&buf)?;
         new_file.flush()?;
         new_file.sync_all()?;
 
-        write_json_atomic(&self.compact_intent_path, &new_meta)?;
         std::fs::rename(&self.compact_data_path, &self.data_path)?;
-        sync_parent(&self.data_path)?;
-        write_json_atomic(&self.meta_path, &new_meta)?;
-        std::fs::remove_file(&self.compact_intent_path)?;
-        sync_parent(&self.data_path)?;
 
-        // The rename replaced the inode `self.file` points at; reopen the
-        // new data file in append mode.
-        self.file = OpenOptions::new()
-            .create(true)
-            .read(true)
-            .append(true)
-            .open(&self.data_path)?;
-
+        // Install the replacement handle and metadata immediately once rename
+        // succeeds, before any fallible directory sync, so subsequent appends
+        // never target the replaced unlinked inode.
+        let was_legacy = self.header_len == 0;
+        self.file = new_file;
+        self.header_len = HEADER_LEN as u64;
         self.meta = new_meta;
+        self.last_fsync = Instant::now();
+        self.dirty = false;
+
+        if was_legacy {
+            let _ = std::fs::remove_file(&self.meta_path);
+        }
+        sync_parent(&self.data_path)?;
         Ok(())
     }
 
@@ -228,7 +294,7 @@ impl WalStore {
         if start >= self.meta.total_len {
             return Ok((start, Vec::new()));
         }
-        let file_off = start - self.meta.base_offset;
+        let file_off = self.header_len + (start - self.meta.base_offset);
         let avail = (self.meta.total_len - start) as usize;
         let want = avail.min(max_len.max(1));
 
@@ -435,5 +501,170 @@ mod tests {
         wal.last_fsync -= interval;
         assert!(wal.flush_if_due().unwrap());
         assert_eq!(wal.flush_due_in(), None);
+    }
+
+    #[test]
+    fn compaction_is_self_describing_and_survives_reopen_without_sidecars() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wal");
+        let meta_path = dir.path().join("wal.meta");
+        let compact_data = dir.path().join("wal.compact-data");
+        let compact_intent = dir.path().join("wal.compact-intent");
+
+        let mut expected_tail = Vec::new();
+        let base_after_compaction;
+        let total_after_compaction;
+        {
+            let mut wal = WalStore::open_with(&path, 4096, Duration::from_secs(3600)).unwrap();
+            for chunk_idx in 0u8..12 {
+                let chunk = vec![b'a' + chunk_idx; 1024];
+                wal.append(&chunk).unwrap();
+                expected_tail.extend_from_slice(&chunk);
+            }
+            assert!(wal.base_offset() > 0);
+            assert_eq!(wal.tail_offset(), 12 * 1024);
+            // Compaction already synced the replacement file; appending a fresh
+            // chunk should not leave a redundant immediate flush pending when
+            // the last write triggered compaction.
+            assert!(!meta_path.exists());
+            assert!(!compact_data.exists());
+            assert!(!compact_intent.exists());
+
+            base_after_compaction = wal.base_offset();
+            total_after_compaction = wal.tail_offset();
+        }
+
+        let reopened = WalStore::open_with(&path, 4096, Duration::from_secs(3600)).unwrap();
+        assert_eq!(reopened.base_offset(), base_after_compaction);
+        assert_eq!(reopened.tail_offset(), total_after_compaction);
+        let (start, data) = reopened.read_from(0, 16 * 1024).unwrap();
+        assert_eq!(start, base_after_compaction);
+        assert_eq!(
+            data,
+            &expected_tail[base_after_compaction as usize..total_after_compaction as usize]
+        );
+    }
+
+    #[test]
+    fn compaction_clears_dirty_flag_so_append_does_not_immediately_reflush() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wal");
+        let mut wal = WalStore::open_with(&path, 4096, Duration::from_secs(60)).unwrap();
+        // Append exactly enough bytes to trigger truncation on the final write.
+        wal.append(&vec![b'x'; 4096]).unwrap();
+        wal.append(b"trigger").unwrap();
+        assert!(wal.base_offset() > 0);
+        assert_eq!(wal.flush_due_in(), None);
+        assert!(!wal.flush_if_due().unwrap());
+    }
+
+    #[test]
+    fn open_discards_uncommitted_compact_data_and_keeps_live_wal() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wal");
+        let compact_data = dir.path().join("wal.compact-data");
+        {
+            let mut wal = WalStore::open(&path).unwrap();
+            wal.append(b"live-wal-bytes").unwrap();
+            wal.flush().unwrap();
+        }
+
+        // Simulate a crash after writing a partial temp file before rename.
+        std::fs::write(&compact_data, b"truncated-temp").unwrap();
+
+        let wal = WalStore::open(&path).unwrap();
+        assert!(!compact_data.exists());
+        assert_eq!(wal.base_offset(), 0);
+        assert_eq!(wal.tail_offset(), 14);
+        assert_eq!(
+            wal.read_from(0, 100).unwrap(),
+            (0, b"live-wal-bytes".to_vec())
+        );
+    }
+
+    #[test]
+    fn legacy_sidecar_wal_opens_and_upgrades_on_compaction() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wal");
+        let meta_path = dir.path().join("wal.meta");
+
+        let initial = vec![b'L'; 3072];
+        std::fs::write(&path, &initial).unwrap();
+        write_json_atomic(
+            &meta_path,
+            &WalMeta {
+                base_offset: 100,
+                total_len: 3172,
+            },
+        )
+        .unwrap();
+
+        let expected_base;
+        let expected_tail;
+        let expected_data;
+        {
+            let mut wal = WalStore::open_with(&path, 4096, Duration::from_secs(3600)).unwrap();
+            assert_eq!(wal.base_offset(), 100);
+            assert_eq!(wal.tail_offset(), 3172);
+            assert_eq!(wal.read_from(100, 4).unwrap(), (100, b"LLLL".to_vec()));
+
+            wal.append(&vec![b'N'; 2048]).unwrap();
+            assert!(!meta_path.exists());
+            expected_base = wal.base_offset();
+            expected_tail = wal.tail_offset();
+            assert_eq!(expected_tail, 5220);
+            assert_eq!(expected_base, 5220 - 2048);
+            expected_data = wal.read_from(0, 4096).unwrap().1;
+            assert_eq!(expected_data, vec![b'N'; 2048]);
+        }
+
+        let reopened = WalStore::open_with(&path, 4096, Duration::from_secs(3600)).unwrap();
+        assert_eq!(reopened.base_offset(), expected_base);
+        assert_eq!(reopened.tail_offset(), expected_tail);
+        assert_eq!(
+            reopened.read_from(0, 4096).unwrap(),
+            (expected_base, expected_data)
+        );
+    }
+
+    #[test]
+    fn legacy_sidecar_wal_with_magic_prefix_is_not_misread_as_header() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wal");
+        let meta_path = dir.path().join("wal.meta");
+
+        // Payload literally begins with HEADER_MAGIC + u64::MAX, which would
+        // drop 16 payload bytes and overflow total_len if sniffed as a header.
+        let mut payload = encode_header(u64::MAX).to_vec();
+        payload.extend_from_slice(b"legacy-tail");
+        std::fs::write(&path, &payload).unwrap();
+        write_json_atomic(
+            &meta_path,
+            &WalMeta {
+                base_offset: 42,
+                total_len: 42 + payload.len() as u64,
+            },
+        )
+        .unwrap();
+
+        let wal = WalStore::open(&path).unwrap();
+        assert_eq!(wal.base_offset(), 42);
+        assert_eq!(wal.tail_offset(), 42 + payload.len() as u64);
+        assert_eq!(wal.read_from(42, 1024).unwrap(), (42, payload));
+    }
+
+    #[test]
+    fn header_offset_overflow_returns_invalid_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wal");
+
+        let mut raw = encode_header(u64::MAX).to_vec();
+        raw.extend_from_slice(b"overflow");
+        std::fs::write(&path, &raw).unwrap();
+
+        let err = WalStore::open(&path)
+            .err()
+            .expect("expected overflow error");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
     }
 }
