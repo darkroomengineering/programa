@@ -64,7 +64,7 @@ public sealed partial class MainWindow
 
         private const int MaximumEvents = 64;
         private readonly record struct Target(Guid WorkspaceId, Guid SurfaceId);
-        private sealed record Prompt(GlobalChatPrompt Value, ProgramStatusRecord Record);
+        private sealed record Prompt(GlobalChatPrompt Value, ProgramStatusRecord Record, DateTimeOffset ShownAt);
         private sealed record RunnableAgent(string Provider, string Session, uint Pid, string Fingerprint);
         private sealed record Lease(GlobalChatAction Action, RunnableAgent Agent, DateTimeOffset Expiry);
 
@@ -296,11 +296,13 @@ public sealed partial class MainWindow
         }
 
         /// <summary>Answers an approval prompt with the agent's own allow-once key, so the answer does
-        /// not depend on where the highlight sits: `y` in Codex, `1` in Claude Code. Escape declines.</summary>
+        /// not depend on where the highlight sits: `y` in Codex, `1` in Claude Code. Escape declines.
+        /// Neither key is sent while the person types at the prompt (<see cref="PersonDraft.HoldsAnswer"/>).</summary>
         public bool Answer(Guid promptId, bool allow)
         {
             if (_prompts.FirstOrDefault(pair => pair.Value.Value.Id == promptId) is not { Value: { } stored } match) return false;
-            if (Resolve(match.Key) is not (_, _, var terminal) || ActivePrompt(match.Key, terminal) is not { Kind: GlobalChatPromptKind.Permission }) return false;
+            if (Resolve(match.Key) is not (_, _, var terminal) || ActivePrompt(match.Key, terminal) is not { Kind: GlobalChatPromptKind.Permission }
+                || terminal.DraftHoldsAnswer(stored.ShownAt)) return false;
             try
             {
                 if (!allow) return NamedKeys.Parse("escape") is { } escape && terminal.SendNamedKey(escape);
@@ -313,13 +315,14 @@ public sealed partial class MainWindow
 
         /// <summary>Picks option <paramref name="number"/> in an agent's question menu by pressing that digit, as the owner
         /// would, as macOS's pick: one key with no Enter, only while that question shows from the same hook report, with
-        /// no sign-in open and no more options than the menu has, so it can't reach a shell or an approval.</summary>
+        /// no sign-in open, nothing being typed at it and no more options than the menu has, so it can't reach a shell or
+        /// an approval.</summary>
         public bool Pick(Guid promptId, int number)
         {
             if (number is < 1 or > 9 || _prompts.FirstOrDefault(pair => pair.Value.Value.Id == promptId) is not { Value: { } stored } match
                 || number > (stored.Value.OptionCount ?? 9)) return false;
             if (Resolve(match.Key) is not (_, _, var terminal) || ActivePrompt(match.Key, terminal) is not { Kind: GlobalChatPromptKind.Question }
-                || terminal.EffectiveStatus?.Kind == "auth") return false;
+                || terminal.EffectiveStatus?.Kind == "auth" || terminal.DraftHoldsAnswer(stored.ShownAt)) return false;
             try
             {
                 terminal.SendText(number.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -386,10 +389,16 @@ public sealed partial class MainWindow
         /// <summary>Types the phone's live view input into a terminal as surface.send_text, send_paste and send_key do,
         /// with no focus change, as macOS's deliver: once per id, and refused for a gone or private terminal and while a
         /// sign-in is up.</summary>
-        public bool DeliverInput(Guid workspaceId, Guid surfaceId, LiveTerminalInput input, Guid id)
+        public bool DeliverInput(Guid workspaceId, Guid surfaceId, LiveTerminalInput input, Guid id) => DeliverInput(workspaceId, surfaceId, input, id, null);
+
+        /// <summary>The same for input that answers <paramref name="promptId"/>: refused once that prompt is gone and while
+        /// the person types at it (<see cref="PersonDraft.HoldsAnswer"/>).</summary>
+        internal bool DeliverInput(Guid workspaceId, Guid surfaceId, LiveTerminalInput input, Guid id, Guid? promptId)
         {
             if (_deliveredInputs.Contains(id)) return true;
-            if (!input.IsAcceptable || Resolve(new Target(workspaceId, surfaceId)) is not (_, _, var terminal) || terminal.EffectiveStatus?.Kind == "auth") return false;
+            var target = new Target(workspaceId, surfaceId);
+            if (!input.IsAcceptable || Resolve(target) is not (_, _, var terminal) || terminal.EffectiveStatus?.Kind == "auth") return false;
+            if (promptId is { } expected && (ActivePrompt(target, terminal)?.Id != expected || terminal.DraftHoldsAnswer(_prompts[target].ShownAt))) return false;
             try
             {
                 switch (input)
@@ -433,7 +442,7 @@ public sealed partial class MainWindow
             var target = new Target(GlobalIds.For(workspace.Id), GlobalIds.For(terminal.SurfaceId));
             var normalized = Utf8Text.Bounded(text, 1024);
             if (_prompts.TryGetValue(target, out var current) && current.Value.Kind == valueKind && current.Value.Text == normalized && ReferenceEquals(current.Record, record)) return;
-            _prompts[target] = new Prompt(new GlobalChatPrompt(Guid.NewGuid(), valueKind.Value, normalized), record);
+            _prompts[target] = new Prompt(new GlobalChatPrompt(Guid.NewGuid(), valueKind.Value, normalized), record, DateTimeOffset.Now);
             _journal.RemoveAll(item => item.Kind == GlobalChatEventKind.NeedsInput && item.WorkspaceId == target.WorkspaceId && item.SurfaceId == target.SurfaceId);
             Append(GlobalChatEventKind.NeedsInput, window, workspace, terminal);
         }

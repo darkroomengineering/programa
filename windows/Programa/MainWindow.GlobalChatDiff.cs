@@ -156,11 +156,19 @@ public sealed partial class MainWindow
         {
             using var process = Process.Start(start)!;
             var error = process.StandardError.ReadToEndAsync();
-            process.StandardOutput.ReadToEnd();
-            if (!process.WaitForExit(10_000)) { try { process.Kill(true); } catch (InvalidOperationException) { } return RevertResult.Failed; }
-            _ = error.Result;
+            var output = process.StandardOutput.ReadToEndAsync();
+            Task[] drains = [output, error];
+            if (!process.WaitForExit(10_000) || !Task.WaitAll(drains, 5_000))
+            {
+                try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                foreach (var drain in drains) _ = drain.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                return RevertResult.Failed;
+            }
             return process.ExitCode == 0 ? RevertResult.Reverted : RevertResult.Failed;
         }
-        catch (System.ComponentModel.Win32Exception) { return RevertResult.Failed; }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or AggregateException or IOException or InvalidOperationException)
+        {
+            return RevertResult.Failed;
+        }
     }
 }

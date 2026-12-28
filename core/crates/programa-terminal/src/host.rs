@@ -20,7 +20,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 #[cfg(windows)]
 use std::os::windows::fs::OpenOptionsExt;
 use std::sync::atomic::Ordering;
@@ -32,8 +32,50 @@ use serde_json::{json, Value};
 
 /// Past output kept for a reattach.
 pub const MAX_REPLAY: usize = 4 * 1024 * 1024;
+/// Maximum bytes accepted in a single protocol header line (excluding `\n`).
+pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
 /// How long the host waits with no session before it exits.
 pub const IDLE_EXIT: Duration = Duration::from_secs(60);
+
+/// A named-pipe connection paired with a read buffer so protocol lines can be
+/// read in chunks without losing any replay or input bytes that follow `\n`.
+pub struct HostStream(BufReader<File>);
+
+impl HostStream {
+    pub fn new(file: File) -> Self {
+        Self(BufReader::new(file))
+    }
+
+    pub fn into_inner(self) -> File {
+        self.0.into_inner()
+    }
+}
+
+impl Read for HostStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+
+impl BufRead for HostStream {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        self.0.fill_buf()
+    }
+
+    fn consume(&mut self, amt: usize) {
+        self.0.consume(amt)
+    }
+}
+
+impl Write for HostStream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.get_mut().write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.get_mut().flush()
+    }
+}
 
 /// What the app puts in a terminal's config to run it in the host.
 #[derive(Deserialize, Serialize, Clone, Debug)]
@@ -43,28 +85,45 @@ pub struct HostConfig {
     pub id: String,
 }
 
-/// One line, read a byte at a time so nothing after it is consumed. At most 4 MB.
-pub fn read_line(stream: &mut impl Read) -> io::Result<String> {
+/// One newline-delimited line from a buffered reader, leaving any bytes after
+/// `\n` intact in the reader's buffer. At most `MAX_LINE_BYTES` (4 MiB).
+pub fn read_line(reader: &mut impl BufRead) -> io::Result<String> {
     let mut line = Vec::new();
-    let mut byte = [0u8; 1];
     loop {
-        if stream.read(&mut byte)? == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "the host closed the pipe",
-            ));
-        }
-        if byte[0] == b'\n' {
+        let chunk = match reader.fill_buf() {
+            Ok([]) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "the host closed the pipe",
+                ));
+            }
+            Ok(chunk) => chunk,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+
+        if let Some(newline) = chunk.iter().position(|&byte| byte == b'\n') {
+            if line.len() + newline > MAX_LINE_BYTES {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "request too long",
+                ));
+            }
+            line.extend_from_slice(&chunk[..newline]);
+            reader.consume(newline + 1);
             return String::from_utf8(line)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error));
         }
-        line.push(byte[0]);
-        if line.len() > 4 * 1024 * 1024 {
+
+        if line.len() + chunk.len() > MAX_LINE_BYTES {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "request too long",
             ));
         }
+        let len = chunk.len();
+        line.extend_from_slice(chunk);
+        reader.consume(len);
     }
 }
 
@@ -91,8 +150,8 @@ fn connect(pipe: &str) -> io::Result<File> {
 
 /// Sends a request; the stream (for `attach`, `spawn` and `input`, the channel) and the answer.
 /// A refusal is an error whose kind is NotFound for a session the host does not have.
-pub fn request(host: &HostConfig, mut body: Value) -> io::Result<(File, Value)> {
-    let mut stream = connect(&host.pipe)?;
+pub fn request(host: &HostConfig, mut body: Value) -> io::Result<(HostStream, Value)> {
+    let mut stream = HostStream::new(connect(&host.pipe)?);
     body["token"] = json!(host.token);
     body["version"] = json!(1);
     stream.write_all(format!("{body}\n").as_bytes())?;
@@ -232,11 +291,12 @@ fn watch(sessions: Sessions, idle_exit: Option<Duration>) {
     });
 }
 
-fn answer(stream: &mut File, value: Value) -> io::Result<()> {
+fn answer(stream: &mut impl Write, value: Value) -> io::Result<()> {
     stream.write_all(format!("{value}\n").as_bytes())
 }
 
-fn handle_connection(mut stream: File, sessions: &Sessions, token: &str) -> io::Result<()> {
+fn handle_connection(stream: File, sessions: &Sessions, token: &str) -> io::Result<()> {
+    let mut stream = HostStream::new(stream);
     let request: Value = serde_json::from_str(&read_line(&mut stream)?).unwrap_or(Value::Null);
     if request["token"].as_str() != Some(token) {
         return answer(&mut stream, json!({ "ok": false, "error": "unauthorized" }));
@@ -274,10 +334,10 @@ fn handle_connection(mut stream: File, sessions: &Sessions, token: &str) -> io::
             };
             let hosted = Arc::new(Hosted { session, output });
             lock(sessions).insert(id, hosted.clone());
-            attach(&hosted, stream)
+            attach(&hosted, stream.into_inner())
         }
         "attach" => match find() {
-            Some(hosted) => attach(&hosted, stream),
+            Some(hosted) => attach(&hosted, stream.into_inner()),
             None => answer(&mut stream, json!({ "ok": false, "error": "not_found" })),
         },
         "input" => {
@@ -358,6 +418,24 @@ fn attach(hosted: &Hosted, mut stream: File) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
+
+    struct CountingReader<R> {
+        inner: R,
+        reads: usize,
+        inject_eintr_once: bool,
+    }
+
+    impl<R: Read> Read for CountingReader<R> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.inject_eintr_once {
+                self.inject_eintr_once = false;
+                return Err(io::Error::from(io::ErrorKind::Interrupted));
+            }
+            self.reads += 1;
+            self.inner.read(buf)
+        }
+    }
 
     #[test]
     fn the_replay_keeps_the_newest_output_from_a_line_start() {
@@ -373,5 +451,88 @@ mod tests {
             0,
             "only whole lines are dropped"
         );
+    }
+
+    #[test]
+    fn read_line_buffers_large_lines_and_preserves_trailing_payload() {
+        let payload = "a".repeat(512 * 1024);
+        let trailing: &[u8] = &[0xff, 0x00, 0xfe, b'o', b'k', b'\n'];
+        let mut wire = Vec::with_capacity(payload.len() + 1 + trailing.len());
+        wire.extend_from_slice(payload.as_bytes());
+        wire.push(b'\n');
+        wire.extend_from_slice(trailing);
+
+        let reader = CountingReader {
+            inner: Cursor::new(wire),
+            reads: 0,
+            inject_eintr_once: true,
+        };
+        let mut buffered = BufReader::new(reader);
+
+        let line = read_line(&mut buffered).unwrap();
+        assert_eq!(line, payload);
+        assert!(
+            buffered.get_ref().reads <= 128,
+            "expected buffered reads, got {} read() calls",
+            buffered.get_ref().reads
+        );
+
+        let mut rest = Vec::new();
+        buffered.read_to_end(&mut rest).unwrap();
+        assert_eq!(rest, trailing);
+    }
+
+    #[test]
+    fn read_line_accepts_exact_cap_even_with_trailing_bytes_in_same_chunk() {
+        let payload = "z".repeat(MAX_LINE_BYTES);
+        let trailing = b"replay-tail";
+        let mut wire = Vec::with_capacity(payload.len() + 1 + trailing.len());
+        wire.extend_from_slice(payload.as_bytes());
+        wire.push(b'\n');
+        wire.extend_from_slice(trailing);
+
+        let mut buffered = BufReader::new(Cursor::new(wire));
+        let line = read_line(&mut buffered).unwrap();
+        assert_eq!(line.len(), MAX_LINE_BYTES);
+
+        let mut rest = Vec::new();
+        buffered.read_to_end(&mut rest).unwrap();
+        assert_eq!(rest, trailing);
+    }
+
+    #[test]
+    fn read_line_rejects_over_cap_with_or_without_newline() {
+        let mut with_newline = vec![b'x'; MAX_LINE_BYTES + 1];
+        with_newline.push(b'\n');
+        let err = read_line(&mut BufReader::new(Cursor::new(with_newline))).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(err.to_string(), "request too long");
+
+        let without_newline = vec![b'y'; MAX_LINE_BYTES + 64];
+        let err = read_line(&mut BufReader::new(Cursor::new(without_newline))).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(err.to_string(), "request too long");
+    }
+
+    #[test]
+    fn read_line_handles_empty_eof_and_invalid_utf8() {
+        let mut empty_line = BufReader::new(Cursor::new(b"\nrest".as_slice()));
+        assert_eq!(read_line(&mut empty_line).unwrap(), "");
+        let mut rest = Vec::new();
+        empty_line.read_to_end(&mut rest).unwrap();
+        assert_eq!(rest, b"rest");
+
+        let eof_empty = read_line(&mut BufReader::new(Cursor::new(b"".as_slice()))).unwrap_err();
+        assert_eq!(eof_empty.kind(), io::ErrorKind::UnexpectedEof);
+
+        let eof_partial =
+            read_line(&mut BufReader::new(Cursor::new(b"unterminated".as_slice()))).unwrap_err();
+        assert_eq!(eof_partial.kind(), io::ErrorKind::UnexpectedEof);
+
+        let bad_utf8 = read_line(&mut BufReader::new(Cursor::new(
+            [0xff, 0xfe, b'\n'].as_slice(),
+        )))
+        .unwrap_err();
+        assert_eq!(bad_utf8.kind(), io::ErrorKind::InvalidData);
     }
 }
