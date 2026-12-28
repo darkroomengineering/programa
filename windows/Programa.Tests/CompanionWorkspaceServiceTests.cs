@@ -87,6 +87,8 @@ public sealed class CompanionWorkspaceServiceTests
         Assert.AreEqual(new WorkspaceRequest.AskToFix(Workspace, Surface, "a.cs"), Decode("""{"askToFix":{"workspaceID":"$W","surfaceID":"$S","filePath":"a.cs"}}"""));
         Assert.AreEqual(new WorkspaceRequest.RevertFile(Workspace, Surface, "a.cs", "r1"),
             Decode("""{"revertFile":{"workspaceID":"$W","surfaceID":"$S","filePath":"a.cs","revision":"r1"}}"""));
+        Assert.AreEqual(new WorkspaceRequest.AskToFix(Workspace, Surface, "a.cs", "w1"),
+            Decode("""{"askToFix":{"workspaceID":"$W","surfaceID":"$S","filePath":"a.cs","worktree":"w1"}}"""));
         Assert.AreEqual(new WorkspaceRequest.StopPort(Workspace, 4321), Decode("""{"stopPort":{"workspaceID":"$W","pid":4321}}"""));
         Assert.AreEqual(new WorkspaceRequest.SearchRepositories("api"), Decode("""{"searchRepositories":{"query":"api"}}"""));
     }

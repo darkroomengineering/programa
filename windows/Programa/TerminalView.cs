@@ -212,6 +212,8 @@ public sealed partial class TerminalView : UserControl, IDisposable
 
     /// <summary>The workspace this terminal opened in; exported to the shell as PROGRAMA_WORKSPACE_ID.</summary>
     public string WorkspaceId { get; internal set; }
+    /// <summary>The phone's review comments on this terminal's changes that no Review panel shows.</summary>
+    internal UnopenedReviews UnopenedReviews { get; } = new();
 
     /// <summary>The working directory the shell last reported, or null before its first prompt.</summary>
     internal string? Cwd { get; private set; }
