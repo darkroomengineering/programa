@@ -409,28 +409,28 @@ public sealed partial class TerminalView : UserControl, IDisposable
             : new { @event = "agent_state", workspace_id = WorkspaceId, surface_id = SurfaceId, state, source, ts = EventHub.Now });
     }
 
-    private bool _draft;
-    private DateTimeOffset _lastKeystroke;
+    private readonly PersonDraft _draft = new();
 
     /// <summary>A person has typed input here that is not sent yet: typed since the last Return,
     /// Ctrl+C or Ctrl+U, with a keystroke in the last 60 seconds (macOS draft_in_progress).</summary>
-    internal bool HasDraft => _draft && DateTimeOffset.Now - _lastKeystroke < TimeSpan.FromSeconds(60);
+    internal bool HasDraft => _draft.IsOpen(DateTimeOffset.Now);
+
+    /// <summary>The person is typing at the prompt that came up at <paramref name="shownAt"/>, so the phone's answer waits.</summary>
+    internal bool DraftHoldsAnswer(DateTimeOffset shownAt) => _draft.HoldsAnswer(shownAt, DateTimeOffset.Now);
 
     private void NoteKeyBytes(byte[] bytes)
     {
-        _lastKeystroke = DateTimeOffset.Now;
         // Return, Ctrl+C and Ctrl+U end a draft; anything else (text, Backspace, arrows) keeps one going.
-        if (bytes is [13] or [3] or [21]) _draft = false;
-        else if (bytes is [127] or [8]) { }
-        else if (bytes.Length > 0 && bytes[0] != 27) _draft = true;
+        if (bytes is [13] or [3] or [21]) _draft.Ended();
+        else if (bytes is [127] or [8] or [] or [27, ..]) _draft.Moved(DateTimeOffset.Now);
+        else _draft.Typed(DateTimeOffset.Now);
     }
 
     private void NoteWin32Key(VirtualKey key, bool ctrl, bool alt, uint unicodeChar)
     {
-        _lastKeystroke = DateTimeOffset.Now;
-        if (key == VirtualKey.Enter || (ctrl && !alt && key is VirtualKey.C or VirtualKey.U)) _draft = false;
-        else if (key == VirtualKey.Back) { }
-        else if (!ctrl && !alt && unicodeChar >= 0x20) _draft = true;
+        if (key == VirtualKey.Enter || (ctrl && !alt && key is VirtualKey.C or VirtualKey.U)) _draft.Ended();
+        else if (key != VirtualKey.Back && !ctrl && !alt && unicodeChar >= 0x20) _draft.Typed(DateTimeOffset.Now);
+        else _draft.Moved(DateTimeOffset.Now);
     }
 
     /// <summary>A hook's report over the socket (surface.report_agent_state, agent.needs_input). It
