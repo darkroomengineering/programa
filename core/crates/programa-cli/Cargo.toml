@@ -15,4 +15,6 @@ name = "programa-mcp"
 path = "src/mcp.rs"
 
 [dependencies]
+# The approval redactor's rules need lookaround and possessive repeats, which `regex` leaves out.
+fancy-regex = "0.22"
 serde_json.workspace = true

@@ -188,13 +188,13 @@ struct LiveTerminalView: View {
             guard let next = open(workspaceID, pinned ?? surfaceID) else { phase = .unsupported; return }
             session = next
             do {
-                for try await frame in next.frames {
+                for try await update in next.updates {
                     failures = 0
-                    switch frame {
+                    switch update {
                     case let .screen(screen):
                         pinned = screen.surfaceID
                         phase = .live(screen)
-                    case .heartbeat: break
+                    case .locked: phase = .ended(.authPrompt)
                     case .end(.authPrompt):
                         phase = .ended(.authPrompt)
                         try await Task.sleep(for: .seconds(2))

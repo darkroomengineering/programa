@@ -116,6 +116,12 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           IOS_UPLOAD: ${{ (github.event_name == 'push' || inputs.upload) && '1' || '0' }}
+          # What SwiftTerm's build plugin writes down, so that it doesn't run git to find out. The tag and revision are
+          # the ones the package is pinned to: change them with the pins in ios/project.yml and GhosttyTabs.xcodeproj.
+          SWIFTTERM_BUILD_BRANCH: pinned
+          SWIFTTERM_BUILD_TAG: v1.21.0
+          SWIFTTERM_BUILD_COMMIT: 222bb3b8dfeeb64ebc37873f5564e5fd241fcbb5
+          SWIFTTERM_BUILD_DIRTY: "0"
         run: |
           set -euo pipefail
           for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do

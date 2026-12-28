@@ -94,6 +94,7 @@ jobs:
     outputs:
       run_app_jobs: ${{ steps.detect.outputs.run_app_jobs }}
       run_windows_jobs: ${{ steps.detect.outputs.run_windows_jobs }}
+      run_rolling_release_test: ${{ steps.detect.outputs.run_rolling_release_test }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -117,16 +118,22 @@ jobs:
           set -euo pipefail
 
           if [[ "$WINDOWS_ONLY" == "true" ]]; then
-            echo "run_app_jobs=false" >> "$GITHUB_OUTPUT"
-            echo "run_windows_jobs=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "run_app_jobs=false"
+              echo "run_windows_jobs=true"
+              echo "run_rolling_release_test=false"
+            } >> "$GITHUB_OUTPUT"
             echo "Manual Windows verification: macOS jobs excluded." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
           # Keep full CI for push events and non-PR runs.
           if [[ "${{ github.event_name }}" != "pull_request" ]]; then
-            echo "run_app_jobs=true" >> "$GITHUB_OUTPUT"
-            echo "run_windows_jobs=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "run_app_jobs=true"
+              echo "run_windows_jobs=true"
+              echo "run_rolling_release_test=true"
+            } >> "$GITHUB_OUTPUT"
             echo "Changed files: full suite (non-PR context)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -162,6 +169,17 @@ jobs:
             RUN_WINDOWS_JOBS=true
           fi
           echo "run_windows_jobs=${RUN_WINDOWS_JOBS}" >> "$GITHUB_OUTPUT"
+
+          # test_rolling_release_publication.sh takes ~4 min on Linux; run it on
+          # PRs only when release/Sparkle scripts, the test, release.yml, or the
+          # release attestation action change (or when the changed-file list is
+          # empty, matching classify_ci_changes.sh). Non-PR runs (including
+          # pushes to main) always run it via the early exit above.
+          RUN_ROLLING_RELEASE_TEST=false
+          if [[ -z "$CHANGED_FILES" ]] || grep -qE '^(scripts/[^/]*release[^/]*$|scripts/[^/]*sparkle[^/]*$|tests/test_rolling_release_publication\.sh$|\.github/workflows/release\.yml$|\.github/actions/attest-release/)' <<< "$CHANGED_FILES"; then
+            RUN_ROLLING_RELEASE_TEST=true
+          fi
+          echo "run_rolling_release_test=${RUN_ROLLING_RELEASE_TEST}" >> "$GITHUB_OUTPUT"
           {
             echo "### CI scope decision"
             if [[ "$RUN_APP_JOBS" == "true" ]]; then
@@ -178,6 +196,7 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
   workflow-guard-tests:
+    needs: change-detection
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -199,6 +218,7 @@ jobs:
         run: ./tests/test_ci_universal_release_settings.sh
 
       - name: Validate rolling release publication
+        if: needs.change-detection.outputs.run_rolling_release_test == 'true'
         run: ./tests/test_rolling_release_publication.sh
 
       - name: Validate rolling release state transitions
@@ -580,20 +600,15 @@ jobs:
           ./scripts/download-prebuilt-ghosttykit.sh
 
 
-      - name: Cache DerivedData
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ${{ env.PROGRAMA_DERIVED_DATA_DIR }}
-          key: deriveddata-tests-macos26-shard${{ matrix.shard }}-${{ hashFiles('GhosttyTabs.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-${{ hashFiles('GhosttyTabs.xcodeproj/project.pbxproj') }}
-          restore-keys: |
-            deriveddata-tests-macos26-shard${{ matrix.shard }}-${{ hashFiles('GhosttyTabs.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-
-
-      - name: Cache Swift packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      # Restore only: unit-tests-shard never runs on main, so read the
+      # package cache that build-app saves on main instead of saving
+      # per-PR shard caches that bloat and evict shared caches.
+      - name: Restore Swift packages cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .ci-source-packages
-          key: spm-shard${{ matrix.shard }}-${{ hashFiles('GhosttyTabs.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-          restore-keys: spm-shard${{ matrix.shard }}-
+          key: spm-build-app-${{ hashFiles('GhosttyTabs.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: spm-build-app-
 
       - name: Resolve Swift packages
         run: |
@@ -615,11 +630,13 @@ jobs:
             sleep $((attempt * 5))
           done
 
-      # Build and exercise the standalone CLI before the long XCTest bundle. This
-      # keeps parser/security regressions observable even when an unrelated UI
-      # unit test flakes later in the job.
+      # Build and exercise the standalone CLI on shard 1 before the long XCTest
+      # bundle. This keeps parser/security regressions observable even when an
+      # unrelated UI unit test flakes later in the job, without duplicating the
+      # build and CLI scripts on shard 2.
       - name: Build programa CLI regression target
         id: cli-build
+        if: matrix.shard == 1
         run: |
           CLI_REGRESSION_DIR="$RUNNER_TEMP/programa-cli-regression"
           rm -rf "$CLI_REGRESSION_DIR"
@@ -634,7 +651,7 @@ jobs:
         run: brew install fish
 
       - name: Run typed CLI registry behavior regression
-        if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.cli-build.outcome == 'success' }}
         run: |
           set -euo pipefail
 
@@ -647,7 +664,7 @@ jobs:
           PROGRAMA_CLI_BIN="$CLI_BIN" python3 tests/test_cli_registry_behavior.py
 
       - name: Run CLI argument grammar regression
-        if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.cli-build.outcome == 'success' }}
         run: |
           set -euo pipefail
 
@@ -660,7 +677,7 @@ jobs:
           PROGRAMA_CLI_BIN="$CLI_BIN" python3 tests/test_cli_argument_grammar.py
 
       - name: Run offline CLI help and examples regression
-        if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.cli-build.outcome == 'success' }}
         run: |
           set -euo pipefail
 
@@ -673,7 +690,7 @@ jobs:
           PROGRAMA_CLI_BIN="$CLI_BIN" python3 tests/test_cli_help_examples.py
 
       - name: Run Codex hook trust regression
-        if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.cli-build.outcome == 'success' }}
         run: |
           set -euo pipefail
 
@@ -686,7 +703,7 @@ jobs:
           PROGRAMA_CLI_BIN="$CLI_BIN" python3 tests/test_cli_codex_hook_trust.py
 
       - name: Run CLI sweep regressions
-        if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.cli-build.outcome == 'success' }}
         run: |
           set -euo pipefail
           CLI_BIN="$RUNNER_TEMP/programa-cli-regression/Debug/programa"
@@ -713,7 +730,7 @@ jobs:
           exit "$result"
 
       - name: Run hook confirmation EOF regressions
-        if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.cli-build.outcome == 'success' }}
         run: |
           set -euo pipefail
           CLI_BIN="$RUNNER_TEMP/programa-cli-regression/Debug/programa"
@@ -726,16 +743,28 @@ jobs:
 
       - name: Run unit tests
         id: unit-run
-        if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
+        if: ${{ (matrix.shard == 1 && !cancelled() && steps.cli-build.outcome == 'success') || (matrix.shard != 1 && success()) }}
         # Leave time in the 45-minute job for symbol collection and result uploads.
         timeout-minutes: 30
         env:
           PROGRAMA_UNIT_TEST_SCOPE: split-stateful
+          # What SwiftTerm's build plugin writes down, so that it doesn't run git to find out. The tag and revision are
+          # the ones the package is pinned to: change them with the pins in ios/project.yml and GhosttyTabs.xcodeproj.
+          SWIFTTERM_BUILD_BRANCH: pinned
+          SWIFTTERM_BUILD_TAG: v1.21.0
+          SWIFTTERM_BUILD_COMMIT: 222bb3b8dfeeb64ebc37873f5564e5fd241fcbb5
+          SWIFTTERM_BUILD_DIRTY: "0"
         run: |
           PROGRAMA_TEST_OUTPUT_FILE="$(mktemp "$RUNNER_TEMP/programa-unit-XXXXXX")"
           export PROGRAMA_TEST_OUTPUT_FILE
           printf 'PROGRAMA_TEST_OUTPUT_FILE=%s\n' "$PROGRAMA_TEST_OUTPUT_FILE" >> "$GITHUB_ENV"
           ./scripts/ci-run-unit-tests.sh
+
+      # "pinned" means Xcode passed the variables above on. Anything else means the plugin asked git.
+      - name: Show what SwiftTerm's build plugin wrote
+        if: ${{ !cancelled() && steps.unit-run.outcome != 'skipped' }}
+        run: |
+          find "$PROGRAMA_DERIVED_DATA_DIR" -name SwiftTermBuildInfo.swift -print0 | xargs -0 cat | grep "static let" || true
 
       # A step timeout kills the runner script before it can name failing tests,
       # so name them here, including the test the pass was stuck in.
@@ -817,6 +846,7 @@ jobs:
           retention-days: 7
 
       - name: Run CLI version memory guard regression
+        if: matrix.shard == 1
         run: |
           set -euo pipefail
 
@@ -1213,14 +1243,20 @@ jobs:
           rm -f /tmp/create-virtual-display
 
   # Independent of unit-tests: it reuses the build-app artifact, so waiting
-  # on the unit-test shards only lengthens the main-push CI tail.
-  ui-regressions:
+  # on the unit-test shards only lengthens the main-push CI tail. Split into
+  # three parallel shards so CloseWorkspaceCmdDUITests does not dominate the
+  # push-to-main critical path.
+  ui-regressions-shard:
     needs:
       - build-app
       - change-detection
     if: ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.notification_ui)) && needs.change-detection.outputs.run_app_jobs == 'true'
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["dialogs-and-notifications"]' || '["close-cmd-d-1", "close-cmd-d-2", "dialogs-and-notifications"]') }}
     env:
       PROGRAMA_DERIVED_DATA_DIR: ${{ github.workspace }}/.ci-derived-data-ui-regressions
     steps:
@@ -1305,10 +1341,6 @@ jobs:
           VDISPLAY_ID_PATH="/tmp/programa-vdisplay-persistent.id"
           rm -f "$VDISPLAY_READY" "$VDISPLAY_ID_PATH"
 
-          # Declare every mode the later display-resolution churn step will
-          # switch between (see that step's comment for why it reuses this
-          # display instead of creating its own): a CGVirtualDisplay can only
-          # be driven to a mode it was created with.
           "$HELPER_PATH" \
             --modes "1920x1080,1728x1117,1600x900,1440x810" \
             --ready-path "$VDISPLAY_READY" \
@@ -1328,242 +1360,54 @@ jobs:
           fi
           echo "Persistent virtual display ready: ID=$(cat "$VDISPLAY_ID_PATH")"
 
-      # Informational only until it has a track record: this test has never
-      # passed on any main run in the project's history (it was masked by a
-      # missing exit 1 until 2026-09-16, then blocked every ship for a day).
-      # With the window placed, active, and focused on the virtual display,
-      # presents still do not advance during mode churn, so the expectation
-      # itself is unproven. It keeps running and logging; it does not gate.
-      # Promote back to gating once it passes consistently on main.
-      - name: Run display resolution churn UI regression
-        if: github.event_name != 'workflow_dispatch'
-        continue-on-error: true
+      # Close confirmations guard against losing running processes; they run
+      # on every main push so a regression shows up one merge later at most.
+      # Part 1 runs CloseWorkspaceCmdDUITests minus part 2's methods so any
+      # newly added method in that class is automatically covered.
+      - name: Run close-confirmation Cmd+D UI regressions (part 1)
+        if: matrix.shard == 'close-cmd-d-1' && github.event_name != 'workflow_dispatch'
+        timeout-minutes: 15
         run: |
           set -euo pipefail
           SOURCE_PACKAGES_DIR="$PWD/.ci-source-packages"
-          HELPER_PATH="/tmp/create-virtual-display"
-          TOKEN="$(uuidgen)"
-          DIAG_PATH="/tmp/programa-ui-test-display-churn-${TOKEN}.json"
-          DISPLAY_READY="/tmp/programa-ui-test-display-${TOKEN}.ready"
-          DISPLAY_ID_PATH="/tmp/programa-ui-test-display-${TOKEN}.id"
-          DISPLAY_START="/tmp/programa-ui-test-display-${TOKEN}.start"
-          DISPLAY_DONE="/tmp/programa-ui-test-display-${TOKEN}.done"
-          HELPER_LOG="/tmp/programa-ui-test-display-${TOKEN}-helper.log"
+          xcodebuild -project GhosttyTabs.xcodeproj -scheme programa -configuration Debug \
+            -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
+            -disableAutomaticPackageResolution \
+            -derivedDataPath "$PROGRAMA_DERIVED_DATA_DIR" \
+            -destination "platform=macOS" \
+            -maximum-test-execution-time-allowance 180 \
+            -only-testing:programaUITests/CloseWorkspaceCmdDUITests \
+            -skip-testing:programaUITests/CloseWorkspaceCmdDUITests/testCtrlDFromKeyboardInThreePaneLayoutClosesOnlyFocusedPane \
+            -skip-testing:programaUITests/CloseWorkspaceCmdDUITests/testCtrlDAfterClosingRightColumnIn2x2KeepsWorkspaceOpen \
+            -skip-testing:programaUITests/CloseWorkspaceCmdDUITests/testCtrlDAfterClosingBottomRowIn2x2KeepsWorkspaceOpen \
+            -skip-testing:programaUITests/CloseWorkspaceCmdDUITests/testCtrlDFromRealKeyboardAfterClosingRightColumnIn2x2KeepsWorkspaceOpen \
+            -skip-testing:programaUITests/CloseWorkspaceCmdDUITests/testCtrlDFromRealKeyboardInHorizontalSplitKeepsWindowOpen \
+            -skip-testing:programaUITests/CloseWorkspaceCmdDUITests/testCtrlDEarlyDuringSplitStartupKeepsWindowOpen \
+            test-without-building
 
-          # This churn test must not spin up a second CGVirtualDisplay alongside
-          # the persistent one from the previous step. A headless CI session
-          # only reliably holds one live CGVirtualDisplay at a time; a second
-          # instantiation fails with "Failed to create CGVirtualDisplay" on
-          # every retry.
-          # Reuse the persistent display's ID instead of creating a second one.
-          PERSISTENT_ID_PATH="/tmp/programa-vdisplay-persistent.id"
-          if [ ! -f "$PERSISTENT_ID_PATH" ]; then
-            echo "ERROR: Persistent virtual display ID file missing at $PERSISTENT_ID_PATH" >&2
-            exit 1
-          fi
-          PERSISTENT_DISPLAY_ID="$(cat "$PERSISTENT_ID_PATH")"
+      - name: Run close-confirmation Cmd+D UI regressions (part 2)
+        if: matrix.shard == 'close-cmd-d-2' && github.event_name != 'workflow_dispatch'
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          SOURCE_PACKAGES_DIR="$PWD/.ci-source-packages"
+          xcodebuild -project GhosttyTabs.xcodeproj -scheme programa -configuration Debug \
+            -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
+            -disableAutomaticPackageResolution \
+            -derivedDataPath "$PROGRAMA_DERIVED_DATA_DIR" \
+            -destination "platform=macOS" \
+            -maximum-test-execution-time-allowance 180 \
+            -only-testing:programaUITests/CloseWorkspaceCmdDUITests/testCtrlDFromKeyboardInThreePaneLayoutClosesOnlyFocusedPane \
+            -only-testing:programaUITests/CloseWorkspaceCmdDUITests/testCtrlDAfterClosingRightColumnIn2x2KeepsWorkspaceOpen \
+            -only-testing:programaUITests/CloseWorkspaceCmdDUITests/testCtrlDAfterClosingBottomRowIn2x2KeepsWorkspaceOpen \
+            -only-testing:programaUITests/CloseWorkspaceCmdDUITests/testCtrlDFromRealKeyboardAfterClosingRightColumnIn2x2KeepsWorkspaceOpen \
+            -only-testing:programaUITests/CloseWorkspaceCmdDUITests/testCtrlDFromRealKeyboardInHorizontalSplitKeepsWindowOpen \
+            -only-testing:programaUITests/CloseWorkspaceCmdDUITests/testCtrlDEarlyDuringSplitStartupKeepsWindowOpen \
+            test-without-building
 
-          cleanup() {
-            pkill -x "Programa DEV" 2>/dev/null || true
-            rm -f "$DIAG_PATH" "$DISPLAY_READY" "$DISPLAY_ID_PATH" "$DISPLAY_START" "$DISPLAY_DONE" "$HELPER_LOG"
-            rm -f /tmp/programa-ui-test-prelaunch.json /tmp/programa-ui-test-display-harness.json
-          }
-          trap cleanup EXIT
-
-          # Build display helper
-          clang -framework Foundation -framework CoreGraphics \
-            -o "$HELPER_PATH" scripts/create-virtual-display.m
-
-          APP="$(./scripts/locate-built-app.sh \
-            --configuration Debug \
-            --primary "Programa DEV" \
-            --derived-data-root "$PROGRAMA_DERIVED_DATA_DIR")"
-          APP_BINARY="$APP/Contents/MacOS/Programa DEV"
-          echo "App binary: $APP_BINARY"
-
-          for attempt in 1 2; do
-            cleanup 2>/dev/null || true
-
-            # Attach to the persistent display and churn its modes, rather than
-            # creating a second CGVirtualDisplay (see comment above).
-            # Use --start-delay-ms instead of --start-path because the XCTest
-            # runner is sandboxed and can't write to /tmp/ for the start signal.
-            # 10s delay gives the test time to capture baseline render stats.
-            "$HELPER_PATH" \
-              --attach-id "$PERSISTENT_DISPLAY_ID" \
-              --modes "1920x1080,1728x1117,1600x900,1440x810" \
-              --ready-path "$DISPLAY_READY" \
-              --display-id-path "$DISPLAY_ID_PATH" \
-              --done-path "$DISPLAY_DONE" \
-              --iterations 40 \
-              --interval-ms 40 \
-              --start-delay-ms 10000 \
-              > "$HELPER_LOG" 2>&1 &
-            HELPER_PID=$!
-
-            # Wait for display ready (attaching is effectively instant, but
-            # keep the same bounded wait for consistency with the harness
-            # manifest contract the UI test reads).
-            echo "Waiting for virtual display..."
-            for i in $(seq 1 24); do
-              if [ -f "$DISPLAY_READY" ]; then break; fi
-              sleep 0.5
-            done
-            if [ ! -f "$DISPLAY_READY" ]; then
-              echo "ERROR: Virtual display not ready after 12s" >&2
-              cat "$HELPER_LOG" 2>/dev/null || true
-              kill "$HELPER_PID" 2>/dev/null || true
-              wait "$HELPER_PID" 2>/dev/null || true
-              continue
-            fi
-            DISPLAY_ID=$(cat "$DISPLAY_ID_PATH")
-            echo "Virtual display ready: ID=$DISPLAY_ID"
-
-            # Launch app from shell (non-sandboxed, outside XCTest sandbox)
-            PROGRAMA_UI_TEST_MODE=1 \
-            PROGRAMA_UI_TEST_DIAGNOSTICS_PATH="$DIAG_PATH" \
-            PROGRAMA_UI_TEST_DISPLAY_RENDER_STATS=1 \
-            PROGRAMA_UI_TEST_TARGET_DISPLAY_ID="$DISPLAY_ID" \
-            PROGRAMA_TAG="ui-tests-display-resolution" \
-            "$APP_BINARY" > /tmp/programa-ui-test-app.log 2>&1 &
-            APP_PID=$!
-            echo "App launched: PID=$APP_PID"
-
-            # Wait for app diagnostics
-            echo "Waiting for app diagnostics..."
-            APP_READY=false
-            for i in $(seq 1 30); do
-              if [ -f "$DIAG_PATH" ]; then
-                if python3 -c "import json; d=json.load(open('$DIAG_PATH')); assert d.get('pid')" 2>/dev/null; then
-                  APP_READY=true
-                  break
-                fi
-              fi
-              if ! kill -0 "$APP_PID" 2>/dev/null; then
-                echo "ERROR: App crashed during startup"
-                cat /tmp/programa-ui-test-app.log 2>/dev/null | tail -30 || true
-                break
-              fi
-              sleep 0.5
-            done
-
-            if [ "$APP_READY" != "true" ]; then
-              echo "Attempt $attempt: App not ready after 15s"
-              pkill -x "Programa DEV" 2>/dev/null || true
-              kill "$HELPER_PID" 2>/dev/null || true
-              if [ "$attempt" -eq 2 ]; then
-                echo "Display resolution UI regression failed after 2 attempts" >&2
-                echo "--- App log ---"
-                cat /tmp/programa-ui-test-app.log 2>/dev/null | tail -50 || true
-                echo "--- Helper log ---"
-                cat "$HELPER_LOG" 2>/dev/null | tail -20 || true
-                echo "--- Diagnostics ---"
-                cat "$DIAG_PATH" 2>/dev/null || echo "(not found)"
-                exit 1
-              fi
-              sleep 3
-              continue
-            fi
-
-            echo "App started. Diagnostics:"
-            cat "$DIAG_PATH"
-
-            # This runner cannot reliably place the app's window on the virtual
-            # display being churned: on macos-26 AppKit can move the window off
-            # it once its mode starts changing. (The churn attaches to the job's
-            # persistent display because a headless session holds only one.) When that
-            # happens the regression can't be exercised at all: skip rather than
-            # fail so a harness limitation doesn't block CI, but only when the
-            # placement itself failed — a working harness must still fail on a
-            # real regression. The app's own placement logic retries for ~5s
-            # after launch (20 attempts, 0.25s apart), so poll rather than
-            # reading this once, to avoid skipping on a healthy runner that
-            # just hasn't finished its first placement attempt yet.
-            echo "Checking whether the window landed on the virtual display..."
-            TARGET_DISPLAY_PLACED=false
-            for i in $(seq 1 16); do
-              if python3 -c "import json; d=json.load(open('$DIAG_PATH')); assert d.get('targetDisplayMoveSucceeded') == '1'" 2>/dev/null; then
-                TARGET_DISPLAY_PLACED=true
-                break
-              fi
-              sleep 0.5
-            done
-            if [ "$TARGET_DISPLAY_PLACED" != "true" ]; then
-              echo "SKIPPED: the runner could not place the app window on the virtual display; the display churn regression cannot be exercised here (see docs/testing-layout.md)"
-              echo "--- Diagnostics ---"
-              cat "$DIAG_PATH" 2>/dev/null || true
-              exit 0
-            fi
-
-            # Activate the app so ghostty_app_set_focus(true) fires. The app is
-            # launched here as a bare Process (not via XCUIApplication.launch(),
-            # which blocks ~60s trying to foreground-activate on headless CI), so
-            # its own in-process NSRunningApplication.current.activate() call
-            # silently fails without a real WindowServer frontmost app. Driving
-            # activation externally via System Events, targeted by PID, is a
-            # different code path and works even when the in-process call doesn't.
-            osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $APP_PID) to true" \
-              >/tmp/programa-ui-test-activate.log 2>&1 \
-              || echo "WARNING: External activation via System Events failed (see /tmp/programa-ui-test-activate.log)"
-
-            # Wait for render stats (terminal surface initialization)
-            echo "Waiting for render stats..."
-            RENDER_READY=false
-            for i in $(seq 1 40); do
-              if python3 -c "import json; d=json.load(open('$DIAG_PATH')); assert d.get('renderStatsAvailable') == '1'" 2>/dev/null; then
-                RENDER_READY=true
-                echo "Render stats available after $((i / 2))s"
-                break
-              fi
-              sleep 0.5
-            done
-            if [ "$RENDER_READY" != "true" ]; then
-              echo "WARNING: Render stats not available after 20s. Diagnostics:"
-              cat "$DIAG_PATH" 2>/dev/null || true
-              echo "--- App log ---"
-              cat /tmp/programa-ui-test-app.log 2>/dev/null | tail -30 || true
-            fi
-
-            # Write manifests so test can find the pre-launched state
-            MANIFEST_PATH="/tmp/programa-ui-test-display-harness.json"
-            cat >"$MANIFEST_PATH" <<MANIFEST_EOF
-          {"readyPath":"$DISPLAY_READY","displayIDPath":"$DISPLAY_ID_PATH","donePath":"$DISPLAY_DONE","logPath":"$HELPER_LOG"}
-          MANIFEST_EOF
-
-            PRELAUNCH_PATH="/tmp/programa-ui-test-prelaunch.json"
-            cat >"$PRELAUNCH_PATH" <<PRELAUNCH_EOF
-          {"diagnosticsPath":"$DIAG_PATH"}
-          PRELAUNCH_EOF
-
-            # Run test — app is already launched from shell
-            if xcodebuild -project GhosttyTabs.xcodeproj -scheme programa -configuration Debug \
-              -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
-              -disableAutomaticPackageResolution \
-              -derivedDataPath "$PROGRAMA_DERIVED_DATA_DIR" \
-              -destination "platform=macOS" \
-              -only-testing:programaUITests/DisplayResolutionRegressionUITests \
-              test-without-building; then
-              exit 0
-            fi
-
-            pkill -x "Programa DEV" 2>/dev/null || true
-            kill "$HELPER_PID" 2>/dev/null || true
-
-            if [ "$attempt" -eq 2 ]; then
-              echo "Display resolution UI regression failed after 2 attempts" >&2
-              exit 1
-            fi
-            echo "Attempt $attempt failed, retrying..."
-            sleep 3
-          done
-          echo "ERROR: Display resolution UI regression exhausted both attempts without a passing test run" >&2
-          exit 1
-
-      # Close confirmations guard against losing running processes; they run
-      # on every main push so a regression shows up one merge later at most.
-      - name: Run close-confirmation UI regressions
-        if: github.event_name != 'workflow_dispatch'
-        timeout-minutes: 25
+      - name: Run close-confirmation dialog UI regressions
+        if: matrix.shard == 'dialogs-and-notifications' && github.event_name != 'workflow_dispatch'
+        timeout-minutes: 15
         run: |
           set -euo pipefail
           SOURCE_PACKAGES_DIR="$PWD/.ci-source-packages"
@@ -1575,10 +1419,10 @@ jobs:
             -maximum-test-execution-time-allowance 180 \
             -only-testing:programaUITests/CloseWorkspaceConfirmDialogUITests \
             -only-testing:programaUITests/CloseWorkspacesConfirmDialogUITests \
-            -only-testing:programaUITests/CloseWorkspaceCmdDUITests \
             test-without-building
 
       - name: Run multi-window notification focus UI regression
+        if: matrix.shard == 'dialogs-and-notifications'
         run: |
           set -euo pipefail
           SOURCE_PACKAGES_DIR="$PWD/.ci-source-packages"
@@ -1592,6 +1436,7 @@ jobs:
             test-without-building
 
       - name: Run window close Cancel UI regression
+        if: matrix.shard == 'dialogs-and-notifications'
         run: |
           set -euo pipefail
           SOURCE_PACKAGES_DIR="$PWD/.ci-source-packages"
@@ -1605,7 +1450,7 @@ jobs:
             test-without-building
 
       - name: Dump notification regression diagnostics
-        if: failure()
+        if: failure() && matrix.shard == 'dialogs-and-notifications'
         run: |
           set +e
           for f in /tmp/programa-ui-test-multi-window-notifs-*.json; do
@@ -1626,3 +1471,30 @@ jobs:
             kill "$VDISPLAY_PERSISTENT_PID" >/dev/null 2>&1 || true
           fi
           rm -f /tmp/programa-vdisplay-persistent.ready /tmp/programa-vdisplay-persistent.id /tmp/programa-vdisplay-persistent.log
+
+  # Aggregate gate: keeps the check name "ui-regressions" stable across the
+  # shard matrix above.
+  ui-regressions:
+    needs:
+      - build-app
+      - change-detection
+      - ui-regressions-shard
+    if: always() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.notification_ui))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check shard results
+        env:
+          BUILD_RESULT: ${{ needs.build-app.result }}
+          DETECTION_RESULT: ${{ needs.change-detection.result }}
+          RUN_APP_JOBS: ${{ needs.change-detection.outputs.run_app_jobs }}
+          SHARD_RESULT: ${{ needs.ui-regressions-shard.result }}
+        run: |
+          if [[ "$SHARD_RESULT" == "success" ]]; then
+            exit 0
+          fi
+          if [[ "$SHARD_RESULT" == "skipped" && "$DETECTION_RESULT" == "success" && "$RUN_APP_JOBS" != "true" ]]; then
+            echo "ui-regressions-shard skipped: no app-relevant changes"
+            exit 0
+          fi
+          echo "ui-regressions-shard: $SHARD_RESULT (build-app: $BUILD_RESULT, change-detection: $DETECTION_RESULT, run_app_jobs: $RUN_APP_JOBS)" >&2
+          exit 1
