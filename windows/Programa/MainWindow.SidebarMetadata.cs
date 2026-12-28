@@ -21,10 +21,6 @@ public sealed partial class MainWindow
     private readonly HashSet<string> _statusExpanded = new(StringComparer.Ordinal);
     private readonly HashSet<string> _blocksExpanded = new(StringComparer.Ordinal);
 
-    // Entries an older CLI sent for the agent state, which the status pill already shows.
-    private static readonly string[] AgentStatusKeys = ["claude_code", "codex", "opencode"];
-    private static readonly string[] AgentStatusValues = ["Running", "Waiting", "Needs input", "Idle"];
-
     // SF Symbol names agents send, as Segoe Fluent glyphs; other names show no icon.
     private static readonly Dictionary<string, int> SymbolGlyphs = new(StringComparer.Ordinal)
     {
@@ -105,7 +101,7 @@ public sealed partial class MainWindow
         lines.Visibility = Visibility.Collapsed;
         if (metadata is null) return;
 
-        var entries = metadata.StatusInOrder().Where(entry => !(AgentStatusKeys.Contains(entry.Key) && AgentStatusValues.Contains(entry.Value))).ToList();
+        var entries = SidebarRowModel.VisibleStatus(metadata.StatusInOrder());
         var expanded = _statusExpanded.Contains(workspaceId);
         foreach (var entry in expanded ? entries : entries.Take(3)) lines.Children.Add(StatusLine(entry));
         if (entries.Count > 3) lines.Children.Add(Toggle(workspaceId, _statusExpanded, expanded ? "SidebarShowLess" : "SidebarShowMore"));
@@ -158,7 +154,7 @@ public sealed partial class MainWindow
         var brush = entry.Color is { } raw && TerminalAppearance.ParseColor(raw) is { } color ? new SolidColorBrush(color) : ThemeBrush("TextFillColorSecondaryBrush");
         var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 1, 0, 0) };
         if (StatusIcon(entry.Icon, brush) is { } icon) line.Children.Add(icon);
-        var display = entry.Value.Trim() is { Length: > 0 } value ? value : entry.Key;
+        var display = SidebarRowModel.StatusText(entry);
         var text = new TextBlock { FontSize = 11, Foreground = brush, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
         if (entry.Format == "markdown") AddMarkdown(text.Inlines, display, inlineOnly: true);
         else text.Text = display;
