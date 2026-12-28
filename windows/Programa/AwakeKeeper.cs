@@ -14,13 +14,14 @@ internal readonly record struct AwakeState(bool Enabled, bool Holding, DateTimeO
 
     internal AwakeStatus Status => !Enabled ? AwakeStatus.Off : Holding ? AwakeStatus.KeepingAwake : AwakeStatus.CanSleep;
 
-    /// <summary>The next state: held while an agent works for a paired phone, released two minutes after that stops,
-    /// and at once when the setting is turned off.</summary>
-    internal AwakeState Next(bool enabled, bool needed, DateTimeOffset now)
+    /// <summary>The next state: held while an agent works for a paired phone, released two minutes after the agent stops
+    /// (it often starts again within seconds), and at once when no phone is paired any more or the setting is turned
+    /// off.</summary>
+    internal AwakeState Next(bool enabled, bool paired, bool agentIsActive, DateTimeOffset now)
     {
         if (!enabled) return Off;
-        if (needed) return new(true, true, null);
-        if (!Holding) return new(true, false, null);
+        if (paired && agentIsActive) return new(true, true, null);
+        if (!paired || !Holding) return new(true, false, null);
         var since = IdleSince ?? now;
         return now - since >= AwakeKeeper.ReleaseDelay ? new(true, false, null) : new(true, true, since);
     }
@@ -38,6 +39,7 @@ internal static class AwakeKeeper
     private static volatile AwakeStatus _status = AwakeStatus.Off;
     private static IntPtr _request;
     private static Microsoft.UI.Dispatching.DispatcherQueueTimer? _timer;
+    private static Func<bool>? _agentIsActive;
 
     /// <summary>Safe from any thread: what the phone's list snapshot reports.</summary>
     internal static AwakeStatus Status => _status;
@@ -46,26 +48,31 @@ internal static class AwakeKeeper
     internal static void Start(Microsoft.UI.Dispatching.DispatcherQueue dispatcher, Func<bool> agentIsActive)
     {
         if (_timer is not null) return;
+        _agentIsActive = agentIsActive;
         _timer = dispatcher.CreateTimer();
         _timer.Interval = CheckInterval;
-        _timer.Tick += (_, _) => Evaluate(agentIsActive);
+        _timer.Tick += (_, _) => Evaluate();
         _timer.Start();
-        Evaluate(agentIsActive);
+        // Removing the phone lets the PC sleep then, not at the next check.
+        Companion.Changed += Evaluate;
+        Evaluate();
     }
 
     /// <summary>At quit: lets the PC sleep again (Windows also drops the request when the process ends).</summary>
     internal static void Stop()
     {
         _timer?.Stop();
+        Companion.Changed -= Evaluate;
         Apply(_state with { Holding = false, IdleSince = null });
     }
 
-    private static void Evaluate(Func<bool> agentIsActive)
+    private static void Evaluate()
     {
+        if (_agentIsActive is not { } agentIsActive) return;
         var enabled = AppSettings.Load().KeepMacAwake;
         // A blocked agent counts: the phone is how its question gets answered.
-        var needed = enabled && Companion.HasPairedPhone && agentIsActive();
-        Apply(_state.Next(enabled, needed, DateTimeOffset.UtcNow));
+        var paired = enabled && Companion.HasPairedPhone;
+        Apply(_state.Next(enabled, paired, paired && agentIsActive(), DateTimeOffset.UtcNow));
     }
 
     private static void Apply(AwakeState next)

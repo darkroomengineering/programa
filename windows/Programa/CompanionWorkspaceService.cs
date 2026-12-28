@@ -154,15 +154,15 @@ internal sealed class CompanionWorkspaceService(ICompanionWorkspaceHost host, Fu
                 return new WorkspaceResponse.Snapshot(Snapshot(grant()));
             case WorkspaceRequest.ReviewComment comment:
                 return Checked(await host.DiffAsync(new GlobalChatRequest.ReviewComment(comment.WorkspaceId, comment.SurfaceId, comment.FilePath,
-                    comment.StartLine, comment.EndLine, comment.Text), Allowed, Allowed));
+                    comment.StartLine, comment.EndLine, comment.Text, comment.Worktree), Allowed, Allowed));
             case WorkspaceRequest.ReviewRemoveComment remove:
-                return Checked(await host.DiffAsync(new GlobalChatRequest.ReviewRemoveComment(remove.WorkspaceId, remove.SurfaceId, remove.CommentId), Allowed, Allowed));
+                return Checked(await host.DiffAsync(new GlobalChatRequest.ReviewRemoveComment(remove.WorkspaceId, remove.SurfaceId, remove.CommentId, remove.Worktree), Allowed, Allowed));
             case WorkspaceRequest.ReviewSend send:
-                return Checked(await host.DiffAsync(new GlobalChatRequest.ReviewSend(send.WorkspaceId, send.SurfaceId), Allowed, Allowed));
+                return Checked(await host.DiffAsync(new GlobalChatRequest.ReviewSend(send.WorkspaceId, send.SurfaceId, send.Worktree), Allowed, Allowed));
             case WorkspaceRequest.AskToFix fix:
-                return Checked(await host.DiffAsync(new GlobalChatRequest.AskToFix(fix.WorkspaceId, fix.SurfaceId, fix.FilePath), Allowed, Allowed));
+                return Checked(await host.DiffAsync(new GlobalChatRequest.AskToFix(fix.WorkspaceId, fix.SurfaceId, fix.FilePath, fix.Worktree), Allowed, Allowed));
             case WorkspaceRequest.RevertFile revert:
-                return Checked(await host.DiffAsync(new GlobalChatRequest.RevertFile(revert.WorkspaceId, revert.SurfaceId, revert.FilePath, revert.Revision), Allowed, Allowed));
+                return Checked(await host.DiffAsync(new GlobalChatRequest.RevertFile(revert.WorkspaceId, revert.SurfaceId, revert.FilePath, revert.Revision, revert.Worktree), Allowed, Allowed));
             case WorkspaceRequest.StopPort stop:
                 return stop.Pid <= 4 || stop.Pid == Environment.ProcessId ? Fail(WorkspaceIssue.Invalid) : Result(host.StopPort(stop.WorkspaceId, stop.Pid), grant);
             default:

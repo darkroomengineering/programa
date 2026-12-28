@@ -56,6 +56,7 @@ nonisolated enum WorkspaceCache: Sendable {
 
     private static let globalChatKey = "companion.supportsGlobalChat"
     private static let workspacesKey = "companion.supportsWorkspaces"
+    private static let terminalStreamKey = "companion.prefersTerminalStream"
 
     let notifications = NotificationBridge()
     private(set) var connection: Connection = .loading
@@ -70,6 +71,10 @@ nonisolated enum WorkspaceCache: Sendable {
     private(set) var supportsGlobalChat = UserDefaults.standard.bool(forKey: CompanionStore.globalChatKey) {
         didSet { UserDefaults.standard.set(supportsGlobalChat, forKey: Self.globalChatKey) }
     }
+    /// The "Live stream (beta)" setting. Counts only while the Mac offers the stream.
+    var prefersTerminalStream = UserDefaults.standard.bool(forKey: CompanionStore.terminalStreamKey) {
+        didSet { UserDefaults.standard.set(prefersTerminalStream, forKey: Self.terminalStreamKey) }
+    }
     private(set) var supportsPush = false
     private(set) var macAwakeStatus: MacAwakeStatus?
     private(set) var streaming = false
@@ -79,6 +84,7 @@ nonisolated enum WorkspaceCache: Sendable {
     private var globalCache = GlobalChatCache()
     private var legacyRepositories: [MobileChatRepository] = []
     private var listSupportsLiveTerminal = false
+    private var listSupportsTerminalStream = false
 
     private var workspaceGeneration = 0
     private var workspaceRequestOrder = 0
@@ -186,6 +192,17 @@ nonisolated enum WorkspaceCache: Sendable {
         }
         return listSupportsLiveTerminal
     }
+
+    var supportsTerminalStream: Bool {
+        guard supportsLiveTerminal else { return false }
+        if let caps = workspaceSnapshot?.capabilities {
+            return caps.supportsTerminalStream == true
+        }
+        return listSupportsTerminalStream
+    }
+
+    /// Whether live terminals come as a stream of output. Otherwise the Mac sends whole screens.
+    var usesTerminalStream: Bool { prefersTerminalStream && supportsTerminalStream }
 
     // MARK: - Unified Workspace Accessors (with Legacy Host Fallback)
 
@@ -343,6 +360,7 @@ nonisolated enum WorkspaceCache: Sendable {
             clearSharedContent()
             supportsWorkspaces = false
             supportsGlobalChat = false
+            prefersTerminalStream = false
             connection = .unpaired(nil)
         } catch {
             connection = .offline(mac, CompanionIssue(error))
@@ -404,6 +422,7 @@ nonisolated enum WorkspaceCache: Sendable {
         supportsGlobalChat = snapshot.supportsGlobalChat == true
         supportsPush = snapshot.supportsPush == true
         listSupportsLiveTerminal = snapshot.supportsLiveTerminal == true
+        listSupportsTerminalStream = snapshot.supportsTerminalStream == true
         if let supportsWS = snapshot.supportsWorkspaces {
             supportsWorkspaces = supportsWS
         } else {
@@ -856,10 +875,21 @@ nonisolated enum WorkspaceCache: Sendable {
             return false
         }
         let generation = pairingGeneration
+        let onAccessRemoved: @Sendable () async -> Void = { [weak self] in await self?.accessRemoved(since: generation) }
+        // A stream needs to know its terminal. Whole screens can find the focused one, and then name it.
+        let updates = if usesTerminalStream, let surfaceID {
+            client.terminalStream(
+                workspaceID: workspaceID, surfaceID: surfaceID,
+                title: workspace(id: workspaceID)?.surfaces.first { $0.id == surfaceID }?.title ?? "", on: mac,
+                onRefused: { [weak self] in await self?.refreshAll() }, onAccessRemoved: onAccessRemoved
+            )
+        } else {
+            client.liveTerminal(
+                workspaceID: workspaceID, surfaceID: surfaceID, on: mac, onAccessRemoved: onAccessRemoved
+            )
+        }
         return LiveTerminalSession(
-            frames: client.liveTerminal(workspaceID: workspaceID, surfaceID: surfaceID, on: mac) { [weak self] in
-                await self?.accessRemoved(since: generation)
-            },
+            updates: updates,
             send: { surface, input in await queue.send(surface, input) }
         )
     }
@@ -875,6 +905,7 @@ nonisolated enum WorkspaceCache: Sendable {
         macAwakeStatus = nil
         supportsPush = false
         listSupportsLiveTerminal = false
+        listSupportsTerminalStream = false
         workspaceCache = WorkspaceCache()
         globalCache = GlobalChatCache()
         globalPush = nil

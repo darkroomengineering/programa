@@ -28,6 +28,8 @@ public sealed partial class ReviewPanel : Grid, IPanel
 
     private readonly Func<string?> _directory;
     private readonly Func<string?> _workspaceId;
+    private readonly Func<UnopenedReviews?> _unopened;
+    private readonly ReviewComments _comments = new();
     private (string? Workspace, string? Directory) _reviewOwner;
     private readonly Border _headerBorder;
     private readonly TextBlock _titleBlock;
@@ -42,7 +44,6 @@ public sealed partial class ReviewPanel : Grid, IPanel
     private string _draftText = string.Empty;
     private bool _focusComposerOnRender;
     private bool _disposed;
-    private int _nextComment = 1;
 
     private sealed record LineSelection(string FilePath, int Anchor, int Start, int End);
 
@@ -66,7 +67,9 @@ public sealed partial class ReviewPanel : Grid, IPanel
     internal ReviewSnapshot? Snapshot { get; private set; }
     internal string? Error { get; private set; }
     internal DateTimeOffset GeneratedAt { get; private set; }
-    internal List<ReviewComment> Comments { get; } = [];
+    internal IReadOnlyList<ReviewComment> Comments => _comments.Items;
+    /// <summary>The worktree the uncommitted changes and their comments belong to; null until it is known.</summary>
+    internal string? WorktreeRoot { get; private set; }
     /// <summary>The panel's Send to agent button was clicked.</summary>
     internal event Action<ReviewPanel>? SendRequested;
     /// <summary>The Revert Files to Before Last Turn (or Undo File Revert) button was clicked.</summary>
@@ -81,16 +84,19 @@ public sealed partial class ReviewPanel : Grid, IPanel
     public string Glyph => "\uE70F";
     public string? Tooltip => Snapshot?.Root;
 
-    internal ReviewPanel(string sourceSurfaceId, string mode, string? baseBranch, Func<string?> directory, Func<string?> workspaceId, ReviewSnapshot? snapshot)
+    internal ReviewPanel(string sourceSurfaceId, string mode, string? baseBranch, Func<string?> directory, Func<string?> workspaceId, Func<UnopenedReviews?> unopened, ReviewSnapshot? snapshot)
     {
         SourceSurfaceId = sourceSurfaceId;
         Mode = mode;
         BaseBranch = baseBranch;
         _directory = directory;
         _workspaceId = workspaceId;
+        _unopened = unopened;
         _reviewOwner = (workspaceId(), directory());
         Snapshot = snapshot;
         GeneratedAt = DateTimeOffset.Now;
+        ShowWorktree(directory() is { } shown ? GlobalChatDiffs.WorktreeRoot(shown) : null);
+        if (snapshot is not null) _comments.Check(snapshot.Files);
 
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -226,10 +232,15 @@ public sealed partial class ReviewPanel : Grid, IPanel
         var workspace = _workspaceId();
         try
         {
-            var refreshed = await Task.Run(() => ReviewDiff.Snapshot(directory ?? throw new ReviewDiff.ReviewException("unavailable", Localizer.Get("ReviewNotGit")), Mode, BaseBranch));
+            var (refreshed, root) = await Task.Run(() =>
+            {
+                var folder = directory ?? throw new ReviewDiff.ReviewException("unavailable", Localizer.Get("ReviewNotGit"));
+                return (ReviewDiff.Snapshot(folder, Mode, BaseBranch), GlobalChatDiffs.WorktreeRoot(folder));
+            });
             if (_disposed || directory != _directory() || workspace != _workspaceId()) return;
             _reviewOwner = (workspace, directory);
             Snapshot = refreshed;
+            ShowWorktree(root);
             Error = null;
         }
         catch (ReviewDiff.ReviewException error)
@@ -240,9 +251,22 @@ public sealed partial class ReviewPanel : Grid, IPanel
         await RefreshCheckpointAsync(directory);
         if (_disposed) return;
         GeneratedAt = DateTimeOffset.Now;
-        if (Snapshot is { } snapshot)
-            for (var index = 0; index < Comments.Count; index++) Comments[index] = Comments[index] with { IsStale = !ReviewDiff.Anchored(Comments[index], snapshot.Files) };
+        if (Snapshot is { } snapshot) _comments.Check(snapshot.Files);
         Render();
+    }
+
+    /// <summary>The comments follow the worktree the panel shows: when its terminal went to another one, the first
+    /// one's wait on the terminal, and those made in the new one are shown.</summary>
+    private void ShowWorktree(string? root)
+    {
+        if (Mode != "uncommitted" || root is null || string.Equals(root, WorktreeRoot, StringComparison.OrdinalIgnoreCase)) return;
+        if (WorktreeRoot is { } left && _unopened() is { } unopened)
+        {
+            unopened.Keep(left, Comments);
+            _comments.Clear();
+        }
+        WorktreeRoot = root;
+        _comments.Add(_unopened()?.Take(root) ?? []);
     }
 
     private async Task RefreshCheckpointAsync(string? directory)
@@ -257,25 +281,22 @@ public sealed partial class ReviewPanel : Grid, IPanel
 
     internal ReviewComment AddComment(string file, int start, int end, string text)
     {
-        if (start < 1 || end < start || string.IsNullOrWhiteSpace(file) || string.IsNullOrWhiteSpace(text) || text.Length > 65_536)
-            throw new ControlException("invalid_params", Localizer.Get("ReviewCommentInvalid"));
-        var comment = new ReviewComment($"comment-{_nextComment++}", file, start, end, text.Trim(), DateTimeOffset.Now);
-        if (Snapshot is { } snapshot) comment = comment with { IsStale = !ReviewDiff.Anchored(comment, snapshot.Files) };
-        Comments.Add(comment);
+        var comment = _comments.Add(file, start, end, text);
+        if (Snapshot is { } snapshot) _comments.Check(snapshot.Files);
         Render();
         return comment;
     }
 
     internal bool RemoveComment(string id)
     {
-        var removed = Comments.RemoveAll(comment => comment.Id == id) > 0;
+        var removed = _comments.Remove(id);
         if (removed) Render();
         return removed;
     }
 
     internal void ClearComments()
     {
-        Comments.Clear();
+        _comments.Clear();
         Render();
     }
 

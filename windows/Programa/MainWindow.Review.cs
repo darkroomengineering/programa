@@ -16,7 +16,8 @@ public sealed partial class MainWindow
 
     private ReviewPanel CreateReviewPanel(string source, string mode, string? baseBranch, ReviewSnapshot? snapshot = null)
     {
-        var panel = new ReviewPanel(source, mode, baseBranch, () => SourceDirectory(source), () => _terminals.GetValueOrDefault(source)?.WorkspaceId, snapshot);
+        var panel = new ReviewPanel(source, mode, baseBranch, () => SourceDirectory(source), () => _terminals.GetValueOrDefault(source)?.WorkspaceId,
+            () => _terminals.GetValueOrDefault(source)?.UnopenedReviews, snapshot);
         panel.RevertRequested += review => _ = RevertToCheckpointAsync(review);
         panel.SendRequested += review =>
         {

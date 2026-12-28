@@ -25,6 +25,10 @@ while IFS= read -r path || [[ -n "$path" ]]; do
     Resources/**|Assets.xcassets/**)
       RUN_APP_JOBS=true
       ;;
+    # Non-macOS platform code and build scripts cannot affect the macOS app.
+    windows/*|ios/*|android/*|scripts/build-windows.ps1)
+      continue
+      ;;
     # Documentation and prose
     *.md|docs/*|plans/*|AGENTS.md|CHANGELOG.md|TODO.md|README.md|LICENSE*|THIRD_PARTY_LICENSES.md|.editorconfig|.gitattributes|.gitignore|*.png|*.jpg|*.jpeg|*.gif|*.webp|*.svg)
       continue

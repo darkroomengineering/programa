@@ -437,12 +437,14 @@ internal static partial class Companion
         _configuration.Bind(null);
         Save();
         Changed?.Invoke();
-        _transport?.SetPolicy(null, false);
         try
         {
             var replacement = new Identity { Secret = identity.Secret };
             await Task.Run(() => IdentityStore.Save(IdentityPath, replacement));
             _identity = replacement;
+            // Disconnects the phone, which hears that it has no access: only once that is saved. No request of its is
+            // answered meanwhile, since the state is no longer Paired.
+            _transport?.SetPolicy(null, false);
             if (Current != State.Stopping) return;
             Current = State.Unpaired;
             Issue = null;
@@ -450,7 +452,6 @@ internal static partial class Companion
         catch (Exception)
         {
             if (Current != State.Stopping) return;
-            _transport?.SetPolicy(previous?.Id, false);
             _configuration.Bind(previous);
             Current = State.Paired;
             Issue = Problem.Revoke;
