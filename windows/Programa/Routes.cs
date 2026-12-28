@@ -169,10 +169,10 @@ internal static partial class Routes
     internal static WorkspaceAttentionTriggerPayload? AttentionPayload(AttentionAction attention, RouteEvent routeEvent, DateTimeOffset now)
     {
         if (routeEvent.WorkspaceId is not { } workspaceId) return null;
-        var fields = routeEvent.Fields;
+        var fields = ApprovalBannerText.RouteFields(routeEvent);
         var title = Render(attention.Title, fields);
         var body = attention.Body is { } text ? Render(text, fields) : "";
-        var prompt = attention.Prompt is { } template && Render(template, fields) is { Length: > 0 } rendered ? rendered : null;
+        var prompt = attention.Prompt is { } template && Render(template, routeEvent.Fields) is { Length: > 0 } rendered ? rendered : null;
         return new WorkspaceAttentionTriggerPayload(Guid.NewGuid(), workspaceId, routeEvent.SurfaceId, "", null, title, body.Length == 0 ? title : body,
             attention.ActionLabel is { } label ? Render(label, fields) : null, prompt, null, now);
     }

@@ -7,6 +7,7 @@
 //! result JSON in, text out) so it is unit tested without a server.
 
 mod app;
+mod approval;
 mod ask;
 mod codex;
 mod detection;
@@ -16,6 +17,7 @@ mod mission;
 mod panels;
 mod panes;
 mod permission;
+mod redactor;
 mod sidebar;
 mod snapshot;
 mod system;
@@ -837,7 +839,8 @@ fn run(args: &[String], env: Env) -> i32 {
             "prompt-submit" | "stop" | "stop-failure" | "session-end" => {
                 permission::forget_session(&input, env)
             }
-            "permission-request" => permission::record(&input, env),
+            "permission-request" => permission::record(&input, env, now_seconds()),
+            "pre-tool-use" => permission::forget_text(&input, env),
             "subagent-stop" => permission::forget_subagent(&input, env),
             _ => {}
         }
@@ -851,9 +854,17 @@ fn run(args: &[String], env: Env) -> i32 {
             .and_then(|value| value["session_id"].as_str().map(str::to_owned))
             .filter(|_| event == "notification")
             .and_then(|session| usage::pending_question(&session, env));
+        let approval = (event == "notification")
+            .then(|| permission::take_text(&input, env, now_seconds()))
+            .flatten();
+        let dialog = match (&question, &approval) {
+            (Some(question), _) => hook::Dialog::Question(question),
+            (None, Some(approval)) => hook::Dialog::Approval(approval),
+            (None, None) => hook::Dialog::Unknown,
+        };
         usage::record_hook(usage::Agent::Claude, event, &input, env, now_seconds());
         let path = resolve_socket_path(None, env);
-        for (line, fallback) in hook::request_lines(event, &input, env, question.as_deref()) {
+        for (line, fallback) in hook::request_lines(event, &input, env, dialog) {
             let refused = transport::round_trip(&path, &line)
                 .map_err(|_| String::new())
                 .and_then(|reply| parse_response(&reply))

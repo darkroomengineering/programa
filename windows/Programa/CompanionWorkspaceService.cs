@@ -347,11 +347,13 @@ internal sealed class CompanionWorkspaceService(ICompanionWorkspaceHost host, Fu
             .Take(MaximumSearchResults).ToList();
     }
 
-    /// <summary>Whether a terminal preview may offer Allow for <paramref name="prompt"/>: an approval whose hook reported the
+    /// <summary>Starts the text of an approval that shows its command (programa-cli's approval.rs).</summary>
+    internal const string RunPrefix = "Permission to run: ";
+
+    /// <summary>Whether Allow may answer <paramref name="prompt"/> from the phone: an approval whose hook reported the
     /// whole command (GlobalChatPrompt.reportsWholeCommand).</summary>
     internal static bool ReportsWholeCommand(GlobalChatPrompt prompt)
     {
-        const string RunPrefix = "Permission to run: ";
         if (prompt.Kind != GlobalChatPromptKind.Permission || !prompt.Text.StartsWith(RunPrefix, StringComparison.Ordinal)) return false;
         var command = prompt.Text[RunPrefix.Length..];
         return command.Trim().Length > 0 && !command.Contains('…') && !command.Contains("⟨U+", StringComparison.Ordinal);

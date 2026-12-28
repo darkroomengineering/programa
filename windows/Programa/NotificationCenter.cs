@@ -43,12 +43,14 @@ internal sealed class NotificationCenter
 
     internal DateTimeOffset? LastPostedAt(string surfaceId) => _items.LastOrDefault(item => item.SurfaceId == surfaceId)?.CreatedAt;
 
-    internal AppNotification Post(string workspaceId, string surfaceId, string title, string body, bool toast)
+    /// <summary>Adds a notification, and its toast when <paramref name="toast"/>. An <paramref name="approval"/>'s toast
+    /// names no path; the list keeps it.</summary>
+    internal AppNotification Post(string workspaceId, string surfaceId, string title, string body, bool toast, bool approval = false)
     {
         var notification = new AppNotification(_nextId++, workspaceId, surfaceId, title, body, DateTimeOffset.Now);
         _items.Add(notification);
         if (_items.Count > Capacity) _items.RemoveAt(0);
-        if (toast) ShowToast(notification);
+        if (toast) ShowToast(approval ? notification with { Title = ApprovalBannerText.HidingPaths(title), Body = ApprovalBannerText.HidingPaths(body) } : notification);
         Changed?.Invoke();
         return notification;
     }
