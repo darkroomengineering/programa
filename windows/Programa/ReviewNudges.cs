@@ -76,18 +76,31 @@ internal sealed record ChangeFingerprint(IReadOnlySet<string> Paths, IReadOnlyDi
         try
         {
             using var process = Process.Start(start)!;
+            var error = process.StandardError.ReadToEndAsync();
+            var output = process.StandardOutput.ReadToEndAsync();
+            Task? stdin = null;
             if (input is not null)
             {
-                process.StandardInput.Write(input);
-                process.StandardInput.Close();
+                var inputStream = process.StandardInput;
+                stdin = Task.Run(() =>
+                {
+                    inputStream.Write(input);
+                    inputStream.Close();
+                });
             }
-            var error = process.StandardError.ReadToEndAsync();
-            var output = process.StandardOutput.ReadToEnd();
-            if (!process.WaitForExit(10_000)) { try { process.Kill(true); } catch (InvalidOperationException) { } return (-1, string.Empty); }
-            _ = error.Result;
-            return (process.ExitCode, output);
+            Task[] drains = stdin is null ? [output, error] : [stdin, output, error];
+            if (!process.WaitForExit(10_000) || !Task.WaitAll(drains, 5_000))
+            {
+                try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                foreach (var drain in drains) _ = drain.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                return (-1, string.Empty);
+            }
+            return (process.ExitCode, output.Result);
         }
-        catch (System.ComponentModel.Win32Exception) { return (-1, string.Empty); }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or AggregateException or IOException or InvalidOperationException)
+        {
+            return (-1, string.Empty);
+        }
     }
 }
 

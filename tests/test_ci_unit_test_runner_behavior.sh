@@ -353,7 +353,7 @@ EOF
 test_display_readiness_exhaustion_cannot_report_success() {
   # Execute the workflow's actual shell so a green CI result requires tests to
   # have run. The fixture never creates a ready display or launches a real app.
-  if ! python3 - "$ROOT_DIR/.github/workflows/ci.yml" "$TMP_DIR/display-readiness" <<'PY'
+  if ! python3 - "$ROOT_DIR/.github/workflows/nightly-extended-tests.yml" "$TMP_DIR/display-readiness" <<'PY'
 import os
 from pathlib import Path
 import subprocess
@@ -451,6 +451,53 @@ PY
   fi
 }
 
+test_ui_regressions_cmd_d_shard_parity() {
+  if ! python3 - "$ROOT_DIR/.github/workflows/ci.yml" "$ROOT_DIR/programaUITests/CloseWorkspaceCmdDUITests.swift" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+workflow = Path(sys.argv[1]).read_text()
+swift = Path(sys.argv[2]).read_text()
+
+def step_block(name: str) -> str:
+    lines = workflow.splitlines()
+    target = f"- name: {name}"
+    matches = [i for i, line in enumerate(lines) if line.strip() == target]
+    if len(matches) != 1:
+        raise SystemExit(f"Expected exactly one step named {name!r}, found {len(matches)}")
+    step_indent = len(lines[matches[0]]) - len(lines[matches[0]].lstrip())
+    out = []
+    for line in lines[matches[0] + 1:]:
+        if line.strip() and len(line) - len(line.lstrip()) <= step_indent:
+            break
+        out.append(line)
+    return "\n".join(out)
+
+part1 = step_block("Run close-confirmation Cmd+D UI regressions (part 1)")
+part2 = step_block("Run close-confirmation Cmd+D UI regressions (part 2)")
+
+if not re.search(r'(?:^|[\s"\'])-only-testing:programaUITests/CloseWorkspaceCmdDUITests(?:$|[\s"\'])', part1):
+    raise SystemExit("Part 1 must run the full CloseWorkspaceCmdDUITests class minus part 2's methods")
+
+skipped = re.findall(r"-skip-testing:programaUITests/CloseWorkspaceCmdDUITests/([A-Za-z0-9_]+)", part1)
+only2 = re.findall(r"-only-testing:programaUITests/CloseWorkspaceCmdDUITests/([A-Za-z0-9_]+)", part2)
+if not skipped or skipped != only2:
+    raise SystemExit(f"Part 1 skip list {skipped} does not match part 2 only-testing list {only2}")
+
+defined = set(re.findall(r"\bfunc\s+(test[A-Za-z0-9_]+)\s*\(", swift))
+missing = [m for m in only2 if m not in defined]
+if missing:
+    raise SystemExit(f"Part 2 lists test method(s) not in CloseWorkspaceCmdDUITests.swift: {missing}")
+
+if "\n  ui-regressions:\n" not in workflow or "- ui-regressions-shard" not in workflow:
+    raise SystemExit("Expected aggregate ui-regressions job depending on ui-regressions-shard")
+PY
+  then
+    fail "ui-regressions Cmd+D shard split is out of sync or missing aggregate gate"
+  fi
+}
+
 run_scenario stalled-shard
 if [[ "$SCENARIO_STATUS" -ne 65 || "$SCENARIO_CALLS" -ne 1 ]] ||
    ! grep -q 'exceeded its execution time allowance' "$SCENARIO_DIR/output.log"; then
@@ -466,6 +513,7 @@ test_propagates_deterministic_expected_failure
 test_supports_split_stateful_mode
 test_timing_suites_keep_their_weighted_shard
 test_display_readiness_exhaustion_cannot_report_success
+test_ui_regressions_cmd_d_shard_parity
 
 if [[ "$FAILURES" -ne 0 ]]; then
   echo "FAIL: $FAILURES CI unit-test runner regression(s) detected" >&2

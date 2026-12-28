@@ -63,6 +63,21 @@ run_case \
   $'README.md\n.github/workflows/ci.yml\n'
 
 run_case \
+  "non-macOS platform changes and Windows build script only" \
+  false \
+  $'windows/Programa/MainWindow.xaml.cs\nios/Programa/ProgramaApp.swift\nandroid/app/build.gradle.kts\nscripts/build-windows.ps1\n'
+
+run_case \
+  "Windows change mixed with shared core" \
+  true \
+  $'windows/Programa/MainWindow.xaml.cs\ncore/crates/programad/src/main.rs\n'
+
+run_case \
+  "iOS change mixed with shared MobileChat" \
+  true \
+  $'ios/Programa/ProgramaApp.swift\nMobileChat/CompanionWire.swift\n'
+
+run_case \
   "empty changed path set" \
   true \
   ""
