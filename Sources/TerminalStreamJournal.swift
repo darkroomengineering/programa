@@ -89,9 +89,19 @@ final class TerminalStreamJournal: @unchecked Sendable {
     }
 
     func read(from offset: UInt64, max: Int) -> ReadResult {
+        let available = window()
+        if offset < available.oldest {
+            return .overrun(oldest: available.oldest, end: available.end)
+        }
+        guard offset < available.end, max > 0 else {
+            return .caughtUp(end: available.end)
+        }
+
+        // Size the buffer from this snapshot. The producer can wrap before the copy,
+        // so the read below still decides whether these bytes belong to this offset.
         var oldest: UInt64 = 0
         var end: UInt64 = 0
-        var data = Data(count: Swift.max(max, 0))
+        var data = Data(count: Int(Swift.min(UInt64(max), available.end - offset)))
         let copied = data.withUnsafeMutableBytes { buffer in
             programa_stream_ring_read(
                 ring,
