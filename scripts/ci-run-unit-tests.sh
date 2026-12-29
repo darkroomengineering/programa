@@ -125,18 +125,9 @@ shard_classes() {
 
 run_unit_tests() {
   local mode="${1:-serial}"
-  # Pin the result bundle to a known location so CI can upload it on failure;
-  # xcodebuild refuses to overwrite an existing bundle, so each invocation
-  # (mode x retry attempt) gets its own sequence-numbered path.
-  #
-  # The sequence is passed in rather than incremented here on purpose. This
-  # function is always invoked on the left-hand side of a `| tee`, which bash
-  # runs in a subshell, so a variable incremented in here is discarded when the
-  # subshell exits. When the counter lived here every retry recomputed the same
-  # path, xcodebuild bailed with "Existing file at -resultBundlePath" (exit 64)
-  # before running a single test, and the retry that exists to absorb a flaky
-  # stateful pass instead turned it into a hard failure.
+  # xcodebuild refuses to overwrite a result bundle, so every retry needs its own path.
   local seq="${2:-1}"
+  local bundle="$RESULT_BUNDLE_ROOT/${mode}-${seq}.xcresult"
   mkdir -p "$RESULT_BUNDLE_ROOT"
   local -a xcode_args=(
     "$XCODEBUILD_COMMAND"
@@ -150,7 +141,7 @@ run_unit_tests() {
     # plugin that was read.
     -skipPackagePluginValidation
     -destination "platform=macOS"
-    -resultBundlePath "$RESULT_BUNDLE_ROOT/${mode}-${seq}.xcresult"
+    -resultBundlePath "$bundle"
   )
 
   case "$mode" in
@@ -186,77 +177,189 @@ run_unit_tests() {
     done
   fi
 
-  "${xcode_args[@]}" test 2>&1
+  if [[ "${GITHUB_ACTIONS:-}" == "true" && -n "$SHARD" ]]; then
+    # Clear the previous pass before the observer or tee can see it.
+    : > "$OUTPUT_FILE" || return 1
+    run_hosted_shard "$mode" "$seq" "$bundle" "${xcode_args[@]}" test
+  else
+    "${xcode_args[@]}" test 2>&1 | tee "$OUTPUT_FILE"
+    return "${PIPESTATUS[0]}"
+  fi
 }
 
-# Observe tee's file out of band. Hosted logs can truncate during compilation,
-# so keep a bounded, payload-free progress trail in the step summary too.
-report_test_progress() {
-  exec python3 -I -S - "$$" "$1" "$2" "$OUTPUT_FILE" <<'PY'
+# Keep tee outside the pass's process group so it drains the final output even
+# when xcodebuild and its children need to be stopped after the test summary.
+run_hosted_shard() {
+  python3 -I -S - "$OUTPUT_FILE" "${PROGRAMA_UNIT_TEST_EXIT_GRACE_SECONDS:-120}" "$@" <<'PY'
+from collections import namedtuple
+import json
+import math
 import os
 import shutil
+import signal
+import subprocess
 import sys
 import time
 
-parent, mode, attempt, path = sys.argv[1:]
+path, grace, mode, attempt, bundle, *command = sys.argv[1:]
+if not grace.isdecimal():
+    sys.exit("PROGRAMA_UNIT_TEST_EXIT_GRACE_SECONDS must be a whole number of seconds")
+grace = int(grace)
+fresh = not os.path.lexists(bundle)
+
+
+def report(message):
+    print(message, flush=True)
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        try:
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                print("- " + message, file=summary)
+        except OSError:
+            pass
+
+
+def completed_pass():
+    # A test can print even a convincing results block. Only the current
+    # invocation's finalized xcresult can confirm that the run passed.
+    if not fresh or not os.path.isdir(bundle) or os.path.islink(bundle):
+        return False
+    try:
+        result = subprocess.run(
+            ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", bundle],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=30,
+        )
+        data = json.loads(result.stdout)
+        total, passed = data["totalTestCount"], data["passedTests"]
+        failed, skipped = data["failedTests"], data["skippedTests"]
+        expected = data.get("expectedFailures", 0)
+        start, finish = data["startTime"], data["finishTime"]
+        return (data["result"] == "Passed" and data["testFailures"] == []
+                and all(type(n) is int and n >= 0 for n in (total, passed, failed, skipped, expected))
+                and failed == 0 and passed > 0 and total == passed + skipped + expected
+                and all(type(t) in (int, float) and math.isfinite(t) for t in (start, finish))
+                and 0 < start <= finish)
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, OverflowError):
+        return False
+
+
+def stop_group():
+    running = build.poll() is None
+    sent = signal.SIGTERM
+    try:
+        os.killpg(build.pid, sent)
+        build.wait(timeout=10)
+    except ProcessLookupError:
+        return False
+    except subprocess.TimeoutExpired:
+        sent = signal.SIGKILL
+    # An inherited output descriptor can keep tee alive after the parent exits.
+    try:
+        os.killpg(build.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    build.wait()
+    # A normal exit, including a signal handler returning 0 or 143, is distinct
+    # from termination by the signal we sent.
+    return running and build.returncode == -sent
+
+
+def cancel(sig, frame):
+    sys.exit(128 + sig)
+
+
 start = time.monotonic()
 next_report = start + 1
 phase = "startup"
-while os.getppid() == int(parent):
-    time.sleep(1)
-    now = time.monotonic()
-    if now < next_report:
-        continue
-    try:
-        with open(path, "rb") as log:
-            size = os.fstat(log.fileno()).st_size
-            log.seek(max(0, size - 131072))
-            for line in log.read(131072).splitlines():
+progress = (b"Testing started", b"Test Suite '", b"Test suite '", b"Test Case '", b"Test case '")
+Summary = namedtuple("Summary", "deadline passed")
+summary = None
+summaries_passed = True
+result_block = (b"Test session results, code coverage, and logs:", os.fsencode(bundle))
+previous = (b"", b"")
+stopped = None
+
+tee = subprocess.Popen(["tee", path], stdin=subprocess.PIPE)
+build = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=tee.stdin,
+                         stderr=subprocess.STDOUT, start_new_session=True)
+tee.stdin.close()
+signal.signal(signal.SIGTERM, cancel)
+try:
+    with open(path, "rb") as log:
+        while True:
+            try:
+                build.wait(timeout=1)
+                tee.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                pass
+            now = time.monotonic()
+            for line in iter(log.readline, b""):
+                if any(marker in line for marker in progress):
+                    phase = "test"
+                    summary = None
+                if not line.endswith(b"\n"):
+                    # Revisit partial records until tee drains. A truncated
+                    # final record could be another failure or test start.
+                    if stopped is not None:
+                        summary = None
+                    log.seek(-len(line), os.SEEK_CUR)
+                    break
+                content = line.strip()
+                if not content:
+                    continue
                 if line.startswith((b"Swift", b"Compile", b"Precompile", b"ScanDependencies")):
                     phase = "compile"
                 elif line.startswith(b"Ld "):
                     phase = "link"
                 elif line.startswith(b"CodeSign "):
                     phase = "sign"
-                elif line.startswith((b"Testing started", b"Test Suite ", b"Test Case ", b"Test case ")):
-                    phase = "test"
                 elif line.startswith(b"** TEST "):
                     phase = "finished"
-        free = shutil.disk_usage(".").free // (1024 * 1024)
-        message = (f"Unit progress pass={mode} attempt={attempt} elapsed={int(now-start)}s "
-                   f"last_phase={phase} bytes={size} free_mib={free}")
-        print(message, flush=True)
-        next_report = now + 60
-        if os.getenv("GITHUB_STEP_SUMMARY"):
-            with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-                print("- " + message, file=summary)
-    except OSError:
-        continue
+                    summaries_passed &= content == b"** TEST SUCCEEDED **"
+                    summary = Summary(now + grace, summaries_passed and previous == result_block)
+                previous = (previous[1], content if content in result_block else b"")
+
+            if build.poll() is not None and tee.poll() is not None:
+                break
+            if now >= next_report:
+                free = shutil.disk_usage(".").free // (1024 * 1024)
+                report(f"Unit progress pass={mode} attempt={attempt} elapsed={int(now-start)}s "
+                       f"last_phase={phase} bytes={os.fstat(log.fileno()).st_size} free_mib={free}")
+                next_report = now + 60
+            if summary is not None and now >= summary.deadline:
+                report(f"xcodebuild pass={mode} attempt={attempt} still running {grace}s after its test summary")
+                stopped = stop_group()
+                # Read the drained log once more before accepting the summary.
+                tee.wait(timeout=10)
+except (OSError, subprocess.SubprocessError):
+    sys.exit("Could not finish monitoring the unit test pass")
+finally:
+    if build.poll() is None:
+        stop_group()
+    if tee.poll() is None:
+        tee.kill()
+        tee.wait()
+
+status = build.returncode
+if stopped is not None:
+    if stopped and tee.returncode == 0 and summary is not None and summary.passed and completed_pass():
+        print(f"::warning::xcodebuild stopped after a confirmed passing test run (pass={mode} attempt={attempt})")
+        sys.exit(0)
+    print(f"::warning::xcodebuild stopped without a confirmed pass (pass={mode} attempt={attempt})")
+    status = status or 65
+sys.exit(128 - status if status < 0 else status)
 PY
 }
 
 run_unit_tests_with_retry() {
   local mode="${1:-serial}"
   local attempt=0
-  # Lives here, in the parent shell, so it actually survives across retries --
-  # see the note in run_unit_tests about the `| tee` subshell.
   local seq=0
 
   while true; do
     seq=$((seq + 1))
     set +e
-    local observer=""
-    # Discard the last pass before the observer can read it, even if tee starts late.
-    if [[ "${GITHUB_ACTIONS:-}" == "true" && -n "$SHARD" ]] && : > "$OUTPUT_FILE"; then
-      report_test_progress "$mode" "$seq" &
-      observer=$!
-    fi
-    run_unit_tests "$mode" "$seq" | tee "$OUTPUT_FILE"
-    EXIT_CODE=${PIPESTATUS[0]}
-    if [[ -n "$observer" ]]; then
-      kill "$observer" 2>/dev/null
-      wait "$observer" 2>/dev/null
-    fi
+    run_unit_tests "$mode" "$seq"
+    EXIT_CODE=$?
     OUTPUT="$(cat "$OUTPUT_FILE")"
     set -e
 
