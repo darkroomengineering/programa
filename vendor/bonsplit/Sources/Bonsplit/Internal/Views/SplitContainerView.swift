@@ -93,6 +93,7 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
 
     func makeNSView(context: Context) -> NSSplitView {
         let splitView = makeSplitView(coordinator: context.coordinator)
+        splitView.isHidden = !controller.isInteractive
         context.coordinator.skipNextInitialUpdate = true
         return splitView
     }
@@ -114,6 +115,12 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
     /// time, and it fires once before the render re-arms it, so repeated SwiftUI
     /// updates cannot stack observers that each queue a full render.
     private func updateTrackingNestedSplits(_ splitView: NSSplitView, coordinator: Coordinator) {
+        // AppKit drag routing respects a hidden ancestor. All nested splits share
+        // this controller, so only the root needs to change with the workspace.
+        let hidden = !controller.isInteractive
+        if splitView.isHidden != hidden {
+            splitView.isHidden = hidden
+        }
         if coordinator.skipNextInitialUpdate {
             coordinator.skipNextInitialUpdate = false
         } else {
@@ -165,7 +172,6 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
         splitView.isVertical = splitState.orientation == .horizontal
         splitView.dividerStyle = .thin
         splitView.delegate = coordinator
-        splitView.isHidden = !controller.isInteractive
         splitView.wantsLayer = true
         splitView.layer?.backgroundColor = NSColor.clear.cgColor
         splitView.layer?.isOpaque = false
@@ -310,11 +316,6 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
             internalController?.publicController == nil
         }
 
-        // Hide the NSSplitView when inactive so AppKit's drag routing doesn't deliver
-        // drag sessions to views belonging to background workspaces. SwiftUI's
-        // .allowsHitTesting(false) only affects gesture recognizers, not AppKit's
-        // view-hierarchy-based NSDraggingDestination routing.
-        splitView.isHidden = !controller.isInteractive
         splitView.wantsLayer = true
         splitView.layer?.backgroundColor = NSColor.clear.cgColor
         splitView.layer?.isOpaque = false
