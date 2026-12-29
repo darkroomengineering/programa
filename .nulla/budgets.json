@@ -7,11 +7,9 @@
       "name": "MacBook Pro M1 Pro floor (capped emulation pending physical capture)",
       "tier": "full",
       "emulation": {
-        "floorDevice": "MacBook Pro M1 Pro (16 GiB)",
         "hostDevice": "Apple Silicon Mac",
         "memoryLimitBytes": 17179869184,
-        "cpuCores": 8,
-        "startedAt": "2026-12-13T00:00:00Z"
+        "cpuCores": 8
       }
     },
     "windows-floor": {
