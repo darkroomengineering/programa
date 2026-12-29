@@ -271,12 +271,7 @@ extension Workspace: @preconcurrency BonsplitDelegate {
             _ = panel.restoreFocusIntent(activationIntent)
         }
 
-        // Update current directory if this is a terminal
-        if let dir = panelDirectories[panelId] {
-            currentDirectory = dir
-        }
-        gitBranch = panelGitBranches[panelId]
-        pullRequest = panelPullRequests[panelId]
+        syncFocusedPanelMetadata(panelId)
 
         NotificationCenter.default.post(
             name: .ghosttyDidFocusSurface,

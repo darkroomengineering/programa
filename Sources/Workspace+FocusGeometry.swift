@@ -310,6 +310,8 @@ extension Workspace {
 
     /// Called before the workspace is unmounted to hide its portal-hosted terminal views.
     func hideAllTerminalPortalViews() {
+        // A pending layout pass would show each selected pane again after handoff.
+        clearLayoutFollowUp()
         for panel in panels.values {
             guard let terminal = panel as? TerminalPanel else { continue }
             terminal.hostedView.setVisibleInUI(false)
@@ -365,11 +367,17 @@ extension Workspace {
             terminalPanel.hostedView.ensureFocus(for: id, surfaceId: targetPanelId)
             _ = AgentReclamationController.shared.resumeIfReclaimed(panelId: targetPanelId, in: self)
         }
-        if let dir = panelDirectories[targetPanelId] {
+        syncFocusedPanelMetadata(targetPanelId)
+    }
+
+    func syncFocusedPanelMetadata(_ panelId: UUID) {
+        if let dir = panelDirectories[panelId], currentDirectory != dir {
             currentDirectory = dir
         }
-        gitBranch = panelGitBranches[targetPanelId]
-        pullRequest = panelPullRequests[targetPanelId]
+        let branch = panelGitBranches[panelId]
+        if gitBranch != branch { gitBranch = branch }
+        let request = panelPullRequests[panelId]
+        if pullRequest != request { pullRequest = request }
     }
 
     /// Reconcile focus/first-responder convergence.
@@ -606,17 +614,20 @@ extension Workspace {
     func reconcileTerminalGeometryPass() -> Bool {
         var needsFollowUpPass = false
 
-        // Flush pending AppKit layout first so terminal-host bounds reflect latest split topology.
-        for window in NSApp.windows {
-            window.contentView?.layoutSubtreeIfNeeded()
-        }
-
+        // The layout follow-up has already flushed the workspace's window.
         for panel in panels.values {
             guard let terminalPanel = panel as? TerminalPanel else { continue }
             let hostedView = terminalPanel.hostedView
             let hasUsableBounds = hostedView.bounds.width > 1 && hostedView.bounds.height > 1
             let hasSurface = terminalPanel.surface.surface != nil
             let isAttached = hostedView.window != nil && hostedView.superview != nil
+
+            // A restored pane with a valid host already has a scheduled start.
+            // A second background start here would bypass the staggered queue.
+            if !hasSurface, isAttached, hasUsableBounds, terminalPanel.surface.isQueuedForRestoreCreation {
+                hostedView.reconcileGeometryNow()
+                continue
+            }
 
             // Split close/reparent churn can transiently detach a surviving terminal view.
             // Force one SwiftUI representable update so the portal binding reattaches it.
