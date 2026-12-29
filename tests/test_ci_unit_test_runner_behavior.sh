@@ -56,6 +56,42 @@ case "${TEST_SCENARIO:?}" in
     fi
     exit 0
     ;;
+  hang-after-*)
+    log_call "$TEST_SCENARIO"
+    while [[ "$1" != -resultBundlePath ]]; do shift; done
+    bundle="$2"
+    if [[ "$TEST_SCENARIO" != hang-after-missing-bundle ]]; then
+      mkdir -p "$bundle"
+    fi
+    # Even if the parent exits on TERM, this child keeps tee's input open.
+    (trap '' TERM; exec sleep 30) &
+    echo "$!" >> "$TEST_HANG_PIDS"
+    echo "Testing started"
+    case "$TEST_SCENARIO" in
+      hang-after-exit-70) trap 'exit 70' TERM ;;
+      hang-after-exit-143) trap 'exit 143' TERM ;;
+      hang-after-exit-zero) trap 'exit 0' TERM ;;
+      hang-after-mixed) echo "** TEST FAILED **" ;;
+      hang-after-wrong-path) bundle="$bundle.other" ;;
+    esac
+    if [[ "$TEST_SCENARIO" != hang-after-fake-line ]]; then
+      printf '\nTest session results, code coverage, and logs:\n\t%s\n\n' "$bundle"
+    fi
+    case "$TEST_SCENARIO" in
+      hang-after-failure) echo "** TEST FAILED **" ;;
+      hang-after-partial-line) echo "** TEST SUCCEEDED *" ;;
+      hang-after-truncated) printf '** TEST SUCCEEDED **\n** TEST FAIL' ;;
+      hang-after-early-success)
+        echo "** TEST SUCCEEDED **"
+        echo "interleaved Test case 'Suite.testSlow()' started on 'runner'"
+        sleep 3
+        echo "** TEST FAILED **"
+        ;;
+      *) echo "** TEST SUCCEEDED **" ;;
+    esac
+    wait
+    exit 65
+    ;;
   split-stateful)
     # Log the arguments the runner actually passed; the runner is expected to
     # invoke xcodebuild once per pass (parallel, then stateful).
@@ -94,6 +130,43 @@ esac
 EOF
 chmod +x "$STUB_XCODEBUILD"
 
+cat > "$TMP_DIR/xcrun" <<'PY'
+#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import sys
+
+if len(sys.argv) != 7 or sys.argv[1:6] != ["xcresulttool", "get", "test-results", "summary", "--path"]:
+    sys.exit(2)
+bundle = Path(sys.argv[6])
+if not bundle.is_dir():
+    sys.exit(1)
+with (bundle.parent / "checked").open("a") as log:
+    print(bundle.name, file=log)
+print("private-tool-diagnostic", file=sys.stderr)
+scenario = os.environ["TEST_SCENARIO"]
+data = dict(result="Passed", totalTestCount=3, passedTests=2, skippedTests=1, failedTests=0,
+            expectedFailures=0, testFailures=[], startTime=10, finishTime=11, title="private-test-title")
+if scenario == "hang-after-failed-result":
+    data.update(result="Failed", failedTests=1, passedTests=1)
+elif scenario == "hang-after-unfinished":
+    del data["finishTime"]
+elif scenario == "hang-after-partial-count":
+    data["passedTests"] = 1
+elif scenario == "hang-after-skipped":
+    data.update(passedTests=0, skippedTests=3)
+elif scenario == "hang-after-malformed":
+    print('{"result":"Passed",')
+    sys.exit(0)
+elif scenario == "hang-after-empty":
+    sys.exit(0)
+print(json.dumps(data))
+if scenario == "hang-after-tool-error":
+    sys.exit(1)
+PY
+chmod +x "$TMP_DIR/xcrun"
+
 run_scenario() {
   local scenario="$1"
   local case_dir="$TMP_DIR/$scenario"
@@ -115,19 +188,24 @@ run_scenario() {
     shard_count=2
   elif [[ "$scenario" == "split-stateful" ]]; then
     unit_scope="split-stateful"
-  elif [[ "$scenario" == "stalled-shard" || "$scenario" == "slow-failure" ]]; then
+  elif [[ "$scenario" == "stalled-shard" || "$scenario" == "slow-failure" || "$scenario" == hang-after-* ]]; then
     unit_scope="split-stateful"
     shard=2
     shard_count=2
   fi
 
   SCENARIO_STATUS=0
+  local start=$SECONDS
+  PATH="$TMP_DIR:$PATH" \
   GITHUB_ACTIONS=true \
   HOME="$case_dir/home" \
   TEST_SCENARIO="$scenario" \
   TEST_CALL_COUNT="$case_dir/calls" \
   TEST_ARGUMENT_LOG="$case_dir/arguments" \
+  TEST_HANG_PIDS="$case_dir/hang-pids" \
   GITHUB_STEP_SUMMARY="$case_dir/summary" \
+  PROGRAMA_SOURCE_PACKAGES_DIR="$case_dir/private-package-path" \
+  PROGRAMA_UNIT_TEST_EXIT_GRACE_SECONDS="${3:-0}" \
   PROGRAMA_UNIT_TEST_SCOPE="$unit_scope" \
   PROGRAMA_UNIT_TEST_SHARD="$shard" \
   PROGRAMA_UNIT_TEST_SHARD_COUNT="$shard_count" \
@@ -137,6 +215,7 @@ run_scenario() {
   PROGRAMA_SWIFTPM_CACHE_DIR="$case_dir/swiftpm-cache" \
   PROGRAMA_DERIVED_DATA_DIR="$case_dir/derived" \
   "$runner" > "$case_dir/runner.out" 2>&1 || SCENARIO_STATUS=$?
+  SCENARIO_SECONDS=$((SECONDS - start))
   SCENARIO_CALLS="$(cat "$case_dir/calls")"
   SCENARIO_DIR="$case_dir"
 }
@@ -169,6 +248,54 @@ EOF
      ! grep -q '^Private assertion payload$' "$SCENARIO_DIR/output.log" ||
      grep -q 'Unit progress' "$SCENARIO_DIR/output.log"; then
     fail "progress should reach the runner without changing the test output"
+  fi
+}
+
+expect_watchdog_stop() {
+  local scenario="$1" pid state
+  run_scenario "$scenario" "" "${2:-0}"
+  if (( SCENARIO_SECONDS >= 25 )) || ! grep -q '^::warning::xcodebuild stopped' "$SCENARIO_DIR/runner.out"; then
+    fail "$scenario must stop the hung pass before the child's 30s sleep ends"
+  fi
+  while IFS= read -r pid; do
+    state="$(ps -p "$pid" -o stat= 2>/dev/null || true)"
+    if [[ "$state" =~ ^[[:space:]]*[^Z[:space:]] ]]; then
+      fail "$scenario left a child holding the output pipe"
+    fi
+  done < "$SCENARIO_DIR/hang-pids"
+  if ! grep -q '^- xcodebuild pass=' "$SCENARIO_DIR/summary" ||
+     grep -Evq '^- (Unit progress|xcodebuild) pass=' "$SCENARIO_DIR/summary" ||
+     grep -Eq 'private-|sleep 30|-resultBundlePath' "$SCENARIO_DIR/runner.out" "$SCENARIO_DIR/summary"; then
+    fail "$scenario must report the stop without process arguments or result payloads"
+  fi
+}
+
+test_stopped_shard_requires_completed_results() {
+  local scenario
+  expect_watchdog_stop hang-after-success
+  if [[ "$SCENARIO_STATUS" -ne 0 || "$SCENARIO_CALLS" -ne 2 ]] ||
+     [[ "$(cat "$SCENARIO_DIR/results/checked")" != $'timed-shard-1.xcresult\nserial-shard-1.xcresult' ]] ||
+     [[ "$(grep -c '^::warning::xcodebuild stopped after a confirmed passing' "$SCENARIO_DIR/runner.out")" -ne 2 ]]; then
+    fail "each stopped pass must verify its own successful xcresult and warn before continuing"
+  fi
+
+  mkdir -p "$TMP_DIR/hang-after-stale/results/timed-shard-1.xcresult"
+  for scenario in failure mixed fake-line wrong-path partial-line truncated missing-bundle stale \
+      failed-result unfinished partial-count skipped malformed empty tool-error exit-zero exit-70 exit-143; do
+    expect_watchdog_stop "hang-after-$scenario"
+    if [[ "$SCENARIO_STATUS" -eq 0 || "$SCENARIO_CALLS" -ne 1 ]] ||
+       grep -q 'confirmed passing' "$SCENARIO_DIR/runner.out"; then
+      fail "$scenario must fail without retrying or reporting a confirmed pass"
+    fi
+    if [[ "$scenario" == exit-70 && "$SCENARIO_STATUS" -ne 70 ]]; then
+      fail "a SIGTERM handler's failure must keep its exit code"
+    fi
+  done
+
+  expect_watchdog_stop hang-after-early-success 1
+  if [[ "$SCENARIO_STATUS" -eq 0 || "$SCENARIO_CALLS" -ne 1 ]] ||
+     ! grep -Fxq '** TEST FAILED **' "$SCENARIO_DIR/output.log"; then
+    fail "test progress after a printed success block must let the suite reach its real failure"
   fi
 }
 
@@ -505,6 +632,7 @@ if [[ "$SCENARIO_STATUS" -ne 65 || "$SCENARIO_CALLS" -ne 1 ]] ||
 fi
 
 test_progress_preserves_output_and_failure
+test_stopped_shard_requires_completed_results
 test_failure_counts_omit_test_names_and_payloads
 test_timed_out_pass_names_the_unfinished_test
 test_retries_one_real_swiftpm_resolution_failure
