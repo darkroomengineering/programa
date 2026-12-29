@@ -137,7 +137,7 @@ public sealed partial class MainWindow
             foreach (var closed in _closedTerminals.Where(item => item.WorkspaceId == id).ToList())
             {
                 _closedTerminals.Remove(closed);
-                closed.Terminal.Dispose();
+                closed.Terminal.Close();
             }
         }
         return first;
