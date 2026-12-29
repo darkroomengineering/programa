@@ -1,5 +1,6 @@
 import XCTest
 import AppKit
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
@@ -1708,6 +1709,37 @@ final class TabManagerNotificationFocusTests: XCTestCase {
 
 @MainActor
 final class TabManagerPendingUnfocusPolicyTests: XCTestCase {
+    func testRetiringWorkspaceStaysHiddenAfterPendingLayout() throws {
+        let manager = TabManager()
+        let outgoing = try XCTUnwrap(manager.selectedWorkspace)
+        let terminal = try XCTUnwrap(outgoing.focusedTerminalPanel)
+        let incoming = manager.addWorkspace()
+        manager.selectWorkspace(incoming)
+        terminal.hostedView.setVisibleInUI(true)
+        outgoing.beginEventDrivenLayoutFollowUp(reason: "test.handoff")
+        outgoing.hideAllTerminalPortalViews()
+
+        drainMainQueue()
+
+        XCTAssertFalse(terminal.hostedView.debugPortalVisibleInUI)
+        XCTAssertEqual(manager.selectedTabId, incoming.id)
+    }
+
+    func testReselectingCurrentWorkspaceDoesNotPublishAnotherSelection() throws {
+        let manager = TabManager()
+        let first = try XCTUnwrap(manager.selectedWorkspace)
+        let second = manager.addWorkspace()
+        manager.selectWorkspace(second)
+        var selections: [UUID?] = []
+        let observation = manager.$selectedTabId.dropFirst().sink { selections.append($0) }
+        defer { observation.cancel() }
+
+        manager.selectWorkspace(second)
+        manager.selectWorkspace(first)
+
+        XCTAssertEqual(selections, [first.id])
+    }
+
     func testDoesNotUnfocusWhenPendingTabIsCurrentlySelected() {
         let tabId = UUID()
 
