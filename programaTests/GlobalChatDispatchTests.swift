@@ -659,6 +659,96 @@ final class GlobalChatDispatchTests: XCTestCase {
         XCTAssertNil(storage.issue)
     }
 
+    func testHistoryOverTheByteBudgetKeepsTheLatestMessages() throws {
+        var history = GlobalChatController.History()
+        history.messages = conversation(20)
+        history.clearedThrough = history.messages[0].id
+        let limit = try JSONEncoder().encode(history).count / 2
+
+        let result = try GlobalChatController.encodedHistory(history, limit: limit)
+        let saved = try GlobalChatController.decodeHistory(result.data)
+
+        XCTAssertLessThanOrEqual(result.data.count, limit)
+        XCTAssertFalse(saved.messages.isEmpty)
+        XCTAssertEqual(saved.messages.map(\.id), history.messages.suffix(saved.messages.count).map(\.id))
+        XCTAssertEqual(result.dropped, Set(history.messages.dropLast(saved.messages.count).map(\.id)))
+        XCTAssertNil(saved.clearedThrough)
+    }
+
+    func testAnUnansweredTurnThatCannotFitFailsInsteadOfBeingDropped() throws {
+        var history = GlobalChatController.History()
+        history.messages = conversation(3)
+        history.interruptedTurn = history.messages[0].id
+        var lastOnly = history
+        lastOnly.messages = Array(history.messages.suffix(1))
+        let limit = try JSONEncoder().encode(lastOnly).count
+        XCTAssertThrowsError(try GlobalChatController.encodedHistory(history, limit: limit)) { error in
+            guard case GlobalChatController.StorageError.archiveRequired = error else {
+                return XCTFail("Unexpected history error: \(error)")
+            }
+        }
+    }
+
+    func testCoalescedSaveKeepsAnUnconfirmedReplyUntilWritten() throws {
+        var history = GlobalChatController.History()
+        history.messages = conversation(3)
+        let owner = history.messages[0].id
+        history.messages[1] = GlobalChatMessage(
+            id: UUID(), role: .assistant, text: "Reply", date: history.messages[1].date
+        )
+        var latest = history
+        latest.messages = Array(history.messages.suffix(1))
+        let limit = try JSONEncoder().encode(latest).count
+        XCTAssertThrowsError(try GlobalChatController.encodedHistory(history, limit: limit, protecting: owner)) { error in
+            guard case GlobalChatController.StorageError.archiveRequired = error else {
+                return XCTFail("Unexpected history error: \(error)")
+            }
+        }
+        let saved = try GlobalChatController.encodedHistory(history, limit: limit)
+        XCTAssertEqual(saved.dropped, Set(history.messages.prefix(2).map(\.id)))
+    }
+
+    func testALaterSaveIsNeverReplacedByAnEarlierQueuedOne() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("history.json")
+        let writer = GlobalChatController.HistoryWriter(directory: directory, historyFile: file)
+        var history = GlobalChatController.History()
+        for sequence in 1...20 {
+            history.seenThrough = Int64(sequence)
+            writer.enqueue(history, generation: UInt64(sequence)) { _, _ in }
+        }
+        history.seenThrough = 21
+        _ = try writer.writeSynchronously(history)
+        writer.flush()
+
+        XCTAssertEqual(try GlobalChatController.decodeHistory(Data(contentsOf: file)).seenThrough, 21)
+    }
+
+    func testAFailedQueuedSaveIsReportedAndRetriedOnFlush() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // A file where the folder belongs makes the write fail.
+        try Data().write(to: directory)
+        let file = directory.appendingPathComponent("history.json")
+        let writer = GlobalChatController.HistoryWriter(directory: directory, historyFile: file)
+        var history = GlobalChatController.History()
+        history.messages = conversation(2)
+        let failed = expectation(description: "failure reported")
+        writer.enqueue(history, generation: 1) { _, dropped in
+            XCTAssertNil(dropped)
+            failed.fulfill()
+        }
+        wait(for: [failed], timeout: 5)
+
+        try FileManager.default.removeItem(at: directory)
+        writer.flush()
+
+        XCTAssertEqual(
+            try GlobalChatController.decodeHistory(Data(contentsOf: file)).messages.map(\.id), history.messages.map(\.id)
+        )
+    }
+
     func testAnAutomaticFallbackLeavesTheNextTurnFreeToFallBack() {
         let history = GlobalChatController.History()
         XCTAssertTrue(GlobalChatController.canFallBack(history))
