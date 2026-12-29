@@ -148,10 +148,7 @@ final class GhosttySurfaceScrollView: NSView {
     private let flashOverlayView: GhosttyFlashOverlayView
     private let flashLayer: CAShapeLayer
     private var lastFlashStyle: FlashStyle = .navigation
-    private let keyboardCopyModeBadgeContainerView: GhosttyFlashOverlayView
-    private let keyboardCopyModeBadgeView: GhosttyPassthroughVisualEffectView
-    private let keyboardCopyModeBadgeIconView: NSImageView
-    private let keyboardCopyModeBadgeLabel: NSTextField
+    private var keyboardCopyModeBadge: KeyboardCopyModeBadge?
     private var searchOverlayHostingView: NSHostingView<SurfaceSearchOverlay>?
     private var deferredSearchOverlayMutationWorkItem: DispatchWorkItem?
     private var lastSearchOverlayStateID: ObjectIdentifier?
@@ -460,10 +457,6 @@ final class GhosttySurfaceScrollView: NSView {
         notificationRingLayer = CAShapeLayer()
         flashOverlayView = GhosttyFlashOverlayView(frame: .zero)
         flashLayer = CAShapeLayer()
-        keyboardCopyModeBadgeContainerView = GhosttyFlashOverlayView(frame: .zero)
-        keyboardCopyModeBadgeView = GhosttyPassthroughVisualEffectView(frame: .zero)
-        keyboardCopyModeBadgeIconView = NSImageView(frame: .zero)
-        keyboardCopyModeBadgeLabel = NSTextField(labelWithString: terminalKeyboardCopyModeIndicatorText)
         // No AppKit scrollers: Ghostty owns scrollback and all wheel gestures
         // are forwarded to the surface (see GhosttyScrollView.scrollWheel), so
         // the NSScrollView scroller is vestigial. Leaving the vertical scroller
@@ -546,7 +539,7 @@ final class GhosttySurfaceScrollView: NSView {
         flashOverlayView.isHidden = true
         addSubview(flashOverlayView)
         // Scrollback landmarks & "New since" overlays live in the AppKit portal layer,
-        // below keyboardCopyModeBadgeContainerView, searchOverlayHostingView, and
+        // below the keyboard badge, searchOverlayHostingView, and
         // agentInterruptedBannerHostingView.
         addSubview(newSinceOverlayView)
         addSubview(landmarkRailView)
@@ -560,64 +553,6 @@ final class GhosttySurfaceScrollView: NSView {
         newSinceOverlayView.onDismiss = { [weak self] in
             self?.landmarkStore?.dismissCatchUpMarker()
         }
-        keyboardCopyModeBadgeContainerView.translatesAutoresizingMaskIntoConstraints = false
-        keyboardCopyModeBadgeContainerView.wantsLayer = true
-        keyboardCopyModeBadgeContainerView.layer?.masksToBounds = false
-        keyboardCopyModeBadgeContainerView.layer?.shadowColor = NSColor.black.cgColor
-        keyboardCopyModeBadgeContainerView.layer?.shadowOpacity = 0.22
-        keyboardCopyModeBadgeContainerView.layer?.shadowRadius = 10
-        keyboardCopyModeBadgeContainerView.layer?.shadowOffset = CGSize(width: 0, height: 2)
-        keyboardCopyModeBadgeView.translatesAutoresizingMaskIntoConstraints = false
-        keyboardCopyModeBadgeView.wantsLayer = true
-        keyboardCopyModeBadgeView.material = .hudWindow
-        keyboardCopyModeBadgeView.blendingMode = .withinWindow
-        keyboardCopyModeBadgeView.state = .active
-        keyboardCopyModeBadgeView.layer?.cornerRadius = 18
-        keyboardCopyModeBadgeView.layer?.masksToBounds = true
-        keyboardCopyModeBadgeView.layer?.borderWidth = 1
-        keyboardCopyModeBadgeView.layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
-        keyboardCopyModeBadgeView.alphaValue = 0.97
-        keyboardCopyModeBadgeIconView.translatesAutoresizingMaskIntoConstraints = false
-        keyboardCopyModeBadgeIconView.symbolConfiguration = NSImage.SymbolConfiguration(
-            pointSize: 13,
-            weight: .regular,
-            scale: .medium
-        )
-        keyboardCopyModeBadgeIconView.image = NSImage(
-            systemSymbolName: "keyboard.badge.ellipsis",
-            accessibilityDescription: terminalKeyTableIndicatorAccessibilityLabel
-        )
-        keyboardCopyModeBadgeIconView.contentTintColor = NSColor.secondaryLabelColor
-        keyboardCopyModeBadgeLabel.translatesAutoresizingMaskIntoConstraints = false
-        keyboardCopyModeBadgeLabel.textColor = NSColor.labelColor
-        keyboardCopyModeBadgeLabel.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
-        keyboardCopyModeBadgeLabel.lineBreakMode = .byTruncatingTail
-        keyboardCopyModeBadgeLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        keyboardCopyModeBadgeLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        keyboardCopyModeBadgeContainerView.addSubview(keyboardCopyModeBadgeView)
-        keyboardCopyModeBadgeView.addSubview(keyboardCopyModeBadgeIconView)
-        keyboardCopyModeBadgeView.addSubview(keyboardCopyModeBadgeLabel)
-        NSLayoutConstraint.activate([
-            keyboardCopyModeBadgeView.topAnchor.constraint(equalTo: keyboardCopyModeBadgeContainerView.topAnchor),
-            keyboardCopyModeBadgeView.bottomAnchor.constraint(equalTo: keyboardCopyModeBadgeContainerView.bottomAnchor),
-            keyboardCopyModeBadgeView.leadingAnchor.constraint(equalTo: keyboardCopyModeBadgeContainerView.leadingAnchor),
-            keyboardCopyModeBadgeView.trailingAnchor.constraint(equalTo: keyboardCopyModeBadgeContainerView.trailingAnchor),
-            keyboardCopyModeBadgeView.widthAnchor.constraint(lessThanOrEqualToConstant: 180),
-            keyboardCopyModeBadgeIconView.leadingAnchor.constraint(equalTo: keyboardCopyModeBadgeView.leadingAnchor, constant: 12),
-            keyboardCopyModeBadgeIconView.centerYAnchor.constraint(equalTo: keyboardCopyModeBadgeView.centerYAnchor),
-            keyboardCopyModeBadgeIconView.widthAnchor.constraint(equalToConstant: 18),
-            keyboardCopyModeBadgeIconView.heightAnchor.constraint(equalToConstant: 18),
-            keyboardCopyModeBadgeLabel.leadingAnchor.constraint(equalTo: keyboardCopyModeBadgeIconView.trailingAnchor, constant: 7),
-            keyboardCopyModeBadgeLabel.trailingAnchor.constraint(equalTo: keyboardCopyModeBadgeView.trailingAnchor, constant: -14),
-            keyboardCopyModeBadgeLabel.topAnchor.constraint(equalTo: keyboardCopyModeBadgeView.topAnchor, constant: 8),
-            keyboardCopyModeBadgeLabel.bottomAnchor.constraint(equalTo: keyboardCopyModeBadgeView.bottomAnchor, constant: -8),
-        ])
-        keyboardCopyModeBadgeContainerView.isHidden = true
-        addSubview(keyboardCopyModeBadgeContainerView)
-        NSLayoutConstraint.activate([
-            keyboardCopyModeBadgeContainerView.topAnchor.constraint(equalTo: topAnchor, constant: 8),
-            keyboardCopyModeBadgeContainerView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-        ])
 
         scrollView.contentView.postsBoundsChangedNotifications = true
         observers.append(NotificationCenter.default.addObserver(
@@ -1174,12 +1109,85 @@ final class GhosttySurfaceScrollView: NSView {
         DispatchQueue.main.async(execute: work)
     }
 
+    private struct KeyboardCopyModeBadge {
+        let container: GhosttyFlashOverlayView
+        let icon: NSImageView
+        let label: NSTextField
+    }
+
+    private func makeKeyboardCopyModeBadge(text: String) -> KeyboardCopyModeBadge {
+        let container = GhosttyFlashOverlayView(frame: .zero)
+        let background = GhosttyPassthroughVisualEffectView(frame: .zero)
+        let icon = NSImageView(frame: .zero)
+        let label = NSTextField(labelWithString: text)
+        container.translatesAutoresizingMaskIntoConstraints = false
+        container.wantsLayer = true
+        container.layer?.masksToBounds = false
+        container.layer?.shadowColor = NSColor.black.cgColor
+        container.layer?.shadowOpacity = 0.22
+        container.layer?.shadowRadius = 10
+        container.layer?.shadowOffset = CGSize(width: 0, height: 2)
+        background.translatesAutoresizingMaskIntoConstraints = false
+        background.wantsLayer = true
+        background.material = .hudWindow
+        background.blendingMode = .withinWindow
+        background.state = .active
+        background.layer?.cornerRadius = 18
+        background.layer?.masksToBounds = true
+        background.layer?.borderWidth = 1
+        background.layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
+        background.alphaValue = 0.97
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        icon.symbolConfiguration = NSImage.SymbolConfiguration(
+            pointSize: 13,
+            weight: .regular,
+            scale: .medium
+        )
+        icon.image = NSImage(
+            systemSymbolName: "keyboard.badge.ellipsis",
+            accessibilityDescription: terminalKeyTableIndicatorAccessibilityLabel
+        )
+        icon.contentTintColor = NSColor.secondaryLabelColor
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.textColor = NSColor.labelColor
+        label.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        container.addSubview(background)
+        background.addSubview(icon)
+        background.addSubview(label)
+        NSLayoutConstraint.activate([
+            background.topAnchor.constraint(equalTo: container.topAnchor),
+            background.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            background.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            background.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            background.widthAnchor.constraint(lessThanOrEqualToConstant: 180),
+            icon.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 12),
+            icon.centerYAnchor.constraint(equalTo: background.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 18),
+            icon.heightAnchor.constraint(equalToConstant: 18),
+            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 7),
+            label.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -14),
+            label.topAnchor.constraint(equalTo: background.topAnchor, constant: 8),
+            label.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -8),
+        ])
+        return KeyboardCopyModeBadge(container: container, icon: icon, label: label)
+    }
+
     private func updateKeyboardCopyModeBadgeZOrder(relativeTo overlay: NSView?) {
-        guard !keyboardCopyModeBadgeContainerView.isHidden else { return }
+        guard let container = keyboardCopyModeBadge?.container else { return }
+        let needsConstraints = container.superview !== self
         if let overlay, overlay.superview === self {
-            addSubview(keyboardCopyModeBadgeContainerView, positioned: .above, relativeTo: overlay)
+            addSubview(container, positioned: .above, relativeTo: overlay)
         } else {
-            addSubview(keyboardCopyModeBadgeContainerView, positioned: .above, relativeTo: nil)
+            addSubview(container, positioned: .above, relativeTo: nil)
+        }
+        if needsConstraints {
+            NSLayoutConstraint.activate([
+                container.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+                container.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            ])
         }
     }
 
@@ -1534,22 +1542,23 @@ final class GhosttySurfaceScrollView: NSView {
         }
 
         if let text, !text.isEmpty {
-            keyboardCopyModeBadgeLabel.stringValue = text
-            keyboardCopyModeBadgeIconView.setAccessibilityLabel(text)
-            let needsReorder = keyboardCopyModeBadgeContainerView.isHidden
-                || keyboardCopyModeBadgeContainerView.superview !== self
-                || subviews.last !== keyboardCopyModeBadgeContainerView
-            keyboardCopyModeBadgeContainerView.isHidden = false
-            if needsReorder {
+            let badge: KeyboardCopyModeBadge
+            if let existing = keyboardCopyModeBadge {
+                badge = existing
+                badge.label.stringValue = text
+            } else {
+                badge = makeKeyboardCopyModeBadge(text: text)
+                keyboardCopyModeBadge = badge
+            }
+            badge.icon.setAccessibilityLabel(text)
+            if badge.container.superview !== self || subviews.last !== badge.container {
                 updateKeyboardCopyModeBadgeZOrder(relativeTo: searchOverlayHostingView)
             }
-            layoutLandmarkOverlays()
-            refreshLandmarkOverlays(pulse: false)
-            return
+        } else {
+            guard let badge = keyboardCopyModeBadge else { return }
+            badge.container.removeFromSuperview()
+            keyboardCopyModeBadge = nil
         }
-
-        keyboardCopyModeBadgeIconView.setAccessibilityLabel(terminalKeyTableIndicatorAccessibilityLabel)
-        keyboardCopyModeBadgeContainerView.isHidden = true
         layoutLandmarkOverlays()
         refreshLandmarkOverlays(pulse: false)
     }
@@ -2032,7 +2041,8 @@ final class GhosttySurfaceScrollView: NSView {
     }
 
     func debugHasKeyboardCopyModeIndicator() -> Bool {
-        keyboardCopyModeBadgeContainerView.superview === self && !keyboardCopyModeBadgeContainerView.isHidden
+        guard let container = keyboardCopyModeBadge?.container else { return false }
+        return container.superview === self && !container.isHidden
     }
 
 #endif
@@ -3052,8 +3062,8 @@ final class GhosttySurfaceScrollView: NSView {
            !search.isHidden {
             topInset = max(topInset, 52)
         }
-        if !keyboardCopyModeBadgeContainerView.isHidden,
-           keyboardCopyModeBadgeContainerView.superview === self {
+        if let container = keyboardCopyModeBadge?.container,
+           !container.isHidden, container.superview === self {
             topInset = max(topInset, 48)
         }
         return topInset
