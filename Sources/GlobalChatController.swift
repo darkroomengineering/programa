@@ -70,7 +70,7 @@ final class GlobalChatController {
     nonisolated static let dispatchVersion = 1
     nonisolated enum StorageError: Error { case unsafe, archiveRequired }
     private enum TaskError: Error { case unavailable, reported }
-    private nonisolated static let maximumHistoryBytes = 32 * 1024 * 1024
+    nonisolated static let maximumHistoryBytes = 32 * 1024 * 1024
     private static let maximumRetainedMessages = 1_000
     /// The events a snapshot carries, and so the only ones a client can mark seen one by one.
     private static let eventWindow = 50
@@ -119,10 +119,97 @@ final class GlobalChatController {
         case stopping(UUID, saved: Bool)
     }
 
+    /// Writes history on one serial queue, so an older state can never replace a newer one. Queued states coalesce
+    /// to the latest, and every result is the result of the disk write itself.
+    nonisolated final class HistoryWriter: Sendable {
+        /// The messages left out to fit the file's byte budget, or nil when the write failed.
+        typealias Completion = @Sendable (_ generation: UInt64, _ dropped: Set<UUID>?) -> Void
+
+        private struct Write: Sendable {
+            let generation: UInt64
+            let history: History
+            let protectedTurn: UUID?
+            let completion: Completion
+        }
+
+        private struct State: Sendable {
+            var pending: Write?
+            var scheduled = false
+            /// The latest queued state that failed to save, for `flush` to try again.
+            var unsaved: Write?
+        }
+
+        private let directory: URL
+        private let historyFile: URL
+        private let queue = DispatchQueue(label: "com.darkroom.programa.global-chat.history", qos: .utility)
+        private let state = OSAllocatedUnfairLock(initialState: State())
+
+        init(directory: URL, historyFile: URL) {
+            self.directory = directory
+            self.historyFile = historyFile
+        }
+
+        func enqueue(
+            _ history: History, generation: UInt64, protecting turn: UUID? = nil, completion: @escaping Completion
+        ) {
+            let shouldSchedule = state.withLock { state -> Bool in
+                state.pending = Write(generation: generation, history: history, protectedTurn: turn, completion: completion)
+                guard !state.scheduled else { return false }
+                state.scheduled = true
+                return true
+            }
+            guard shouldSchedule else { return }
+            queue.async { self.drain() }
+        }
+
+        /// Saves `history` after everything queued before it, and returns once it is on disk.
+        func writeSynchronously(_ history: History, protecting turn: UUID? = nil) throws -> Set<UUID> {
+            try queue.sync { try write(history, protecting: turn) }
+        }
+
+        /// Waits for queued writes, then retries the latest one if it failed.
+        func flush() {
+            queue.sync {
+                guard let unsaved = state.withLock({ $0.unsaved }) else { return }
+                _ = try? write(unsaved.history, protecting: unsaved.protectedTurn)
+            }
+        }
+
+        private func drain() {
+            while true {
+                let next = state.withLock { state -> Write? in
+                    guard let pending = state.pending else {
+                        state.scheduled = false
+                        return nil
+                    }
+                    state.pending = nil
+                    return pending
+                }
+                guard let next else { return }
+                do {
+                    next.completion(next.generation, try write(next.history, protecting: next.protectedTurn))
+                } catch {
+                    state.withLock { $0.unsaved = next }
+                    next.completion(next.generation, nil)
+                }
+            }
+        }
+
+        private func write(_ history: History, protecting turn: UUID?) throws -> Set<UUID> {
+            let dropped = try GlobalChatController.writeHistoryToDisk(
+                history, directory: directory, historyFile: historyFile, protecting: turn
+            )
+            state.withLock { $0.unsaved = nil }
+            return dropped
+        }
+    }
+
     private let directory: URL
-    private let historyFile: URL
-    private let historyWriteQueue = DispatchQueue(label: "com.darkroom.programa.global-chat.history", qos: .utility)
-    private let historyWriteState = OSAllocatedUnfairLock(initialState: (pending: Optional<History>.none, scheduled: false))
+    private let historyWriter: HistoryWriter
+    /// Numbers each save, so only the result of the latest one changes the storage health.
+    private var writeGeneration: UInt64 = 0
+    /// A coalesced save must include every reply since the last confirmed write.
+    private var firstUnconfirmedTurn: UUID?
     private let workspaces = GlobalWorkspaceAccess.shared
     private var history: History {
         didSet { MobileChatChangeSignal.shared.note(.global) }
@@ -152,7 +239,8 @@ final class GlobalChatController {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         directory = support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.darkroom.programa")
             .appendingPathComponent("Global Chat", isDirectory: true)
-        historyFile = directory.appendingPathComponent("history.json")
+        let historyFile = directory.appendingPathComponent("history.json")
+        historyWriter = HistoryWriter(directory: directory, historyFile: historyFile)
         // Judge folders left by a check that never finished, such as before a crash; no check runs yet.
         try? FileManager.default.removeItem(at: directory.appendingPathComponent("Judge", isDirectory: true))
         Self.removeStalePrompts(in: directory.appendingPathComponent("Tasks", isDirectory: true))
@@ -175,7 +263,12 @@ final class GlobalChatController {
         if !storage.gatesRequests, let upgraded = Self.upgraded(history) {
             // The provider's own folder holds what the older sessions wrote there; the next turn starts it afresh.
             try? FileManager.default.removeItem(at: directory.appendingPathComponent("Agent", isDirectory: true))
-            if !store(upgraded) { storage = GlobalChatStorageHealth(failedAtLaunch: true) }
+            if !store(upgraded, durable: true) { storage = GlobalChatStorageHealth(failedAtLaunch: true) }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.flushHistory() }
         }
         workspaces.onEvent = { [weak self] event in self?.noteEvent(event) }
         let liveWorkspaces = workspaces.snapshot()
@@ -552,14 +645,14 @@ final class GlobalChatController {
         var updated = history
         remember(action.id, in: &updated)
         updated.deliveries[action.id] = .started
-        guard store(updated) else { return .failure(.storage) }
+        guard store(updated, durable: true) else { return .failure(.storage) }
         let delivered = workspaces.deliver(action)
         cards.settle(action.id, as: delivered ? .answered(choice: "send") : .failed(.notWaiting))
         updated = history
         updated.deliveries[action.id] = delivered ? .sent : .stale
-        guard delivered else { return .failure(store(updated) ? .stale : .storage) }
+        guard delivered else { return .failure(store(updated, durable: true) ? .stale : .storage) }
         updated.messages.append(Self.activity(action.text, workspaceID: action.workspaceID, surfaceID: action.surfaceID))
-        guard store(updated) else { return .failure(.storage) }
+        guard store(updated, durable: true) else { return .failure(.storage) }
         recordDecision(
             id: action.id,
             kind: .followUp,
@@ -585,7 +678,7 @@ final class GlobalChatController {
     private func recordActivity(_ action: GlobalChatAction) -> Bool {
         var updated = history
         updated.messages.append(Self.activity(action.text, workspaceID: action.workspaceID, surfaceID: action.surfaceID, id: action.id))
-        guard store(updated) else {
+        guard store(updated, durable: true) else {
             storage.saveFailed()
             return false
         }
@@ -595,7 +688,7 @@ final class GlobalChatController {
     private func unrecordActivity(_ action: GlobalChatAction) {
         var updated = history
         updated.messages.removeAll { $0.id == action.id }
-        if !store(updated) {
+        if !store(updated, durable: true) {
             history = updated
             storage.saveFailed()
         }
@@ -922,7 +1015,7 @@ final class GlobalChatController {
             id: id, role: .assistant, text: "\(lead)\n\(command)\(why)", date: Date(),
             provider: provider, workspaceID: workspaceID, surfaceID: surfaceID
         ))
-        guard store(updated) else { return nil }
+        guard store(updated, durable: true) else { return nil }
         let place = workspaces.agentTerminal(workspaceID: workspaceID, surfaceID: surfaceID)
         recordDecision(
             id: id,
@@ -1402,7 +1495,7 @@ final class GlobalChatController {
         var updated = history
         remember(id, in: &updated)
         updated.deliveries[id] = .sent
-        guard store(updated) else { return .failure(.storage) }
+        guard store(updated, durable: true) else { return .failure(.storage) }
         Task { await self.run(task, github: nil, providerOverride: provider, allowsTasks: allowsTasks) }
         return .snapshot(snapshot())
     }
@@ -1423,7 +1516,7 @@ final class GlobalChatController {
         var updated = history
         remember(task.id, in: &updated)
         updated.deliveries[task.id] = .sent
-        guard store(updated) else { return .failure(.storage) }
+        guard store(updated, durable: true) else { return .failure(.storage) }
         cards.settle(task.id, as: .answered(choice: "start"))
         recordDecision(
             id: task.id,
@@ -1935,12 +2028,25 @@ final class GlobalChatController {
         return Array(results.sorted { $0.updatedAt > $1.updatedAt }.prefix(16))
     }
 
-    private func store(_ state: History, completing previous: History? = nil) -> Bool {
+    /// Callers about to send keys or launch work require proof of the write before the side effect.
+    /// A completed reply is already in memory and can wait for the serial writer without blocking the UI.
+    private func store(_ state: History, completing previous: History? = nil, durable: Bool = false) -> Bool {
         // History unreadable at launch is still on disk; any save would replace it with an empty conversation.
         guard !storage.gatesRequests else { return false }
         var updated = state
+        if firstUnconfirmedTurn == nil { firstUnconfirmedTurn = previous?.interruptedTurn }
+        let protectedTurn = firstUnconfirmedTurn ?? updated.interruptedTurn
         if updated.messages.count > Self.maximumRetainedMessages {
-            updated.messages = Array(updated.messages.suffix(Self.maximumRetainedMessages))
+            let cut = updated.messages.count - Self.maximumRetainedMessages
+            let protected = updated.messages.firstIndex { $0.id == protectedTurn } ?? cut
+            // If disk writes stall, refuse new messages before they displace an unsaved reply.
+            // A provider already in progress may still finish its reply and accompanying note.
+            if cut > protected, previous == nil, updated.messages.count > history.messages.count {
+                storage.saveFailed()
+                enqueueSnapshot(history, protecting: firstUnconfirmedTurn)
+                return false
+            }
+            updated.messages.removeFirst(min(cut, protected))
             if let mark = updated.clearedThrough, !updated.messages.contains(where: { $0.id == mark }) {
                 updated.clearedThrough = nil
             }
@@ -1949,9 +2055,48 @@ final class GlobalChatController {
         updated.operations = Array(updated.operations.suffix(1_024))
         let retained = Set(updated.operations)
         updated.deliveries = updated.deliveries.filter { retained.contains($0.key) }
-        guard let saved = Self.persist(updated, completing: previous, storage: &storage, write: enqueueHistoryWrite) else { return false }
-        history = saved
+        if durable {
+            writeGeneration &+= 1
+            var dropped = Set<UUID>()
+            guard let saved = Self.persist(updated, completing: previous, storage: &storage, write: {
+                dropped = try historyWriter.writeSynchronously($0, protecting: protectedTurn)
+            }) else {
+                storage.saveFailed()
+                return false
+            }
+            firstUnconfirmedTurn = nil
+            history = Self.dropping(dropped, from: saved)
+            return true
+        }
+        // Unsaved replies stay in memory, so every later save carries them until one reaches disk.
+        let merged = Self.mergingPending(storage.pendingTurns, into: updated)
+        history = merged
+        enqueueSnapshot(merged, protecting: protectedTurn)
         return true
+    }
+
+    private func enqueueSnapshot(_ snapshot: History, protecting turn: UUID?) {
+        writeGeneration &+= 1
+        historyWriter.enqueue(snapshot, generation: writeGeneration, protecting: turn) { [weak self] generation, dropped in
+            Task { @MainActor [weak self] in self?.finishWrite(generation, dropped: dropped) }
+        }
+    }
+
+    private func finishWrite(_ generation: UInt64, dropped: Set<UUID>?) {
+        guard generation == writeGeneration else { return }
+        guard let dropped else {
+            storage.saveFailed()
+            return
+        }
+        firstUnconfirmedTurn = nil
+        if !dropped.isEmpty { history = Self.dropping(dropped, from: history) }
+        storage.saveSucceeded()
+    }
+
+    /// Finishes queued writes before the app quits, giving unsaved replies one more attempt.
+    private func flushHistory() {
+        if !storage.pendingTurns.isEmpty { _ = store(history, durable: true) }
+        historyWriter.flush()
     }
 
     nonisolated static func persist(
@@ -1959,19 +2104,7 @@ final class GlobalChatController {
         storage: inout GlobalChatStorageHealth, write: (History) throws -> Void
     ) -> History? {
         let pending = storage.pendingTurns
-        var updated = mergingReplies(storage.pendingReplies, into: history)
-        if let completed = pending.first(where: { $0.id == history.interruptedTurn }),
-           history.sessionID == completed.previousSessionID,
-           history.providerRevision == completed.previousProviderRevision {
-            updated = answered(updated, by: completed.provider)
-            updated.sessionID = completed.sessionID
-            if updated.sessionID == nil {
-                updated.frozenPrefix = nil
-                updated.frozenPrefixHash = nil
-            }
-            updated.interruptedTurn = nil
-            updated.handoff = ""
-        }
+        let updated = mergingPending(pending, into: history)
         do {
             do {
                 try write(updated)
@@ -1998,6 +2131,26 @@ final class GlobalChatController {
         }
     }
 
+    /// `history` with the unsaved replies, and the completion of their turn while that turn still owns the session.
+    private nonisolated static func mergingPending(
+        _ pending: [GlobalChatStorageHealth.PendingTurn], into history: History
+    ) -> History {
+        var updated = mergingReplies(pending.flatMap(\.messages), into: history)
+        if let completed = pending.first(where: { $0.id == history.interruptedTurn }),
+           history.sessionID == completed.previousSessionID,
+           history.providerRevision == completed.previousProviderRevision {
+            updated = answered(updated, by: completed.provider)
+            updated.sessionID = completed.sessionID
+            if updated.sessionID == nil {
+                updated.frozenPrefix = nil
+                updated.frozenPrefixHash = nil
+            }
+            updated.interruptedTurn = nil
+            updated.handoff = ""
+        }
+        return updated
+    }
+
     private nonisolated static func mergingReplies(_ replies: [GlobalChatMessage], into history: History) -> History {
         guard !replies.isEmpty else { return history }
         var updated = history
@@ -2009,37 +2162,44 @@ final class GlobalChatController {
         return updated
     }
 
-    private func enqueueHistoryWrite(_ updated: History) throws {
-        let shouldDispatch = historyWriteState.withLock { state -> Bool in
-            state.pending = updated
-            guard !state.scheduled else { return false }
-            state.scheduled = true
-            return true
-        }
-        guard shouldDispatch else { return }
-        let directory = self.directory
-        let historyFile = self.historyFile
-        let writeState = self.historyWriteState
-        historyWriteQueue.async {
-            while true {
-                let next = writeState.withLock { state -> History? in
-                    if let pending = state.pending {
-                        state.pending = nil
-                        return pending
-                    }
-                    state.scheduled = false
-                    return nil
-                }
-                guard let next else { return }
-                try? Self.writeHistoryToDisk(next, directory: directory, historyFile: historyFile)
-            }
-        }
+    private nonisolated static func dropping(_ ids: Set<UUID>, from history: History) -> History {
+        var updated = history
+        updated.messages.removeAll { ids.contains($0.id) }
+        if let mark = updated.clearedThrough, ids.contains(mark) { updated.clearedThrough = nil }
+        return updated
     }
 
-    private nonisolated static func writeHistoryToDisk(_ updated: History, directory: URL, historyFile: URL) throws {
+    /// The newest history that encodes within `limit` bytes, leaving out the oldest messages first. The latest
+    /// message, and everything from an unanswered turn on, is never left out: when those don't fit, the save fails.
+    nonisolated static func encodedHistory(
+        _ history: History, limit: Int = maximumHistoryBytes, protecting turn: UUID? = nil
+    ) throws -> (data: Data, dropped: Set<UUID>) {
+        let encoder = JSONEncoder()
+        var kept = history
+        var dropped = Set<UUID>()
+        var data = try encoder.encode(kept)
+        while data.count > limit {
+            let protected = kept.messages.firstIndex { $0.id == turn || $0.id == kept.interruptedTurn } ?? kept.messages.count - 1
+            var excess = data.count - limit
+            var cut = 0
+            while cut < protected, excess > 0 {
+                excess -= try encoder.encode(kept.messages[cut]).count + 1
+                cut += 1
+            }
+            guard cut > 0 else { throw StorageError.archiveRequired }
+            let ids = Set(kept.messages.prefix(cut).map(\.id))
+            dropped.formUnion(ids)
+            kept = dropping(ids, from: kept)
+            data = try encoder.encode(kept)
+        }
+        return (data, dropped)
+    }
+
+    private nonisolated static func writeHistoryToDisk(
+        _ updated: History, directory: URL, historyFile: URL, protecting turn: UUID?
+    ) throws -> Set<UUID> {
         try prepareStorage(directory)
-        let encoded = try JSONEncoder().encode(updated)
-        guard encoded.count <= maximumHistoryBytes else { throw StorageError.archiveRequired }
+        let (encoded, dropped) = try encodedHistory(updated, protecting: turn)
         let staged = directory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: staged) }
         guard FileManager.default.createFile(atPath: staged.path, contents: encoded, attributes: [.posixPermissions: 0o600]) else {
@@ -2051,6 +2211,7 @@ final class GlobalChatController {
         } else {
             try FileManager.default.moveItem(at: staged, to: historyFile)
         }
+        return dropped
     }
 
     private nonisolated static func prepareStorage(_ directory: URL) throws {
