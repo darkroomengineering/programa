@@ -178,18 +178,29 @@ struct Output {
 
 impl Output {
     fn push(&mut self, bytes: &[u8]) {
-        self.replay.extend(bytes);
-        if self.replay.len() > MAX_REPLAY {
-            // Drop whole lines from the front, so the replay starts at a line, not mid-sequence.
-            let excess = self.replay.len() - MAX_REPLAY;
+        // Trim before appending so crossing the limit never doubles a full deque.
+        let mut incoming = bytes;
+        if self.replay.len() + bytes.len() > MAX_REPLAY {
+            let excess = self.replay.len() + bytes.len() - MAX_REPLAY;
+            // The first line boundary in the retained window may be in the new chunk.
             let cut = self
                 .replay
                 .iter()
+                .chain(bytes)
                 .skip(excess)
                 .position(|&byte| byte == b'\n')
                 .map_or(excess, |offset| excess + offset + 1);
-            self.replay.drain(..cut.min(self.replay.len()));
+            let old = cut.min(self.replay.len());
+            self.replay.drain(..old);
+            incoming = &bytes[cut - old..];
         }
+        let needed = self.replay.len() + incoming.len();
+        if needed > self.replay.capacity() {
+            // Irregular read sizes can otherwise grow the allocation past MAX_REPLAY.
+            self.replay
+                .reserve_exact(needed.next_power_of_two() - self.replay.len());
+        }
+        self.replay.extend(incoming);
         if let Some(client) = self.client.as_mut() {
             if client.write_all(bytes).is_err() {
                 self.client = None;
@@ -405,12 +416,13 @@ fn handle_connection(stream: File, sessions: &Sessions, token: &str) -> io::Resu
 /// all under the output lock so nothing is missed or sent twice. An earlier app's channel closes.
 fn attach(hosted: &Hosted, mut stream: File) -> io::Result<()> {
     let mut output = lock(&hosted.output);
-    let replay: Vec<u8> = output.replay.iter().copied().collect();
     answer(
         &mut stream,
-        json!({ "ok": true, "pid": hosted.session.shell_pid, "replay": replay.len() }),
+        json!({ "ok": true, "pid": hosted.session.shell_pid, "replay": output.replay.len() }),
     )?;
-    stream.write_all(&replay)?;
+    let (first, second) = output.replay.as_slices();
+    stream.write_all(first)?;
+    stream.write_all(second)?;
     output.client = Some(stream);
     Ok(())
 }
@@ -435,6 +447,40 @@ mod tests {
             self.reads += 1;
             self.inner.read(buf)
         }
+    }
+
+    #[test]
+    fn replay_capacity_stays_bounded_after_wrapping() {
+        let mut output = Output::default();
+        let block = [b'a'; 65536];
+        for _ in 0..MAX_REPLAY / block.len() {
+            output.push(&block);
+        }
+        output.push(b"xyz");
+        assert_eq!(output.replay.len(), MAX_REPLAY);
+        assert!(output
+            .replay
+            .iter()
+            .take(MAX_REPLAY - 3)
+            .all(|&b| b == b'a'));
+        assert!(output.replay.iter().rev().copied().take(3).eq(*b"zyx"));
+        assert!(
+            output.replay.capacity() <= MAX_REPLAY,
+            "retained {} bytes for {} replay bytes",
+            output.replay.capacity(),
+            output.replay.len()
+        );
+    }
+
+    #[test]
+    fn oversized_replay_discards_the_partial_line_in_the_new_chunk() {
+        let mut output = Output::default();
+        output.push(b"prior output");
+        let mut chunk = vec![b'x'; MAX_REPLAY + 1];
+        chunk.extend_from_slice(b"\nnext\x00\xff");
+        output.push(&chunk);
+        assert!(output.replay.iter().copied().eq(*b"next\x00\xff"));
+        assert!(output.replay.capacity() <= MAX_REPLAY);
     }
 
     #[test]
