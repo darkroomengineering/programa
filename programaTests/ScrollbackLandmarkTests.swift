@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import XCTest
@@ -11,6 +12,37 @@ import XCTest
 @MainActor
 final class ScrollbackLandmarkTests: XCTestCase {
     private let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+    func testHostedOverlaysAppearOnDemandAndKeepTheRailAboveTheMarker() throws {
+        _ = NSApplication.shared
+        let terminal = TerminalSurface(tabId: UUID(), context: GHOSTTY_SURFACE_CONTEXT_SPLIT, configTemplate: nil)
+        let host = terminal.hostedView
+        host.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+        host.layoutSubtreeIfNeeded()
+        let store = terminal.scrollbackLandmarks
+        store.setViewing(true)
+        store.updateScrollbar(total: 100, offset: 60, len: 40)
+        XCTAssertFalse(host.subviews.contains { $0 is ScrollbackLandmarkRailView })
+        XCTAssertFalse(host.subviews.contains { $0 is ScrollbackNewSinceOverlayView })
+
+        store.record(kind: .userPrompt, row: 65, title: "Prompt")
+        let rail = try XCTUnwrap(host.subviews.first { $0 is ScrollbackLandmarkRailView })
+        XCTAssertFalse(rail.isHidden)
+        XCTAssertGreaterThan(rail.frame.height, 0)
+        XCTAssertFalse(host.subviews.contains { $0 is ScrollbackNewSinceOverlayView })
+
+        store.setViewing(false)
+        store.updateScrollbar(total: 150, offset: 110, len: 40)
+        store.setViewing(true)
+        let marker = try XCTUnwrap(host.subviews.first { $0 is ScrollbackNewSinceOverlayView })
+        XCTAssertFalse(marker.isHidden)
+        XCTAssertLessThan(try XCTUnwrap(host.subviews.firstIndex(of: marker)), try XCTUnwrap(host.subviews.firstIndex(of: rail)))
+        store.noteUserInput()
+        XCTAssertTrue(marker.isHidden)
+        XCTAssertFalse(rail.isHidden)
+        store.reset()
+        XCTAssertTrue(rail.isHidden)
+    }
 
     // MARK: - Kind classification
 
