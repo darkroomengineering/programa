@@ -155,8 +155,8 @@ final class GhosttySurfaceScrollView: NSView {
     private var searchOverlayMutationGeneration: UInt64 = 0
     private var agentInterruptedBannerHostingView: NSHostingView<AgentInterruptedBanner>?
     private var agentInterruptedBannerAction: ((AgentInterruptedBannerAction) -> Void)?
-    private let landmarkRailView = ScrollbackLandmarkRailView(frame: .zero)
-    private let newSinceOverlayView = ScrollbackNewSinceOverlayView(frame: .zero)
+    private var landmarkRailView: ScrollbackLandmarkRailView?
+    private var newSinceOverlayView: ScrollbackNewSinceOverlayView?
     private weak var landmarkStore: ScrollbackLandmarkStore?
     private var lastJumpedLandmark: (row: UInt64, targetTopRow: UInt64)?
 #if DEBUG
@@ -538,21 +538,6 @@ final class GhosttySurfaceScrollView: NSView {
         // Hidden while idle so the shadowed layer is not composited at opacity 0.
         flashOverlayView.isHidden = true
         addSubview(flashOverlayView)
-        // Scrollback landmarks & "New since" overlays live in the AppKit portal layer,
-        // below the keyboard badge, searchOverlayHostingView, and
-        // agentInterruptedBannerHostingView.
-        addSubview(newSinceOverlayView)
-        addSubview(landmarkRailView)
-        landmarkRailView.attachPreviewLens(to: self)
-        landmarkRailView.onJumpToLandmark = { [weak self] landmark in
-            self?.jumpToLandmark(landmark)
-        }
-        newSinceOverlayView.onJumpToNewSince = { [weak self] row in
-            self?.jumpToRow(row, pulseLandmarkID: ScrollbackLandmarkStore.newSinceLandmarkID)
-        }
-        newSinceOverlayView.onDismiss = { [weak self] in
-            self?.landmarkStore?.dismissCatchUpMarker()
-        }
 
         scrollView.contentView.postsBoundsChangedNotifications = true
         observers.append(NotificationCenter.default.addObserver(
@@ -3040,7 +3025,7 @@ final class GhosttySurfaceScrollView: NSView {
         lastJumpedLandmark = (row: row, targetTopRow: topRow)
         scrollToRow(topRow)
         if let pulseLandmarkID {
-            landmarkRailView.pulse(for: pulseLandmarkID)
+            landmarkRailView?.pulse(for: pulseLandmarkID)
         }
     }
 
@@ -3070,31 +3055,59 @@ final class GhosttySurfaceScrollView: NSView {
     }
 
     private func layoutLandmarkOverlays() {
-        _ = setFrameIfNeeded(newSinceOverlayView, to: scrollView.frame)
+        if let newSinceOverlayView {
+            _ = setFrameIfNeeded(newSinceOverlayView, to: scrollView.frame)
+        }
+        if let landmarkRailView {
+            _ = setFrameIfNeeded(landmarkRailView, to: landmarkRailFrame())
+        }
+    }
 
+    private func landmarkRailFrame() -> NSRect {
         let railWidth = ScrollbackLandmarkRailView.railWidth
         let trailingMargin: CGFloat = 4
         let bottomInset: CGFloat = 6
         let topInset = landmarkTopOverlayInset() + 6
         let railHeight = max(0, bounds.height - topInset - bottomInset)
         let railX = max(bounds.minX, bounds.maxX - railWidth - trailingMargin)
-        let railFrame = NSRect(
+        return NSRect(
             x: railX,
             y: bounds.minY + bottomInset,
             width: railWidth,
             height: railHeight
         )
-        _ = setFrameIfNeeded(landmarkRailView, to: railFrame)
     }
 
     private func refreshLandmarkOverlays(pulse: Bool) {
         guard let store = landmarkStore else {
-            landmarkRailView.isHidden = true
-            newSinceOverlayView.isHidden = true
+            landmarkRailView?.isHidden = true
+            newSinceOverlayView?.isHidden = true
             return
         }
-        landmarkRailView.update(store: store, pulse: pulse)
-        newSinceOverlayView.update(
+        // Keep the marker below the rail and both below search and keyboard chrome,
+        // regardless of which overlay the terminal needs first.
+        if newSinceOverlayView == nil, store.catchUpState.isShowingMarker {
+            let overlay = ScrollbackNewSinceOverlayView(frame: scrollView.frame)
+            overlay.onJumpToNewSince = { [weak self] row in
+                self?.jumpToRow(row, pulseLandmarkID: ScrollbackLandmarkStore.newSinceLandmarkID)
+            }
+            overlay.onDismiss = { [weak self] in
+                self?.landmarkStore?.dismissCatchUpMarker()
+            }
+            newSinceOverlayView = overlay
+            addSubview(overlay, positioned: .above, relativeTo: flashOverlayView)
+        }
+        if landmarkRailView == nil, store.isOverflowing, store.hasAnyDisplayLandmarks {
+            let rail = ScrollbackLandmarkRailView(frame: landmarkRailFrame())
+            rail.onJumpToLandmark = { [weak self] landmark in
+                self?.jumpToLandmark(landmark)
+            }
+            landmarkRailView = rail
+            addSubview(rail, positioned: .above, relativeTo: newSinceOverlayView ?? flashOverlayView)
+            rail.attachPreviewLens(to: self)
+        }
+        landmarkRailView?.update(store: store, pulse: pulse)
+        newSinceOverlayView?.update(
             store: store,
             cellHeight: surfaceView.cellSize.height,
             topInset: landmarkTopOverlayInset()
