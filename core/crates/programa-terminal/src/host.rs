@@ -438,6 +438,36 @@ mod tests {
     }
 
     #[test]
+    fn replay_capacity_stays_bounded_after_wrapping() {
+        let mut output = Output::default();
+        let block = [b'a'; 65536];
+        for _ in 0..MAX_REPLAY / block.len() {
+            output.push(&block);
+        }
+        output.push(b"xyz");
+        assert_eq!(output.replay.len(), MAX_REPLAY);
+        assert!(output.replay.iter().take(MAX_REPLAY - 3).all(|&b| b == b'a'));
+        assert!(output.replay.iter().rev().copied().take(3).eq(*b"zyx"));
+        assert!(
+            output.replay.capacity() <= MAX_REPLAY,
+            "retained {} bytes for {} replay bytes",
+            output.replay.capacity(),
+            output.replay.len()
+        );
+    }
+
+    #[test]
+    fn oversized_replay_discards_the_partial_line_in_the_new_chunk() {
+        let mut output = Output::default();
+        output.push(b"prior output");
+        let mut chunk = vec![b'x'; MAX_REPLAY + 1];
+        chunk.extend_from_slice(b"\nnext\x00\xff");
+        output.push(&chunk);
+        assert!(output.replay.iter().copied().eq(*b"next\x00\xff"));
+        assert!(output.replay.capacity() <= MAX_REPLAY);
+    }
+
+    #[test]
     fn the_replay_keeps_the_newest_output_from_a_line_start() {
         let mut output = Output::default();
         let line = "x".repeat(1023) + "\n";
