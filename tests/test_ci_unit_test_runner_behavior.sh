@@ -394,6 +394,22 @@ EOF
   fi
 }
 
+test_shell_directory_reports_before_xctest_results() {
+  local cwd=$'\033]7;kitty-shell-cwd://host/dir\007' log counts failures
+  log="$(printf '%s\n' \
+    "Test Case 'Suite.testDone' started." \
+    "$cwd$cwd Test Case 'Suite.testIgnored' failed." \
+    "${cwd}${cwd}Test Case 'Suite.testDone' passed (0.1 seconds)." \
+    "${cwd}Test Case 'Suite.testBroken' failed (0.1 seconds)." \
+    "unrelated output: Test Case 'Suite.testPayload' failed.")"
+  counts="$(LC_ALL=C awk -f "$ROOT_DIR/scripts/ci-unit-test-counts.awk" <<<"$log")"
+  failures="$(LC_ALL=C awk -f "$ROOT_DIR/scripts/ci-unit-test-failures.awk" <<<"$log")"
+  [[ "$counts" == 'Last XCTest pass (log records) started=1 passed=1 failed=1 skipped=0' ]] ||
+    fail "count results immediately following directory reports"
+  [[ "$failures" == $'### Failed tests (first 50)\n\n    Suite.testBroken' ]] ||
+    fail "ignore directory reports without treating arbitrary output as test results"
+}
+
 test_retries_one_real_swiftpm_resolution_failure() {
   run_scenario swiftpm-once
   if [[ "$SCENARIO_STATUS" -ne 0 ]]; then
@@ -685,6 +701,7 @@ test_progress_preserves_output_and_failure
 test_stopped_shard_requires_completed_results
 test_failure_counts_omit_test_names_and_payloads
 test_timed_out_pass_names_the_unfinished_test
+test_shell_directory_reports_before_xctest_results
 test_retries_one_real_swiftpm_resolution_failure
 test_does_not_retry_ordinary_xctest_failure
 test_propagates_deterministic_expected_failure
