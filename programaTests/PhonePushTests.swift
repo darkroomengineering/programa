@@ -54,10 +54,23 @@ final class PhonePushTests: XCTestCase {
     }
 
     func testSummaryKeepsShortQuestionsAndCutsLongOnes() {
-        XCTAssertEqual(PhonePushText.summary("Use A/B testing?"), "Use A/B testing?")
+        XCTAssertEqual(PhonePushText.summary("Use A/B testing?"), "Use … testing?")
+        XCTAssertEqual(PhonePushText.summary("Ready to publish?"), "Ready to publish?")
         let long = PhonePushText.summary(String(repeating: "word ", count: 80))
         XCTAssertEqual(long.count, PhonePushText.summaryLimit)
         XCTAssertTrue(long.hasSuffix("…"))
+    }
+
+    func testPhoneAlertHidesWorkspaceAndAgentPathsAndQuestionFilenames() {
+        XCTAssertEqual(PhonePushText.title(workspace: "team/payroll", agent: "Claude"), "… · Claude")
+        XCTAssertEqual(PhonePushText.title(workspace: "Team", agent: "a/b"), "Team · …")
+        let prompt = GlobalChatPrompt(id: UUID(), kind: .question, text: "Open Payroll.pdf or 'My Records/.env' now?")
+        XCTAssertEqual(PhonePushText.body(for: prompt), "Open … or … now?")
+        XCTAssertEqual(prompt.text, "Open Payroll.pdf or 'My Records/.env' now?")
+        XCTAssertEqual(PhonePushText.summary("Run with TOKEN=hunter2 then quit"), "Run with … then quit")
+        let secret = "sk-abcdefghijklmn"
+        let request = GlobalChatPrompt(id: UUID(), kind: .permission, text: "", request: ApprovalRequest(tool: secret))
+        XCTAssertFalse(PhonePushText.body(for: request).contains(secret))
     }
 
     func testPermissionBodyNamesTheToolButNotTheCommand() {
