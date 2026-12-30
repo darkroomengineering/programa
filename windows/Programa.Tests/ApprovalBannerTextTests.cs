@@ -27,7 +27,8 @@ public sealed class ApprovalBannerTextTests
     [TestMethod]
     public void AFileApprovalNamesNoPath()
     {
-        Assert.AreEqual("Permission to use Edit on App.cs", ApprovalBannerText.HidingPaths("Permission to use Edit on App.cs"));
+        Assert.AreEqual("Permission to use Edit on <path>", ApprovalBannerText.HidingPaths("Permission to use Edit on App.cs"));
+        Assert.AreEqual("Permission to use Edit on <path>", ApprovalBannerText.HidingPaths("Permission to use Edit on Makefile"));
         Assert.AreEqual("Permission to use Edit on <path>", ApprovalBannerText.HidingPaths(@"Permission to use Edit on Sources\Confidential Acquisition.pdf"));
         Assert.AreEqual("Review Bob's <path> Permission to run: cat <path>", ApprovalBannerText.HidingPaths("Review Bob's Sources/App.cs: Permission to run: cat a/b"));
         Assert.AreEqual("denied: <path>\nline two", ApprovalBannerText.HidingPathsInOutput("denied: \"C:\\My Files\\a.txt\"\nline two"));
@@ -45,9 +46,26 @@ public sealed class ApprovalBannerTextTests
     }
 
     [TestMethod]
-    public void ThePanelKeepsThePath()
+    public void ThePanelKeepsThePathsHiddenInTheToast()
     {
-        var posted = new NotificationCenter().Post("w1", "s1", "Claude Code", "Permission to run: cat a/b", toast: true, approval: true);
+        var posted = new NotificationCenter().Post("w1", "s1", "team/private", "Permission to run: cat a/b", toast: true);
+        var toast = posted.ForToast();
+        Assert.AreEqual("<path>", toast.Title);
+        Assert.AreEqual("Permission to run: cat <path>", toast.Body);
+        Assert.AreEqual("team/private", posted.Title);
         Assert.AreEqual("Permission to run: cat a/b", posted.Body);
+    }
+
+    [TestMethod]
+    [DataRow("Open Payroll.pdf or .env?", "Open <path> or <path>")]
+    [DataRow(@"Built ""C:\My Files\Plan.txt"" today", "Built <path> today")]
+    [DataRow("Bob's 'Secret Folder/Plan' is ready.", "Bob's <path> is ready.")]
+    [DataRow("It's ready. Version 3.2", "It's ready. Version 3.2")]
+    public void QuestionsAndCompletionsHideFiles(string body, string shown)
+    {
+        var posted = new NotificationCenter().Post("w1", "s1", "Payroll.pdf", body, toast: true);
+        Assert.AreEqual("<path>", posted.ForToast().Title);
+        Assert.AreEqual(shown, posted.ForToast().Body);
+        Assert.AreEqual(body, posted.Body);
     }
 }
