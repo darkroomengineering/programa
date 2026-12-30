@@ -1204,8 +1204,10 @@ enum SessionPersistenceStore {
                 return false
             }
             if let scrollback = terminal.scrollback {
-                guard scrollback.count <= SessionPersistencePolicy.maxScrollbackCharactersPerTerminal,
-                      scrollback.utf8.count <= SessionPersistencePolicy.maxScrollbackCharactersPerTerminal * 4 else {
+                let limit = SessionPersistencePolicy.maxScrollbackCharactersPerTerminal
+                let bytes = scrollback.utf8.count
+                // Every character uses at least one byte. Count graphemes only if bytes alone cannot decide.
+                guard bytes <= limit * 4, bytes <= limit || scrollback.count <= limit else {
                     return false
                 }
             }
