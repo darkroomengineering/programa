@@ -65,14 +65,22 @@ final class PhoneRemovalTests: XCTestCase {
 
     private func open(_ request: MobileChatRequest, on connection: Connection) async throws -> BiStream {
         let stream = try await connection.openBi()
-        let writer = stream.send()
-        try await writer.writeAll(buf: JSONEncoder().encode(request))
-        try await writer.finish()
+        try await write(request, to: stream)
         return stream
     }
 
+    private func write(_ request: MobileChatRequest, to stream: BiStream) async throws {
+        let writer = stream.send()
+        try await writer.writeAll(buf: JSONEncoder().encode(request))
+        try await writer.finish()
+    }
+
     private func answer(to request: MobileChatRequest, on connection: Connection) async throws -> MobileChatResponse {
-        let stream = try await open(request, on: connection)
+        try await answer(to: request, on: connection.openBi())
+    }
+
+    private func answer(to request: MobileChatRequest, on stream: BiStream) async throws -> MobileChatResponse {
+        try await write(request, to: stream)
         let body = try await stream.recv().readToEnd(sizeLimit: UInt32(MobileChatWire.maximumResponseBytes))
         return try JSONDecoder().decode(MobileChatResponse.self, from: body)
     }
@@ -161,7 +169,6 @@ final class PhoneRemovalTests: XCTestCase {
         let token = try await mac.host.openInvitation()
         let pairing = try await invited.connect(addr: mac.address, alpn: MobileChatWire.alpn)
         let pending = try await pairing.openBi()
-        defer { withExtendedLifetime(pending) {} }
 
         let refused = try await stranger.connect(addr: mac.address, alpn: MobileChatWire.alpn)
         guard case .failure(.unauthorized) = try await answer(to: .list, on: refused) else {
@@ -171,7 +178,7 @@ final class PhoneRemovalTests: XCTestCase {
         XCTAssertTrue(MobileChatWire.saysAccessRemoved(farewell), farewell)
         XCTAssertEqual(mac.work.withLock { $0 }, 0)
 
-        guard case .paired = try await answer(to: .pair(code: token, deviceName: "Phone"), on: pairing) else {
+        guard case .paired = try await answer(to: .pair(code: token, deviceName: "Phone"), on: pending) else {
             return XCTFail("the invited phone could not pair")
         }
         guard case .snapshot = try await answer(to: .list, on: pairing) else {
