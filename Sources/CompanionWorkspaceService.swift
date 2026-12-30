@@ -318,7 +318,8 @@ final class CompanionWorkspaceService {
             PortsHubStore.shared.workspaceSnapshot().map { ($0.workspaceId, $0.rows) },
             uniquingKeysWith: { first, _ in first }
         )
-        let configuredRepos = adapter.configuredRepositories()
+        // Resolve each checkout once for this snapshot. A later request may see a relinked checkout.
+        let configuredRepos = adapter.configuredRepositories().map(ConfiguredRepository.init)
 
         let liveWorkspaces = Self.orderedVisibleWorkspaces(excludingPrivate: workspaces)
         var remoteWorkspaces: [RemoteWorkspace] = []
@@ -398,18 +399,30 @@ final class CompanionWorkspaceService {
         )
     }
 
+    private struct ConfiguredRepository {
+        let configuration: MobileChatRepositoryConfiguration
+        let path: String
+        let prefix: String
+
+        init(_ configuration: MobileChatRepositoryConfiguration) {
+            self.configuration = configuration
+            path = configuration.checkout.standardizedFileURL.resolvingSymlinksInPath().path
+            prefix = path + "/"
+        }
+    }
+
     private func buildRepositoryList(
-        configured: [MobileChatRepositoryConfiguration],
+        configured: [ConfiguredRepository],
         openRepoPaths: [URL]
     ) -> [RemoteRepository] {
         var result: [RemoteRepository] = []
         var seenPaths = Set<String>()
         for repo in configured {
-            let path = repo.checkout.standardizedFileURL.resolvingSymlinksInPath().path
+            let path = repo.path
             guard seenPaths.insert(path).inserted else { continue }
             result.append(RemoteRepository(
-                id: repo.id,
-                name: repo.name,
+                id: repo.configuration.id,
+                name: repo.configuration.name,
                 displayPath: (path as NSString).abbreviatingWithTildeInPath,
                 source: .configured,
                 defaultBranch: nil
@@ -1223,7 +1236,7 @@ final class CompanionWorkspaceService {
     }
 
     private static func liveOpenWorkspacePaths() -> [URL] {
-        let configured = MobileChatCompanionModel.shared.taskRepositories
+        let configured = MobileChatCompanionModel.shared.taskRepositories.lazy.map(ConfiguredRepository.init)
         return orderedVisibleWorkspaces(excludingPrivate: GlobalWorkspaceAccess.shared).compactMap { workspace in
             guard let path = fastRepoRoot(for: workspace, configured: configured)
                 ?? (workspace.currentDirectory.hasPrefix("/") ? workspace.currentDirectory : nil) else { return nil }
@@ -1233,7 +1246,8 @@ final class CompanionWorkspaceService {
 
     private static func liveWorkspaceDirectory(for workspaceID: UUID) -> String? {
         guard let (workspace, _) = liveWorkspace(for: workspaceID) else { return nil }
-        if let root = fastRepoRoot(for: workspace, configured: MobileChatCompanionModel.shared.taskRepositories) {
+        let configured = MobileChatCompanionModel.shared.taskRepositories.lazy.map(ConfiguredRepository.init)
+        if let root = fastRepoRoot(for: workspace, configured: configured) {
             return root
         }
         return workspace.currentDirectory.hasPrefix("/") ? workspace.currentDirectory : nil
@@ -1402,7 +1416,7 @@ final class CompanionWorkspaceService {
 
     private static func fastRepoRoot(
         for workspace: Workspace,
-        configured: [MobileChatRepositoryConfiguration]
+        configured: some Sequence<ConfiguredRepository>
     ) -> String? {
         if let folderRoot = workspace.worktreeRole.folderRepoRoot, !folderRoot.isEmpty {
             return folderRoot
@@ -1415,11 +1429,9 @@ final class CompanionWorkspaceService {
         let dir = workspace.currentDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
         guard dir.hasPrefix("/") else { return nil }
         let resolved = URL(fileURLWithPath: dir, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
-        if let match = configured.first(where: {
-            let repoPath = $0.checkout.standardizedFileURL.resolvingSymlinksInPath().path
-            return resolved.path == repoPath || resolved.path.hasPrefix(repoPath + "/")
-        }) {
-            return match.checkout.path
+        let path = resolved.path
+        if let match = configured.first(where: { path == $0.path || path.hasPrefix($0.prefix) }) {
+            return match.configuration.checkout.path
         }
         var current = resolved
         for _ in 0..<6 {
