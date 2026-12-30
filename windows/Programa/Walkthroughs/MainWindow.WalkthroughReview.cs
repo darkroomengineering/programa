@@ -255,7 +255,8 @@ public sealed partial class MainWindow
         await WalkthroughReach(run, node => ReferenceEquals(node, refresh), panel, refresh, "Refresh", backwards: true);
         await run.Press(VirtualKey.Enter);
         run.Assert("Refresh reads the new revision", await WalkthroughRun.Until(() => !ReferenceEquals(panel.Snapshot, snapshot), 15000));
-        if (await WalkthroughOpenHistory(run, panel, "after the fix") is not { } revised) return;
+        // Refresh publishes the snapshot before the checkpoint lookup and panel rebuild finish.
+        if (await WalkthroughOpenHistory(run, panel, "after the fix", replacing: reopened) is not { } revised) return;
         var revisedButtons = WalkthroughFindingButtons(run, revised);
         var revisedNames = new[]
         {
@@ -366,12 +367,13 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Tabs to the Review history header, opens it with Space, picks Claude with Enter and waits for the list.</summary>
-    private async Task<Expander?> WalkthroughOpenHistory(WalkthroughRun run, ReviewPanel panel, string label)
+    private async Task<Expander?> WalkthroughOpenHistory(WalkthroughRun run, ReviewPanel panel, string label, Expander? replacing = null)
     {
         run.Begin($"open review history ({label})");
         var title = Localizer.Get("ReviewHistoryTitle");
-        var expander = await WalkthroughRun.Until(() => run.Find<Expander>(panel).Any(item => item.Header as string == title), 10000)
-            ? run.Find<Expander>(panel).First(item => item.Header as string == title) : null;
+        Expander? expander = null;
+        await WalkthroughRun.Until(() => (expander = run.Find<Expander>(panel).FirstOrDefault(item =>
+            item.IsLoaded && !ReferenceEquals(item, replacing) && item.Header as string == title)) is not null, 10000);
         if (expander is null) { run.Assert("Review history section", false, title, "missing"); return null; }
         run.Equal("the section's accessible name", title, WalkthroughRun.Name(expander));
         if (run.Named<Button>(Localizer.Get("CompanionRefresh"), panel) is { } refresh && !WalkthroughInside(run.Focused, panel))
