@@ -293,9 +293,17 @@ actor MobileChatHost: MobileChatHosting {
                 end(connection)
                 return
             }
-            connections[id] = connection
             let peerID = connection.remoteId().description
             let mayPair = identity.peer == nil && (invitation?.expires ?? .now) > .now
+            // A pairing retry replaces this phone's stalled attempt without reporting a revocation.
+            if mayPair, let (previousID, previous) = connections.first(where: {
+                admissions.contains($0.key) && $0.value.remoteId().description == peerID
+            }) {
+                admissions.remove(previousID)
+                connections.removeValue(forKey: previousID)
+                try? previous.close(errorCode: 0, reason: Data())
+            }
+            connections[id] = connection
             guard isAuthorized(peerID) || mayPair else { return }
             try connection.setMaxConcurrentBiStreams(count: 8)
             var isFirstStream = true
