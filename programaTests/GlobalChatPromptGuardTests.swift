@@ -170,6 +170,7 @@ final class GlobalChatAnswerDraftTests: XCTestCase {
     /// Runs `body` with a live approval in a real workspace the phone can reach. `before` runs before the agent reports it.
     private func withApproval(
         _ text: String = "Permission to run: ls -la",
+        provider: String = "claude-code",
         before: (TerminalSurface) -> Void = { _ in },
         _ body: (_ promptID: UUID, _ surface: TerminalSurface) async -> Void
     ) async throws {
@@ -193,7 +194,7 @@ final class GlobalChatAnswerDraftTests: XCTestCase {
         defer { AgentResumeStore.shared.forget(panelId: panelID) }
 
         before(surface)
-        let session = AgentSessionKey(provider: "claude-code", sessionId: UUID().uuidString, pid: nil)
+        let session = AgentSessionKey(provider: provider, sessionId: UUID().uuidString, pid: nil)
         workspace.updatePanelAgentState(
             panelId: panelID, state: .blocked, source: .hooks, sessionKey: session, promptKind: .permission
         )
@@ -202,7 +203,79 @@ final class GlobalChatAnswerDraftTests: XCTestCase {
             workspace: workspace, surfaceID: panelID, kind: "permission", session: session, text: text
         )
         let shown = access.snapshot().flatMap(\.surfaces).first { $0.id == panelID }?.prompt
+        if provider == "codex" {
+            XCTAssertNil(shown, "The terminal has no Codex approval menu")
+            let reported = try XCTUnwrap(access.reportedPromptID(workspaceID: workspace.id, surfaceID: panelID))
+            await body(reported, surface)
+            return
+        }
         await body(try XCTUnwrap(shown, "the phone must be shown the approval").id, surface)
+    }
+
+    func testFirstLocalKeyHoldsBothPhoneAnswersAndEnterUntilCleared() async throws {
+        try await withApproval { promptID, surface in
+            let access = GlobalWorkspaceAccess.shared
+            surface.noteDraftEvent(.typed(at: ProcessInfo.processInfo.systemUptime))
+            XCTAssertFalse(access.answer(promptID: promptID, allow: true))
+            XCTAssertFalse(access.answer(promptID: promptID, allow: false))
+            guard case .failure(.stale) = await press(.enter, at: surface, promptID: promptID) else {
+                return XCTFail("Enter interrupted the first typed key")
+            }
+            XCTAssertTrue(access.isLive(promptID: promptID))
+            surface.noteDraftEvent(.cleared)
+            XCTAssertTrue(access.answer(promptID: promptID, allow: true))
+        }
+    }
+
+    func testRepeatedPermissionWithoutIDKeepsTheLocalEditUntilCleared() async throws {
+        try await withApproval { promptID, surface in
+            let access = GlobalWorkspaceAccess.shared
+            guard let workspace = surface.owningWorkspace(),
+                  let session = workspace.panelAgentPresence[surface.id]?.sessionKey else {
+                return XCTFail("The reported permission has no session")
+            }
+            surface.noteDraftEvent(.typed(at: ProcessInfo.processInfo.systemUptime))
+            workspace.updatePanelAgentState(
+                panelId: surface.id, state: .blocked, source: .hooks, sessionKey: session, promptKind: .permission
+            )
+            access.notePrompt(
+                workspace: workspace, surfaceID: surface.id, kind: "permission", session: session, text: "Permission to run: ls -la"
+            )
+            XCTAssertTrue(access.isLive(promptID: promptID))
+            XCTAssertFalse(access.answer(promptID: promptID, allow: true))
+            surface.noteDraftEvent(.cleared)
+            XCTAssertTrue(access.answer(promptID: promptID, allow: true))
+        }
+    }
+
+    func testAVisibleCodexMenuRequiresAnExplicitChoiceInsteadOfEnter() {
+        let approval = GlobalChatPrompt(id: UUID(), kind: .permission, text: "Permission to run: ls -la")
+        XCTAssertTrue(GlobalWorkspaceAccess.showsCodexApprovalMenu("Would you like to run the following command?"))
+        for input in [LiveTerminalInput.key(.enter), .text("y"), .paste("1"), .control("m")] {
+            XCTAssertFalse(GlobalChatAnswerGate.accepts(input, for: approval, provider: "codex"))
+        }
+        XCTAssertTrue(GlobalChatAnswerGate.accepts(.key(.escape), for: approval, provider: "codex"))
+        XCTAssertTrue(GlobalChatAnswerGate.accepts(.key(.enter), for: approval, provider: "claude-code"))
+    }
+
+    func testSubmittingOrDismissingAfterOneKeyRetiresTheApproval() async throws {
+        for end in [PersonDraftEvent.submitted, .dismissed] {
+            try await withApproval { promptID, surface in
+                surface.noteDraftEvent(.typed(at: ProcessInfo.processInfo.systemUptime))
+                surface.noteDraftEvent(end)
+                XCTAssertFalse(GlobalWorkspaceAccess.shared.isLive(promptID: promptID))
+                XCTAssertFalse(GlobalWorkspaceAccess.shared.answer(promptID: promptID, allow: true))
+            }
+        }
+    }
+
+    func testReportedCodexApprovalWithoutMenuCannotReceiveEnter() async throws {
+        try await withApproval(provider: "codex") { promptID, surface in
+            guard case .failure(.stale) = await press(.enter, at: surface, promptID: promptID) else {
+                return XCTFail("Enter reached a terminal without a Codex approval menu")
+            }
+            XCTAssertTrue(GlobalWorkspaceAccess.shared.isShowing(promptID: promptID, workspaceID: surface.tabId, surfaceID: surface.id))
+        }
     }
 
     func testAllowAndDenyLeaveTheApprovalOpenWhileThePersonTypesAtIt() async throws {
