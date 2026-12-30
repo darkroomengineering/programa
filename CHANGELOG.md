@@ -6,6 +6,8 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-29
+
 ### Added
 - **Waiting for You:** When an agent stops for your approval, Notifications lists what it wants to do, with Approve, Request Changes and Hold right there. The one that has waited longest is first. If your feedback could not reach the agent, the row tells you instead of disappearing.
 - **Keep a mission's workspaces together in the sidebar:** Workspaces can sit indented under the one that leads the mission. Closing the lead workspace leaves the others open, and groups come back after a relaunch. To group one yourself, run `programa workspace-parent --workspace <id> --parent <id>`; `--clear` takes it out again.
@@ -14,11 +16,14 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 - **Answer a stopped agent's notice from the keyboard (macOS):** When an agent stops unexpectedly, "Dismiss Stopped Agent Notice" in the command palette closes the notice over its terminal without typing anything. "Resume Agent Session" now works from the notice too, and opens a new terminal if the whole pane was killed.
 
 ### Changed
+- **Long terminal sessions use less memory on Windows.** Reconnecting to a busy shell keeps the same amount of recent output.
 - **Failed checks show as failed in approval requests:** When an agent says a check passed but its command failed, the request shows the check as failed. An agent can no longer send you a request with a title or summary too long to read.
 - **Approve commands that name a file from your phone (iPhone, Android, Mac and Windows):** A Claude Code approval now shows the whole command, paths and long names included, so you can tap Allow, and the card no longer cuts off a command you can allow. Emails and most keys stay hidden, now for Codex too, and a command with something hidden has no Allow. Approval notifications show `<path>` in place of paths. On Windows, the phone never offered Allow before. Update both apps to get this.
 - **Comment on a diff from the phone without opening Review (macOS and Windows):** A comment you add on the phone is now kept when the Review panel isn't open on your computer, and nothing opens. Send Review and Ask to Fix use it, and the panel shows it when you open Review for that terminal. Comments survive a restart on a Mac and go away when you close the terminal. They stay with the repository or worktree they were made in: if the terminal moves to another one they wait there until it comes back. If Review is set to open When Agents Ask Too, a phone comment still opens it.
 
 ### Fixed
+- **Large chats reopen on your Mac.** When a conversation reaches the storage limit, Programa keeps the newest messages and protects unanswered turns and unsaved replies.
+- **Removing a worktree on Windows ends its discarded shells.** A terminal waiting in Reopen Tab could keep the folder in use after its workspace closed.
 - **Password prompts stay on your Mac (iPhone, Android and Mac):** While a terminal on your Mac waits for a password, such as the one `sudo` asks for, your phone no longer shows that terminal or types into it. Type the password on your Mac: the iPhone then shows the terminal again by itself, and on Android you tap Check Again. There is no lock inside an `ssh` session, `tmux` or a container, or when a program draws its own password field. Ultra can still read and type in the terminal if you let your phone control workspaces. Update the Mac and iPhone apps to get this.
 - **The Provider Usage popover shows its whole list (macOS):** It grows to fit your providers and Fleet instead of cutting off the last lines, and scrolls when the list is taller than your screen.
 - **The keyboard's Send key sends your reply (iPhone):** Tapping Send on the keyboard in a workspace's reply field now sends the text to the terminal. It used to add an empty line and send nothing.
