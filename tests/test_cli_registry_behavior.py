@@ -1562,6 +1562,9 @@ def main() -> int:
                 "sudo pacman -S foo", "arp -a 00:1a:2b:3c:4d:5e", "ssh -p 2222 host ls",
                 'git commit -m "arregla la sesión y añade más caché"', 'git commit -m "通知の表示を直す"',
                 'git commit -m "исправить sync"',
+                "docker login registry.example.com", "gh auth login --web", "http example.com/items",
+                "az login --tenant example", "helm registry logout registry.example.com", "heroku config -a demo",
+                "sudo -u root pacman -S foo", 'mysql -e "select 1; select 2" app',
                 # Built to make the `sudo` rule try every split of `==`: it must finish.
                 "sudo" + " -a==b" * 100,
             ]:
@@ -1621,6 +1624,28 @@ def main() -> int:
                 ("7z a -phunter2 a.7z", "hunter2"),
                 ("lftp -u user,hunter2 host", "hunter2"),
                 ("echo hunter2 | sudo -S make install", "hunter2"),
+                ('echo hunter2 | sudo -p "Password: " -S make install', "hunter2"),
+                ("echo hunter2 | docker login -u app --password-stdin", "hunter2"),
+                ("echo unused | echo hunter2 | sudo -S id", "hunter2"),
+                ("echo hunter2 |\n  docker login --password-stdin", "hunter2"),
+                ("echo hunter2 " + "x" * 910 + " | gh auth login --with-token", "hunter2"),
+                ("mysql -p-hunter2 app", "hunter2"),
+                ("mysql app " + chr(92) + "\n-phunter2", "hunter2"),
+                ("mysql app " + chr(92) + "\r\n-phunter2", "hunter2"),
+                ("echo hunter2 | gh auth login --with-token", "hunter2"),
+                ("echo 'app:hunter2|x' | sudo chpasswd", "hunter2"),
+                ("chpasswd <<< 'app:hunter2'", "hunter2"),
+                ("chpasswd <<EOF\napp:hunter2\nEOF", "hunter2"),
+                ("http -a app:hunter2 example.com", "hunter2"),
+                ("https -aapp:hunter2 example.com", "hunter2"),
+                ("az login -u app -p hunter2", "hunter2"),
+                ("helm registry login registry.example.com -u app -p hunter2", "hunter2"),
+                ("heroku config:set -a demo DATABASE_URL=hunter2", "hunter2"),
+                ("mysql -e \"ALTER USER app IDENTIFIED WITH caching_sha2_password BY 'hunter2'\"", "hunter2"),
+                ("psql -c \"ALTER ROLE app WITH PASSWORD 'part''hunter2'\"", "hunter2"),
+                ("mysql -e \"ALTER USER app IDENTIFIED BY 'part\\'hunter2'\"", "hunter2"),
+                ('mysql -e "select 1; select 2" -phunter2', "hunter2"),
+                ('sqlcmd -Q "select 1 | 2" -P hunter2', "hunter2"),
                 ("fly secrets set DB=hunter2", "hunter2"),
                 ("kubectl create secret generic x --from-literal=db=hunter2", "hunter2"),
                 ("run '[\"--password\",\"hunter2\"]'", "hunter2"),
@@ -1647,6 +1672,10 @@ def main() -> int:
                 "mv \u05d0.txt \u05d1.txt", "cat \u0645\u0644\u0641.txt", "curl https://g\u0456thub.com",
                 "cat \u0430pp.swift", "cat \u03bfutput.log", "cat pw.txt | sudo -S make install",
                 "sudo" + " -a==b" * 100 + " -S make install",
+                'cat pw.txt | sudo -p "Password for deploy " -S id',
+                "docker login -u app --password-stdin < pw.txt",
+                "gh auth login --with-token < pw.txt",
+                "chpasswd < users.txt",
             ]:
                 body = approval_body(command)
                 check(body.startswith("Permission to run: ") and body.endswith("…"),
@@ -1668,6 +1697,7 @@ def main() -> int:
             # Codex's approvals follow the same rule. No session id, so its store is not written.
             for command, shown in [
                 ("cat /etc/hosts", "cat /etc/hosts"),
+                ("mysql app\nother-command -p public", "mysql app other-command -p public …"),
                 ("TOKEN=hunter2 cat /etc/hosts", "TOKEN=<token> cat /etc/hosts …"),
                 ("git log --author me@example.com", "git log --author <email> …"),
             ]:
