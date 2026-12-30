@@ -290,6 +290,20 @@ test_stopped_shard_requires_completed_results() {
     if [[ "$scenario" == exit-70 && "$SCENARIO_STATUS" -ne 70 ]]; then
       fail "a SIGTERM handler's failure must keep its exit code"
     fi
+    case "$scenario" in
+      exit-143)
+        grep -q 'raw_exit=143 signal_match=False .*verification=not-run' "$SCENARIO_DIR/summary" ||
+          fail "distinguish a handler's 143 from signal termination"
+        ;;
+      partial-count)
+        grep -q 'signal_match=True .*verification=counts' "$SCENARIO_DIR/summary" ||
+          fail "name the incomplete result counts without logging the payload"
+        ;;
+      tool-error)
+        grep -q 'verification=tool-error' "$SCENARIO_DIR/summary" ||
+          fail "distinguish tool failure from an unsuccessful test result"
+        ;;
+    esac
   done
 
   expect_watchdog_stop hang-after-early-success 1
