@@ -418,6 +418,13 @@ final class PhoneReviewCommentTests: XCTestCase {
             let snapshot = fixture.workspace.sessionSnapshot(includeScrollback: false)
             try files.removeItem(at: alias)
             try files.createSymbolicLink(at: alias, withDestinationURL: other)
+            let replacement = ReviewDiffProber.diffSnapshot(directory: alias.path, mode: .uncommitted, baseBranch: "")
+            XCTAssertFalse(replacement.files.isEmpty)
+            panel.apply(snapshot: replacement)
+            XCTAssertTrue(panel.files.isEmpty)
+            XCTAssertNotNil(panel.lastError)
+            XCTAssertThrowsError(try panel.addComment(filePath: "a.txt", startLine: 2, text: "Wrong checkout"))
+            XCTAssertEqual(panel.comments.map(\.id), [comment.id])
             let restored = Workspace()
             defer { restored.teardownAllPanels() }
             restored.restoreSessionSnapshot(snapshot)
@@ -426,6 +433,63 @@ final class PhoneReviewCommentTests: XCTestCase {
             XCTAssertEqual(review.sendPendingComments(), .failure(.worktreeChanged))
             XCTAssertEqual(review.comments.map(\.id), [comment.id])
             restored.updatePanelDirectory(panelId: review.sourceSurfaceId, directory: fixture.repository.path)
+            XCTAssertEqual(review.sendPendingComments(), .success(1))
+        }
+    }
+
+    func testLegacyCommentsUseOnlyTheSavedReviewFolder() async throws {
+        try await withFixture { fixture in
+            let panel = try XCTUnwrap(fixture.workspace.newReviewSplit(from: fixture.surfaceID, orientation: .horizontal))
+            let comment = try panel.addComment(filePath: "a.txt", startLine: 2, text: "Keep this review")
+            var snapshot = fixture.workspace.sessionSnapshot(includeScrollback: false)
+            let index = try XCTUnwrap(snapshot.panels.firstIndex { $0.id == panel.id })
+            snapshot.panels[index].review?.reviewedWorktree = nil
+            for hasFolder in [true, false] {
+                if !hasFolder { snapshot.panels[index].directory = nil }
+                let restored = Workspace()
+                defer { restored.teardownAllPanels() }
+                restored.restoreSessionSnapshot(snapshot)
+                let review = try XCTUnwrap(restored.panels.values.compactMap { $0 as? ReviewPanel }.first)
+                restored.updatePanelDirectory(panelId: review.sourceSurfaceId, directory: fixture.repository.path)
+                if hasFolder {
+                    XCTAssertEqual(review.sendPendingComments(), .success(1))
+                } else {
+                    XCTAssertEqual(review.sendPendingComments(), .failure(.worktreeChanged))
+                    XCTAssertEqual(review.comments.map(\.id), [comment.id])
+                }
+            }
+        }
+    }
+
+    func testMissingCheckoutKeepsItsIdentityAcrossRestoresAndRejectsAReplacementSymlink() async throws {
+        try await withFixture { fixture in
+            let files = FileManager.default
+            let root = fixture.repository
+            let other = try XCTUnwrap(fixture.otherRoots().first)
+            let moved = root.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+            guard case .diff(let diff) = await fixture.diff() else { return XCTFail("no diff") }
+            let revision = try XCTUnwrap(diff.files.first { $0.path == "a.txt" }?.revision)
+            let panel = try XCTUnwrap(fixture.workspace.newReviewSplit(from: fixture.surfaceID, orientation: .horizontal))
+            let comment = try panel.addComment(filePath: "a.txt", startLine: 2, text: "Keep in this checkout")
+            let snapshot = fixture.workspace.sessionSnapshot(includeScrollback: false)
+            try files.moveItem(at: root, to: moved)
+            defer { try? files.removeItem(at: moved) }
+            let offline = Workspace()
+            defer { offline.teardownAllPanels() }
+            offline.restoreSessionSnapshot(snapshot)
+            let saved = offline.sessionSnapshot(includeScrollback: false)
+            try files.createSymbolicLink(at: root, withDestinationURL: other)
+            let restored = Workspace()
+            defer { restored.teardownAllPanels() }
+            restored.restoreSessionSnapshot(saved)
+            let review = try XCTUnwrap(restored.panels.values.compactMap { $0 as? ReviewPanel }.first)
+            restored.updatePanelDirectory(panelId: review.sourceSurfaceId, directory: root.path)
+            XCTAssertEqual(review.sendPendingComments(), .failure(.worktreeChanged))
+            XCTAssertEqual(review.comments.map(\.id), [comment.id])
+            XCTAssertEqual(GlobalChatDiffActions.revert(path: "a.txt", revision: revision, directory: root.path), .changed)
+            XCTAssertEqual(try String(contentsOf: other.appendingPathComponent("a.txt"), encoding: .utf8), "base\nadded\n")
+            try files.removeItem(at: root)
+            try files.moveItem(at: moved, to: root)
             XCTAssertEqual(review.sendPendingComments(), .success(1))
         }
     }
