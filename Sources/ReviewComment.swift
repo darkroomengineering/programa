@@ -13,9 +13,12 @@ struct ReviewComment: Identifiable, Codable, Equatable, Sendable {
     enum AdmissionError: Error, LocalizedError {
         case invalidComment
         case tooManyComments
+        case worktreeChanged
 
         var errorDescription: String? {
             switch self {
+            case .worktreeChanged:
+                return String(localized: "review.comment.worktreeChanged", defaultValue: "The review folder points to another worktree. Return to the original worktree and refresh.")
             case .invalidComment:
                 return String(localized: "review.comment.invalid", defaultValue: "Comment could not be added. Use a valid line range, a file path up to 16 KB, and nonempty text up to 64 KB.")
             case .tooManyComments:

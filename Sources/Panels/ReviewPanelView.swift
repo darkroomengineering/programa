@@ -1884,6 +1884,8 @@ struct ReviewPanelView: View {
 
     private func deliveryFailureMessage(_ failure: ReviewCommentDeliveryFailure) -> String {
         switch failure {
+        case .worktreeChanged:
+            return String(localized: "review.delivery.worktreeChanged", defaultValue: "Return the terminal to the reviewed worktree before sending. Your comments are saved here.")
         case .sourceUnavailable:
             return String(localized: "review.delivery.unavailable", defaultValue: "The source terminal is unavailable. Your comments are saved here; retry when it is ready or copy them.")
         case .awaitingApproval:

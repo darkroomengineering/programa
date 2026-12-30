@@ -52,7 +52,7 @@ enum GlobalChatDiffActions {
         // Git runs off the main actor; a slow repository must not freeze the app.
         let (snapshot, built) = await Task.detached(priority: .userInitiated) {
             let snapshot = ReviewDiffProber.diffSnapshot(
-                directory: directory, mode: mode, baseBranch: baseBranch, inspectUntracked: true
+                directory: root ?? directory, mode: mode, baseBranch: baseBranch, inspectUntracked: true
             )
             return (snapshot, GlobalChatDiffBuilder.build(workspaceID: workspaceID, surfaceID: surfaceID, snapshot: snapshot))
         }.value
@@ -63,6 +63,7 @@ enum GlobalChatDiffActions {
             return .failure(.unavailable)
         }
         guard ReviewDiffProber.worktreeRoot(containing: currentDirectory) == root else { return .failure(.stale) }
+        if let actual = snapshot.repositoryRoot, actual != root { return .failure(.stale) }
         // The folder may have changed inside the worktree, and a later request may have been answered first.
         if let unopened, let request, currentDirectory == directory {
             unopened.apply(snapshot: snapshot, generation: request)
@@ -138,6 +139,7 @@ enum GlobalChatDiffActions {
             guard allowsTyping(), !hasUnsentInput(workspace, surfaceID) else { return .failure(.busy) }
             switch panel.sendPendingComments() {
             case .success: break
+            case .failure(.worktreeChanged): return .failure(.stale)
             case .failure(.awaitingApproval): return .failure(.busy)
             case .failure: return .failure(.unavailable)
             }
@@ -156,8 +158,9 @@ enum GlobalChatDiffActions {
             }
         case let .revert(path, revision):
             guard isValidPath(path), revision.utf8.count <= 64 else { return .failure(.invalid) }
+            guard let root else { return .failure(.stale) }
             let result = await Task.detached(priority: .userInitiated) {
-                revert(path: path, revision: revision, directory: directory)
+                revert(path: path, revision: revision, directory: root)
             }.value
             guard result == .reverted else { return .failure(result == .changed ? .stale : .unavailable) }
             panel?.refresh()
@@ -175,7 +178,7 @@ enum GlobalChatDiffActions {
     ) -> ReviewPanel? {
         workspace.panels.values.lazy.compactMap { $0 as? ReviewPanel }
             .first {
-                $0.sourceSurfaceId == surfaceID && $0.mode == mode
+                $0.sourceSurfaceId == surfaceID && $0.mode == mode && $0.reviewedWorktree == root
                     && ReviewDiffProber.worktreeRoot(containing: $0.directory) == root
             }
             ?? (mode == .uncommitted ? workspace.terminalPanel(for: surfaceID)?.unopenedReviews[root] : nil)
@@ -222,7 +225,8 @@ enum GlobalChatDiffActions {
               matches.count == 1, let file = matches.first,
               file.status == .modified || file.status == .deleted,
               file.notDiffableReason != .newUntrackedFile else { return .failed }
-        guard GlobalChatDiffBuilder.revision(of: file) == revision else { return .changed }
+        guard root == directory, ReviewDiffProber.worktreeRoot(containing: root) == directory,
+              GlobalChatDiffBuilder.revision(of: file) == revision else { return .changed }
         let result = CanonicalSubprocessRunner.runAutomaticGit(
             arguments: [
                 "-c", "core.hooksPath=/dev/null", "--literal-pathspecs",

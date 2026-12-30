@@ -5,6 +5,7 @@ import CryptoKit
 /// Why review comments were not delivered. They stay pending in every case.
 enum ReviewCommentDeliveryFailure: Error, Equatable {
     case sourceUnavailable
+    case worktreeChanged
     /// The source agent waits on a permission or sign-in prompt, so a paste could answer it.
     case awaitingApproval(PersonPromptHold)
 }
@@ -58,6 +59,8 @@ final class ReviewPanel: Panel, ObservableObject {
     /// creation time, or when a pane first shows a review that existed without one).
     /// `ReviewDiffProber` resolves the actual repo root from this via `git rev-parse --show-toplevel`.
     private(set) var directory: String
+    /// Captured when the review opens, before a symlink or the terminal's directory can change.
+    private(set) var reviewedWorktree: String?
 
     @Published private(set) var mode: ReviewDiffMode
     @Published private(set) var baseBranch: String
@@ -126,6 +129,7 @@ final class ReviewPanel: Panel, ObservableObject {
         self.workspaceId = workspaceId
         self.sourceSurfaceId = sourceSurfaceId
         self.directory = directory
+        self.reviewedWorktree = ReviewDiffProber.worktreeRoot(containing: directory)
         self.mode = mode
         self.baseBranch = baseBranch
         self.displayTitle = Self.title(mode: mode, baseBranch: baseBranch)
@@ -222,6 +226,12 @@ final class ReviewPanel: Panel, ObservableObject {
     func apply(snapshot: ReviewDiffSnapshot, generation: UInt64) {
         guard generation == refreshGeneration else { return }
         filesRevision &+= 1
+        if let root = reviewedWorktree, let actual = snapshot.repositoryRoot, actual != root {
+            let reason = ReviewComment.AdmissionError.worktreeChanged.localizedDescription
+            diffOperation = .settled(generation: generation, value: ReviewDiffSnapshot(error: .commandFailed(reason)))
+            recomputeStaleComments()
+            return
+        }
         diffOperation = .settled(generation: generation, value: snapshot)
         if case .branch = mode, let resolvedBaseBranch = snapshot.resolvedBaseBranch {
             baseBranch = resolvedBaseBranch
@@ -414,7 +424,11 @@ final class ReviewPanel: Panel, ObservableObject {
 
     // MARK: - Comments
 
-    func restoreComments(_ drafts: [ReviewComment]) {
+    func restoreComments(_ drafts: [ReviewComment], from savedWorktree: String?) {
+        // Resolving the path again could adopt a different checkout or lose an offline volume.
+        if !drafts.isEmpty {
+            reviewedWorktree = savedWorktree
+        }
         // The fresh diff will verify these anchors; do not present restored anchors as current.
         comments = drafts.map { draft in
             var draft = draft
@@ -425,6 +439,9 @@ final class ReviewPanel: Panel, ObservableObject {
 
     @discardableResult
     func addComment(filePath: String, startLine: Int, endLine: Int? = nil, text: String) throws -> ReviewComment {
+        guard ReviewDiffProber.worktreeRoot(containing: directory) == reviewedWorktree else {
+            throw ReviewComment.AdmissionError.worktreeChanged
+        }
         let comment = ReviewComment(filePath: filePath, startLine: startLine, endLine: endLine, text: text)
         guard comment.isValidForPersistence else { throw ReviewComment.AdmissionError.invalidComment }
         guard comments.count < SessionPersistencePolicy.maxReviewCommentsPerPanel else {

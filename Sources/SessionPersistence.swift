@@ -300,6 +300,8 @@ struct SessionReviewPanelSnapshot: Codable, Sendable {
     var mode: String
     var baseBranch: String
     var comments: [ReviewComment]? = nil
+    /// Canonical path recorded with the draft. The panel directory can be an alias.
+    var reviewedWorktree: String? = nil
 }
 
 struct SessionRacePanelSnapshot: Codable, Sendable {
@@ -1234,6 +1236,7 @@ enum SessionPersistenceStore {
         }
         if let review = panel.review {
             guard isValidString(review.mode), isValidString(review.baseBranch),
+                  isValidString(review.reviewedWorktree, maxBytes: SessionPersistencePolicy.maxPathStringBytes),
                   areValidReviewComments(review.comments ?? []) else { return false }
         }
         return true
