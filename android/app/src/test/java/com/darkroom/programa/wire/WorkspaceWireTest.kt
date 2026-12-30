@@ -112,6 +112,37 @@ class WorkspaceWireTest {
     }
 
     @Test
+    fun reviewActionsReturnTheWorktreeOfTheDisplayedDiff() {
+        val id = "0123456789abcdef0123456789abcdef"
+        val response = json.decodeFromString(
+            WorkspaceResponse.serializer(),
+            """{"diff":{"_0":{"workspaceID":"$U2","surfaceID":"$U3","files":[],"omittedFiles":0,"worktree":"$id"}}}"""
+        ) as WorkspaceResponse.Diff
+        val tree = response.diff.worktree
+        assertEquals(id, tree)
+        assertRequest(
+            WorkspaceRequest.ReviewComment(U2, U3, "a.kt", 3, 4, "hi", tree),
+            """{"reviewComment":{"workspaceID":"$U2","surfaceID":"$U3","filePath":"a.kt","startLine":3,"endLine":4,"text":"hi","worktree":"$id"}}"""
+        )
+        assertRequest(
+            WorkspaceRequest.ReviewRemoveComment(U2, U3, U5, tree),
+            """{"reviewRemoveComment":{"workspaceID":"$U2","surfaceID":"$U3","commentID":"$U5","worktree":"$id"}}"""
+        )
+        assertRequest(
+            WorkspaceRequest.ReviewSend(U2, U3, tree),
+            """{"reviewSend":{"workspaceID":"$U2","surfaceID":"$U3","worktree":"$id"}}"""
+        )
+        assertRequest(
+            WorkspaceRequest.AskToFix(U2, U3, "a.kt", tree),
+            """{"askToFix":{"workspaceID":"$U2","surfaceID":"$U3","filePath":"a.kt","worktree":"$id"}}"""
+        )
+        assertRequest(
+            WorkspaceRequest.RevertFile(U2, U3, "a.kt", "r1", tree),
+            """{"revertFile":{"workspaceID":"$U2","surfaceID":"$U3","filePath":"a.kt","revision":"r1","worktree":"$id"}}"""
+        )
+    }
+
+    @Test
     fun mobileChatEnvelope_wrapsWorkspaceRequestsAndResponses() {
         assertWire(
             MobileChatRequest.serializer(),

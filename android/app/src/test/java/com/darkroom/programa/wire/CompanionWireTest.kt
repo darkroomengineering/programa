@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -285,6 +287,35 @@ class CompanionWireTest {
     fun terminalRecent_trimsTrailingBlankLinesAndWhitespace() {
         val raw = "line 1   \nline 2\t\n   \n\n"
         assertEquals("line 1\nline 2", GlobalChatTerminal.recent(raw))
+    }
+
+    @Test
+    fun globalReviewActionsRoundTripTheDisplayedWorktreeAndAcceptOlderRequests() {
+        val json = MobileChatWire.json
+        val id = "89abcdef0123456789abcdef01234567"
+        val response = json.decodeFromString(
+            GlobalChatResponse.serializer(),
+            """{"diff":{"_0":{"workspaceID":"w","surfaceID":"s","files":[],"omittedFiles":0,"worktree":"$id"}}}"""
+        ) as GlobalChatResponse.Diff
+        val tree = response.diff.worktree
+        assertEquals(id, tree)
+        val requests = listOf(
+            GlobalChatRequest.ReviewComment("w", "s", "a.kt", 1, 2, "hi", tree),
+            GlobalChatRequest.ReviewRemoveComment("w", "s", "c", tree),
+            GlobalChatRequest.ReviewSend("w", "s", tree),
+            GlobalChatRequest.AskToFix("w", "s", "a.kt", tree),
+            GlobalChatRequest.RevertFile("w", "s", "a.kt", "r1", tree)
+        )
+        for (request in requests) {
+            val encoded = json.encodeToString(GlobalChatRequest.serializer(), request)
+            val body = json.parseToJsonElement(encoded).jsonObject.values.single().jsonObject
+            assertEquals(JsonPrimitive(id), body["worktree"])
+            assertEquals(request, json.decodeFromString(GlobalChatRequest.serializer(), encoded))
+        }
+        val legacy = """{"reviewSend":{"workspaceID":"w","surfaceID":"s"}}"""
+        val decoded = json.decodeFromString(GlobalChatRequest.serializer(), legacy)
+        assertEquals(GlobalChatRequest.ReviewSend("w", "s"), decoded)
+        assertEquals(legacy, json.encodeToString(GlobalChatRequest.serializer(), decoded))
     }
 
     @Test
