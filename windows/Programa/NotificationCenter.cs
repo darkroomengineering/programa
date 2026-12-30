@@ -7,6 +7,12 @@ namespace Programa;
 internal sealed record AppNotification(long Id, string WorkspaceId, string SurfaceId, string Title, string Body, DateTimeOffset CreatedAt)
 {
     public bool IsRead { get; set; }
+
+    internal AppNotification ForToast() => this with
+    {
+        Title = ApprovalBannerText.HidingPaths(Title),
+        Body = ApprovalBannerText.HidingPaths(Body),
+    };
 }
 
 /// <summary>
@@ -43,14 +49,13 @@ internal sealed class NotificationCenter
 
     internal DateTimeOffset? LastPostedAt(string surfaceId) => _items.LastOrDefault(item => item.SurfaceId == surfaceId)?.CreatedAt;
 
-    /// <summary>Adds a notification, and its toast when <paramref name="toast"/>. An <paramref name="approval"/>'s toast
-    /// names no path; the list keeps it.</summary>
-    internal AppNotification Post(string workspaceId, string surfaceId, string title, string body, bool toast, bool approval = false)
+    /// <summary>Adds the full notification to the panel and optionally sends a scrubbed toast.</summary>
+    internal AppNotification Post(string workspaceId, string surfaceId, string title, string body, bool toast)
     {
         var notification = new AppNotification(_nextId++, workspaceId, surfaceId, title, body, DateTimeOffset.Now);
         _items.Add(notification);
         if (_items.Count > Capacity) _items.RemoveAt(0);
-        if (toast) ShowToast(approval ? notification with { Title = ApprovalBannerText.HidingPaths(title), Body = ApprovalBannerText.HidingPaths(body) } : notification);
+        if (toast) ShowToast(notification.ForToast());
         Changed?.Invoke();
         return notification;
     }
@@ -169,8 +174,8 @@ internal sealed class NotificationCenter
         if (!_toastsRegistered) return;
         try
         {
-            var builder = new AppNotificationBuilder().AddText(title);
-            if (body.Length > 0) builder.AddText(body);
+            var builder = new AppNotificationBuilder().AddText(ApprovalBannerText.HidingPaths(title));
+            if (body.Length > 0) builder.AddText(ApprovalBannerText.HidingPaths(body));
             ApplySound(builder);
             AppNotificationManager.Default.Show(builder.BuildNotification());
         }

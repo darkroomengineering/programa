@@ -2,8 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace Programa;
 
-/// <summary>What an approval says in a toast (macOS ApprovalBannerText). The cards and the notifications panel show the
-/// whole command; a toast can be read by anyone near the PC, on the lock screen too, so it names no path.</summary>
+/// <summary>The lock screen gets a scrubbed copy. Cards and the notifications panel keep the original text.</summary>
 internal static partial class ApprovalBannerText
 {
     /// <summary><paramref name="text"/> with every word that holds a path hidden. In a command, a quoted or escaped word is
@@ -19,7 +18,7 @@ internal static partial class ApprovalBannerText
         if (FileUse().Match(text) is { Success: true } use)
         {
             var operand = use.Index + use.Length;
-            return Hide(text[..operand], Word()) + (HoldsPath(text[operand..]) ? "<path>" : text[operand..]);
+            return Hide(text[..operand], Word()) + "<path>";
         }
         return Hide(text, Word());
     }
@@ -37,9 +36,14 @@ internal static partial class ApprovalBannerText
 
     private static string Hide(string text, Regex word) => word.Replace(text, match => HoldsPath(match.Value) ? "<path>" : match.Value);
 
-    private static bool HoldsPath(string word) => word.IndexOfAny(['/', '\\']) >= 0 || word.TrimStart('"', '\'', '(', '<', '>').StartsWith('~');
+    private static bool HoldsPath(string word) => word.IndexOfAny(['/', '\\']) >= 0
+        || word.TrimStart('"', '\'', '(', '<', '>').StartsWith('~') || FileName().IsMatch(word);
 
-    [GeneratedRegex(@"\S+")]
+    [GeneratedRegex(@"\.[\p{L}_]|(?<!\p{N})\.\p{N}")]
+    private static partial Regex FileName();
+
+    // Apostrophes inside words such as "Bob's" do not start quoted paths.
+    [GeneratedRegex("""(?:"(?:[^"\\]|\\[\s\S])*(?:"|\z)|(?<!\p{L})'[^']*(?:'|\z)|(?<=\p{L})'|\\[\s\S]|[^\s"'\\])+""")]
     private static partial Regex Word();
 
     [GeneratedRegex(@"Permission to use \S+ on ")]
