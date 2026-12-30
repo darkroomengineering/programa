@@ -416,7 +416,7 @@ extension Workspace {
         installLayoutFollowUpObservers()
         refreshLayoutFollowUpTimeout()
         // Use async scheduling instead of a synchronous call here. beginEventDrivenLayoutFollowUp
-        // is often invoked from splitTabBar(_:didChangeGeometry:), which fires from inside
+        // is often invoked from splitTabBarDidChangeGeometry(_:), which fires from inside
         // SwiftUI's .onChange(of: geometry) during an active layout pass. Calling
         // attemptEventDrivenLayoutFollowUp() synchronously in that context causes
         // flushWorkspaceWindowLayouts() → displayIfNeeded() to be called re-entrantly,
@@ -652,6 +652,12 @@ extension Workspace {
     }
 
     func scheduleTerminalGeometryReconcile() {
+        // Sibling dividers resize in one layout pass. An immediate pass already
+        // queued for focus can consume the final geometry with the same observers.
+        if case .scheduled(let request) = layoutFollowUpState, request.stalledAttemptCount == 0 {
+            request.needsGeometryPass = true
+            return
+        }
         beginEventDrivenLayoutFollowUp(
             reason: "workspace.geometry",
             includeGeometry: true

@@ -1061,7 +1061,7 @@ extension Workspace: @preconcurrency BonsplitDelegate {
         setPanelColor(panelId: panelId, hex: hex)
     }
 
-    func splitTabBar(_ controller: BonsplitController, didChangeGeometry snapshot: LayoutSnapshot) {
+    func splitTabBarDidChangeGeometry(_ controller: BonsplitController) {
         guard !isRestoringSessionLayout else { return }
         GhosttyNSView.flushAllWithheldSurfaceSizes()
         scheduleTerminalGeometryReconcile()
