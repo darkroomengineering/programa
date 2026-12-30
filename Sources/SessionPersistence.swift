@@ -1093,37 +1093,36 @@ enum SessionPersistenceStore {
     /// Rejects adversarial recursive JSON before `JSONDecoder` constructs the indirect layout
     /// tree. Braces inside strings are ignored, including escaped quotes and backslashes.
     private static func isJSONNestingWithinLimit(_ data: Data) -> Bool {
-        var depth = 0
-        var inString = false
-        var isEscaped = false
-
-        for byte in data {
-            if inString {
-                if isEscaped {
-                    isEscaped = false
-                } else if byte == 0x5C {
-                    isEscaped = true
-                } else if byte == 0x22 {
-                    inString = false
+        data.withUnsafeBytes { bytes in
+            guard let base = bytes.baseAddress else { return bytes.isEmpty }
+            var depth = 0
+            var offset = 0
+            while offset < bytes.count {
+                switch bytes[offset] {
+                case 0x22:
+                    // Skip scrollback in bulk. Only an odd run of backslashes escapes a quote.
+                    while true {
+                        let start = offset + 1
+                        guard start < bytes.count,
+                              let quote = memchr(base + start, 0x22, bytes.count - start) else { return false }
+                        offset = base.distance(to: quote)
+                        var run = offset
+                        while run > start && bytes[run - 1] == 0x5C { run -= 1 }
+                        if (offset - run).isMultiple(of: 2) { break }
+                    }
+                case 0x7B, 0x5B:
+                    depth += 1
+                    if depth > SessionPersistencePolicy.maxJSONNestingDepth { return false }
+                case 0x7D, 0x5D:
+                    depth -= 1
+                    if depth < 0 { return false }
+                default:
+                    break
                 }
-                continue
+                offset += 1
             }
-
-            switch byte {
-            case 0x22:
-                inString = true
-            case 0x7B, 0x5B:
-                depth += 1
-                if depth > SessionPersistencePolicy.maxJSONNestingDepth { return false }
-            case 0x7D, 0x5D:
-                depth -= 1
-                if depth < 0 { return false }
-            default:
-                break
-            }
+            return depth == 0
         }
-
-        return depth == 0 && !inString && !isEscaped
     }
 
     private static func isStructurallyValid(_ snapshot: AppSessionSnapshot) -> Bool {
@@ -1205,8 +1204,10 @@ enum SessionPersistenceStore {
                 return false
             }
             if let scrollback = terminal.scrollback {
-                guard scrollback.count <= SessionPersistencePolicy.maxScrollbackCharactersPerTerminal,
-                      scrollback.utf8.count <= SessionPersistencePolicy.maxScrollbackCharactersPerTerminal * 4 else {
+                let limit = SessionPersistencePolicy.maxScrollbackCharactersPerTerminal
+                let bytes = scrollback.utf8.count
+                // Every character uses at least one byte. Count graphemes only if bytes alone cannot decide.
+                guard bytes <= limit * 4, bytes <= limit || scrollback.count <= limit else {
                     return false
                 }
             }

@@ -18,13 +18,24 @@ struct TerminalStreamAlternateScreen: Equatable {
     /// Returns how many bytes of `bytes` lead up to and include the first switch back to the primary screen, or nil
     /// when there is none.
     mutating func read(_ bytes: Data) -> Int? {
-        var left: Int?
-        for (index, byte) in bytes.enumerated() {
-            guard let active = step(byte) else { continue }
-            if isActive, !active, left == nil { left = index + 1 }
-            isActive = active
+        bytes.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) -> Int? in
+            guard let base = buffer.baseAddress else { return nil }
+            var left: Int?
+            var index = 0
+            while index < buffer.count {
+                // Only ESC can leave ground. A sequence split across reads still needs every byte.
+                if case .ground = state, buffer[index] != 0x1B {
+                    guard let escape = memchr(base + index, 0x1B, buffer.count - index) else { break }
+                    index = base.distance(to: escape)
+                }
+                let active = step(buffer[index])
+                index += 1
+                guard let active else { continue }
+                if isActive, !active, left == nil { left = index }
+                isActive = active
+            }
+            return left
         }
-        return left
     }
 
     /// Returns the screen a byte switches to, when it completes a switch.
