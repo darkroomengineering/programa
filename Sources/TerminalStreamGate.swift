@@ -28,16 +28,27 @@ enum TerminalStreamGate: Equatable {
     case open
     case held(TerminalStreamFrame.Hold)
 
-    /// An unreadable mode counts as open, like a terminal whose process has exited.
+    /// Streams can still show the last screen of a terminal whose process has exited.
     static func evaluate(isSigningIn: Bool, lineMode: LineMode?) -> TerminalStreamGate {
+        evaluateIfAvailable(isSigningIn: isSigningIn, lineMode: lineMode) ?? .open
+    }
+
+    /// Ultra requires a readable mode before treating a terminal as open.
+    static func evaluateIfAvailable(isSigningIn: Bool, lineMode: LineMode?) -> TerminalStreamGate? {
         if isSigningIn { return .held(.authPrompt) }
-        if let lineMode, lineMode.readsLines, !lineMode.echoes { return .held(.passwordPrompt) }
+        guard let lineMode else { return nil }
+        if lineMode.readsLines, !lineMode.echoes { return .held(.passwordPrompt) }
         return .open
     }
 
     @MainActor
     static func evaluate(_ panel: TerminalPanel) -> TerminalStreamGate {
-        evaluate(
+        evaluateIfAvailable(panel) ?? .open
+    }
+
+    @MainActor
+    static func evaluateIfAvailable(_ panel: TerminalPanel) -> TerminalStreamGate? {
+        evaluateIfAvailable(
             isSigningIn: panel.surface.activePromptHold()?.kind == .auth || panel.programStatus.root?.kind == .auth,
             lineMode: panel.surface.surface.flatMap { LineMode(descriptor: ghostty_surface_pty_master_fd($0)) }
         )

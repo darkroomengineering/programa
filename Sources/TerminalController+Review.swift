@@ -591,20 +591,27 @@ extension TerminalController {
     nonisolated func v2ReviewSendComments(params: [String: Any]) -> V2CallResult {
         let preamble = v2String(params, "preamble")
 
-        let outcome: ReviewCommentOperation<ReviewSendResult> = v2MainSync {
+        let outcome: V2Resolution<ReviewSendResult> = v2MainSync {
             guard let tabManager = self.v2ResolveTabManager(params: params) else {
-                return .tabManagerUnavailable
+                return .failed(.err(code: "unavailable", message: "TabManager not available", data: nil))
             }
             guard let workspace = self.v2ResolveWorkspace(params: params, tabManager: tabManager) else {
-                return .workspaceNotFound
+                return .failed(.err(code: "not_found", message: "Workspace not found", data: nil))
             }
             guard let panel = self.v2ResolveReviewPanel(params: params, workspace: workspace) else {
-                return .panelNotFound
+                return .failed(.err(code: "not_found", message: "Review panel not found", data: nil))
             }
             let sourceSurfaceId = panel.sourceSurfaceId
+            if !panel.comments.isEmpty, self.v2Bool(params, "protect_password_prompt") == true {
+                // Comments follow the source terminal when it moves to another workspace.
+                let owner = Workspace.workspaceOwning(surfaceId: sourceSurfaceId) ?? workspace
+                if let rejection = self.v2TerminalLockRejection(params: params, panel: owner.terminalPanel(for: sourceSurfaceId)) {
+                    return .failed(rejection)
+                }
+            }
             // Sending zero comments is a no-op, not a failure.
             let delivery = panel.sendPendingComments(preamble: preamble)
-            return .value(ReviewSendResult(
+            return .resolved(ReviewSendResult(
                 delivery: delivery,
                 sourceSurfaceId: sourceSurfaceId,
                 windowId: AppDelegate.shared?.windowId(for: tabManager)
@@ -612,13 +619,9 @@ extension TerminalController {
         }
 
         switch outcome {
-        case .tabManagerUnavailable:
-            return .err(code: "unavailable", message: "TabManager not available", data: nil)
-        case .workspaceNotFound:
-            return .err(code: "not_found", message: "Workspace not found", data: nil)
-        case .panelNotFound:
-            return .err(code: "not_found", message: "Review panel not found", data: nil)
-        case .value(let sent):
+        case .failed(let error):
+            return error
+        case .resolved(let sent):
             let sentCount: Int
             switch sent.delivery {
             case .success(let count):

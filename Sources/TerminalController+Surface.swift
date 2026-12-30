@@ -1076,6 +1076,22 @@ extension TerminalController {
         }
     }
 
+    /// Check the actual panel on the same main-actor turn as the access. Detached input would
+    /// be queued until attachment, when a password prompt may already be waiting.
+    func v2TerminalLockRejection(params: [String: Any], panel: TerminalPanel?) -> V2CallResult? {
+        guard v2Bool(params, "protect_password_prompt") == true else { return nil }
+        guard let panel, panel.surface.hasLiveSurface else {
+            return .err(code: "unavailable", message: "The terminal is not attached.", data: nil)
+        }
+        guard let gate = TerminalStreamGate.evaluateIfAvailable(panel) else {
+            return .err(code: "unavailable", message: "Cannot read the terminal input mode.", data: nil)
+        }
+        guard gate == .open else {
+            return .err(code: "terminal_locked", message: "Type the password or finish signing in on the Mac.", data: nil)
+        }
+        return nil
+    }
+
     /// Resolves a surface command's workspace and terminal panel: the explicit `surface_id`,
     /// or the workspace's focused surface when none is given.
     func v2ResolveTerminalTarget(
@@ -1095,6 +1111,9 @@ extension TerminalController {
         }
         guard let terminalPanel = panel as? TerminalPanel else {
             return .failed(.err(code: "invalid_params", message: "Surface is not a terminal", data: ["surface_id": surfaceId.uuidString]))
+        }
+        if let rejection = v2TerminalLockRejection(params: params, panel: terminalPanel) {
+            return .failed(rejection)
         }
         return .resolved((ws, surfaceId, terminalPanel))
     }
@@ -1232,6 +1251,10 @@ extension TerminalController {
                 return .err(code: "internal_error", message: failure.message, data: nil)
             }
 
+            // The process can disable echo while Ghostty formats scrollback.
+            if let rejection = v2TerminalLockRejection(params: params, panel: terminalPanel) {
+                return rejection
+            }
             let windowId = v2ResolveWindowId(tabManager: tabManager)
             return .ok([
                 "text": text,

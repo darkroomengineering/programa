@@ -289,7 +289,7 @@ nonisolated enum GlobalChatProviderRunner {
 
     static func operatorTools(executable: URL, tier: String, browser: BrowserTools?) -> [String: MCPCommand] {
         let tier = normalizedUltronMCPTier(tier)
-        var tools = ["programa": MCPCommand(command: executable.path, args: ["--tier", tier])]
+        var tools = ["programa": MCPCommand(command: executable.path, args: ["--tier", tier, "--ultra"])]
         if let browser, tier != "observe" {
             tools["browsee"] = MCPCommand(command: browser.helper.path, args: browser.arguments)
         }

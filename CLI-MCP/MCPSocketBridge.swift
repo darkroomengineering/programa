@@ -56,6 +56,11 @@ extension MCPSocketBridgeError: CustomStringConvertible {
 /// session state needed at the socket layer).
 struct MCPSocketBridge {
     private static let defaultResponseTimeoutSeconds: TimeInterval = 15.0
+    private static let isUltra = CommandLine.arguments.dropFirst().contains("--ultra")
+    private static let terminalAccess: Set<String> = [
+        V2MethodNames.surfaceReadText, V2MethodNames.surfaceWait, V2MethodNames.surfaceSendText,
+        V2MethodNames.surfaceSendPaste, V2MethodNames.surfaceSendKey, V2MethodNames.reviewSendComments,
+    ]
     /// Blocking socket I/O must not run on the Swift cooperative pool; a long
     /// `surface.wait` would otherwise pin one of its few threads.
     private static let ioQueue = DispatchQueue(label: "com.programa.mcp.socket-io", qos: .userInitiated, attributes: .concurrent)
@@ -122,6 +127,11 @@ struct MCPSocketBridge {
                 params: ["password": socketPassword],
                 client: client
             )
+        }
+        // Stamp both tool and resource calls after arguments are formed. This only restricts access.
+        var params = params
+        if Self.isUltra, Self.terminalAccess.contains(method) {
+            params["protect_password_prompt"] = true
         }
         return try Self.sendRequest(method: method, params: params, client: client)
     }

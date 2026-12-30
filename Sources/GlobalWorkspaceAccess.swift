@@ -314,7 +314,7 @@ final class GlobalWorkspaceAccess {
     func hasPromptUp(workspaceID: UUID, surfaceID: UUID) -> Bool {
         let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
         guard let (_, panel) = resolve(target) else { return false }
-        if prompts[target]?.isOpen == true || panel.surface.activePromptHold() != nil || panel.programStatus.root?.kind == .auth { return true }
+        if prompts[target]?.isOpen == true || panel.surface.activePromptHold() != nil || isLocked(panel) { return true }
         if case .promptShowing = panel.surface.draftGate { return true }
         return false
     }
