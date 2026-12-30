@@ -61,8 +61,8 @@ extension AppDelegate {
         let resolvedDisplayMode = (displayMode == "raw") ? "raw" : "escaped"
         let resolvedLineFormat: String
         switch lineFormat {
-        case "osc8":
-            resolvedLineFormat = "osc8"
+        case "osc8", "blockedOsc8":
+            resolvedLineFormat = lineFormat == "osc8" ? "osc8" : "blockedOsc8"
         case "log":
             resolvedLineFormat = "log"
         case "alt_screen_log":
@@ -82,10 +82,12 @@ extension AppDelegate {
         let displayToken: String
         let shellCommand: String
         switch resolvedLineFormat {
-        case "osc8":
-            displayToken = "OpenNotes"
-            let uri = singleQuotedShellLiteral(expectedFileURL.absoluteString)
-            shellCommand = "clear\rfor i in $(seq 1 48); do printf '\\033]8;;%s\\007\(displayToken)\\033]8;;\\007\\n' '\(uri)'; done\r"
+        case "osc8", "blockedOsc8":
+            let blocked = resolvedLineFormat == "blockedOsc8"
+            displayToken = blocked ? resolvedFileName : "OpenNotes"
+            let uri = singleQuotedShellLiteral(blocked ? "data:text/plain,notes" : expectedFileURL.absoluteString)
+            let label = singleQuotedShellLiteral(displayToken)
+            shellCommand = "clear\rfor i in $(seq 1 48); do printf '\\033]8;;%s\\007%s\\033]8;;\\007\\n' '\(uri)' '\(label)'; done\r"
         case "log":
             displayToken = resolvedFileName
             let blockLine = "\(linePrefix)\(resolvedFileName)"
@@ -492,7 +494,7 @@ extension AppDelegate {
             }
 
             // After a link click, observe the next request without refocusing the terminal.
-            if resolvedLineFormat == "osc8", lastHandledCommandID != nil {
+            if (resolvedLineFormat == "osc8" || resolvedLineFormat == "blockedOsc8"), lastHandledCommandID != nil {
                 guard let commandPath, let command = loadCommand(at: commandPath),
                       command["action"] as? String == "panel_state",
                       let commandID = command["id"] as? String,

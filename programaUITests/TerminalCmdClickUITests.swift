@@ -11,6 +11,7 @@ final class TerminalCmdClickUITests: XCTestCase {
         case grid
         case log
         case osc8
+        case blockedOsc8
         case altScreenLog = "alt_screen_log"
     }
 
@@ -99,6 +100,25 @@ final class TerminalCmdClickUITests: XCTestCase {
             0,
             "Expected no command-modified hover dispatch to reach Ghostty while selection is active. diagnostics=\(diagnostics)"
         )
+    }
+
+    func testBlockedOSC8CannotOpenItsLabelAsAFile() throws {
+        let app = launchApp(
+            lineFormat: .blockedOsc8,
+            fileName: "README.md",
+            captureOpenPaths: true,
+            captureHoverDiagnostics: false
+        )
+        defer { app.terminate() }
+
+        _ = try waitForReadySetup()
+        let result = try runCommand(action: "cmd_click_token")
+        let click = try XCTUnwrap(result["lastCommandResult"] as? [String: Any])
+        XCTAssertEqual(click["releaseConsumed"] as? String, "1")
+        XCTAssertNil(click["openedPath"])
+        let state = try runCommand(action: "panel_state")
+        XCTAssertEqual(state["markdownPaths"] as? [String], [])
+        XCTAssertTrue(loadCapturedOpenPaths().isEmpty)
     }
 
     func testCmdClickOSC8MarkdownOpensResponsiveSplit() throws {
@@ -661,7 +681,7 @@ final class TerminalCmdClickUITests: XCTestCase {
         viewportOffsetDelta: Int? = nil
     ) -> XCUIApplication {
         let app = XCUIApplication()
-        if lineFormat == .osc8 {
+        if lineFormat == .osc8 || lineFormat == .blockedOsc8 {
             app.launchArguments += ["-openFilesInProgramaPanels", "YES"]
         }
         app.launchEnvironment["PROGRAMA_TAG"] = "ui-test-terminal-cmd-click"
