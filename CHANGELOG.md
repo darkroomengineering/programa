@@ -7,6 +7,7 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 ## [Unreleased]
 
 ### Fixed
+- **Ultra pauses at password prompts on the Mac.** When a terminal asks for a password or reports a sign-in, Ultra's terminal tools stop reading and typing there. Finish the prompt on your Mac, then ask Ultra to continue.
 - **Long phone chats keep working on Windows.** When the conversation with your PC reaches the storage limit, Programa drops the oldest messages instead of refusing every new one. A reply that could not be saved stays in the chat and is saved as soon as the disk allows it.
 
 ## [0.18.0] - 2026-12-29
@@ -27,7 +28,7 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 ### Fixed
 - **Large chats reopen on your Mac.** When a conversation reaches the storage limit, Programa keeps the newest messages and protects unanswered turns and unsaved replies.
 - **Removing a worktree on Windows ends its discarded shells.** A terminal waiting in Reopen Tab could keep the folder in use after its workspace closed.
-- **Password prompts stay on your Mac (iPhone, Android and Mac):** While a terminal on your Mac waits for a password, such as the one `sudo` asks for, your phone no longer shows that terminal or types into it. Type the password on your Mac: the iPhone then shows the terminal again by itself, and on Android you tap Check Again. There is no lock inside an `ssh` session, `tmux` or a container, or when a program draws its own password field. Ultra can still read and type in the terminal if you let your phone control workspaces. Update the Mac and iPhone apps to get this.
+- **Password prompts stay on your Mac (iPhone, Android and Mac):** While a terminal on your Mac waits for a password, such as the one `sudo` asks for, your phone no longer shows that terminal or types into it. Type the password on your Mac: the iPhone then shows the terminal again by itself, and on Android you tap Check Again. There is no lock inside an `ssh` session, `tmux` or a container, or when a program draws its own password field. Update the Mac and iPhone apps to get this.
 - **The Provider Usage popover shows its whole list (macOS):** It grows to fit your providers and Fleet instead of cutting off the last lines, and scrolls when the list is taller than your screen.
 - **The keyboard's Send key sends your reply (iPhone):** Tapping Send on the keyboard in a workspace's reply field now sends the text to the terminal. It used to add an empty line and send nothing.
 - **Acting on a diff from the phone stays in its folder (iPhone, Mac and Windows):** If a terminal moves to another repository or worktree while its diff is open on your iPhone, commenting, sending the review, asking for a fix and reverting now say the diff changed and do nothing. They used to act on the folder the terminal had moved to.

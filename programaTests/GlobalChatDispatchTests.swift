@@ -64,7 +64,7 @@ final class GlobalChatDispatchTests: XCTestCase {
         let config = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(configText.utf8)) as? [String: Any])
         let servers = try XCTUnwrap(config["mcpServers"] as? [String: [String: Any]])
         XCTAssertEqual(servers["programa"]?["command"] as? String, mcp.path)
-        XCTAssertEqual(servers["programa"]?["args"] as? [String], ["--tier", "collaborate"])
+        XCTAssertEqual(servers["programa"]?["args"] as? [String], ["--tier", "collaborate", "--ultra"])
     }
 
     func testAnOperatorModeClaudeTurnFallsBackToReadOnlyWithoutMCP() {
@@ -79,7 +79,7 @@ final class GlobalChatDispatchTests: XCTestCase {
         let mcp = URL(fileURLWithPath: "/Applications/Programa.app/Contents/Resources/bin/programa-mcp")
         let withMCP = GlobalChatProviderRunner.codexArguments(.operatorMode, mcpExecutable: mcp)
         XCTAssertTrue(withMCP.contains(
-            #"mcp_servers={"programa"={command="/Applications/Programa.app/Contents/Resources/bin/programa-mcp",args=["--tier","collaborate"],enabled=true,env_vars=["PROGRAMA_SOCKET_PATH"]}}"#
+            #"mcp_servers={"programa"={command="/Applications/Programa.app/Contents/Resources/bin/programa-mcp",args=["--tier","collaborate","--ultra"],enabled=true,env_vars=["PROGRAMA_SOCKET_PATH"]}}"#
         ))
         XCTAssertEqual(
             GlobalChatProviderRunner.codexArguments(.operatorMode, mcpExecutable: nil),
@@ -262,13 +262,14 @@ final class GlobalChatDispatchTests: XCTestCase {
         let peer = try XCTUnwrap(browser())
         let plan = try Runner.CodexTools(initial: [:], executable: terminal, tier: "collaborate", browser: peer)
         let expected = """
-        {"programa":{"enabled":true,"command":"/bin/programa-mcp","args":["--tier","collaborate"],"env_vars":["PROGRAMA_SOCKET_PATH"]},
+        {"programa":{"enabled":true,"command":"/bin/programa-mcp","args":["--tier","collaborate","--ultra"],"env_vars":["PROGRAMA_SOCKET_PATH"]},
          "browsee":{"enabled":true,"command":"\(peer.helper.path)","args":["--session","\(peer.arguments[1])","--socket","/tmp/browser test.sock"],"environment_id":"local"},
          "custom":{"enabled":false}}
         """
         try plan.verify(registrations(expected))
         for (before, after) in [
             ("/bin/programa-mcp", "/tmp/other"), ("collaborate", "full"), ("PROGRAMA_SOCKET_PATH", "HOME"),
+            (#","--ultra""#, ""),
             (peer.helper.path, "/tmp/wrong"), (peer.arguments[1], "shared"), ("--socket", "--other"),
             (#""environment_id":"local""#, #""environment_id":"remote""#),
             (#""environment_id":"local""#, #""cwd":"/tmp""#),
@@ -297,7 +298,7 @@ final class GlobalChatDispatchTests: XCTestCase {
         """
         let initial = try registrations(standard)
         let plan = try Runner.CodexTools(initial: initial, executable: terminal, tier: "collaborate", browser: peer)
-        XCTAssertEqual(plan.commands["programa"]?.args, ["--tier", "collaborate"])
+        XCTAssertEqual(plan.commands["programa"]?.args, ["--tier", "collaborate", "--ultra"])
         XCTAssertEqual(plan.commands["browsee"]?.command, peer.helper.path)
         XCTAssertEqual(plan.commands["browsee"]?.args, peer.arguments)
         XCTAssertTrue(plan.disabling.isEmpty)
@@ -333,7 +334,7 @@ final class GlobalChatDispatchTests: XCTestCase {
         let plan = try Runner.CodexTools(initial: registrations(before), executable: terminal, tier: "collaborate", browser: peer)
         XCTAssertEqual(plan.commands["browsee"]?.args, peer.arguments)
         let after = """
-        {"programa":{"enabled":true,"command":"/bin/programa-mcp","args":["--tier","collaborate"],
+        {"programa":{"enabled":true,"command":"/bin/programa-mcp","args":["--tier","collaborate","--ultra"],
                      "env_vars":["PROGRAMA_SOCKET_PATH"],"enabled_tools":[],"default_tools_approval_mode":"prompt",
                      "tools":{"send":{"approval_mode":"prompt"}}},
          "browsee":{"enabled":true,"command":"\(peer.helper.path)","args":["--session","\(peer.arguments[1])","--socket","/tmp/browser test.sock"],

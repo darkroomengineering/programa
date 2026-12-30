@@ -420,8 +420,14 @@ extension TerminalController {
                 return
             }
 
+            if let rejection = self.v2TerminalLockRejection(params: params, panel: terminalPanel) {
+                setupError = rejection
+                return
+            }
             if let regex, let text = self.v2SurfaceWaitReadText(terminalPanel: terminalPanel, lineLimit: lineLimit) {
                 if let match = self.v2SurfaceWaitFirstMatch(regex: regex, in: text) {
+                    setupError = self.v2TerminalLockRejection(params: params, panel: terminalPanel)
+                    guard setupError == nil else { return }
                     alreadySatisfied = true
                     matchedText = match
                 }
@@ -537,10 +543,17 @@ extension TerminalController {
                     tickError = .err(code: "invalid_params", message: "Surface is not a terminal", data: ["surface_id": surfaceIdOut.uuidString])
                     return
                 }
+                if let rejection = self.v2TerminalLockRejection(params: params, panel: terminalPanel) {
+                    tickError = rejection
+                    return
+                }
                 guard let text = self.v2SurfaceWaitReadText(terminalPanel: terminalPanel, lineLimit: lineLimit) else {
                     return
                 }
                 tickMatch = self.v2SurfaceWaitFirstMatch(regex: regex, in: text)
+                if tickMatch != nil {
+                    tickError = self.v2TerminalLockRejection(params: params, panel: terminalPanel)
+                }
             }
             if surfaceClosed { return result(waited: true, closed: true) }
             if let tickError { return tickError }

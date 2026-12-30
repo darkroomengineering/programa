@@ -332,7 +332,7 @@ final class UltronPhase5MCPTierTests: XCTestCase {
         let defaultServers = try XCTUnwrap(defaultClaudeObject["mcpServers"] as? [String: [String: Any]])
         let defaultPrograma = try XCTUnwrap(defaultServers["programa"])
         XCTAssertEqual(defaultPrograma["command"] as? String, mcp.path)
-        XCTAssertEqual(defaultPrograma["args"] as? [String], ["--tier", "collaborate"])
+        XCTAssertEqual(defaultPrograma["args"] as? [String], ["--tier", "collaborate", "--ultra"])
 
         let defaultCodexTable = try XCTUnwrap(
             GlobalChatProviderRunner.programaMCPTable(
@@ -340,7 +340,7 @@ final class UltronPhase5MCPTierTests: XCTestCase {
                 mcpTier: GlobalChatProviderRunner.ultronMCPTier(environment: [:])
             )
         )
-        XCTAssertTrue(defaultCodexTable.contains(#"args=["--tier","collaborate"]"#))
+        XCTAssertTrue(defaultCodexTable.contains(#"args=["--tier","collaborate","--ultra"]"#))
 
         // Valid env overrides -> observe / full
         for expectedTier in ["observe", "collaborate", "full"] {
@@ -355,18 +355,18 @@ final class UltronPhase5MCPTierTests: XCTestCase {
             )
             let servers = try XCTUnwrap(claudeObject["mcpServers"] as? [String: [String: Any]])
             let programa = try XCTUnwrap(servers["programa"])
-            XCTAssertEqual(programa["args"] as? [String], ["--tier", expectedTier])
+            XCTAssertEqual(programa["args"] as? [String], ["--tier", expectedTier, "--ultra"])
 
             let codexTable = try XCTUnwrap(
                 GlobalChatProviderRunner.programaMCPTable(executable: mcp, mcpTier: resolved)
             )
-            XCTAssertTrue(codexTable.contains(#"args=["--tier","\#(expectedTier)"]"#))
+            XCTAssertTrue(codexTable.contains(#"args=["--tier","\#(expectedTier)","--ultra"]"#))
         }
 
         // Invalid direct mcpTier argument also falls back safely to collaborate
         let fallbackTable = try XCTUnwrap(
             GlobalChatProviderRunner.programaMCPTable(executable: mcp, mcpTier: "invalid-tier")
         )
-        XCTAssertTrue(fallbackTable.contains(#"args=["--tier","collaborate"]"#))
+        XCTAssertTrue(fallbackTable.contains(#"args=["--tier","collaborate","--ultra"]"#))
     }
 }
