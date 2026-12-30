@@ -12,6 +12,10 @@ Markdown from the same page content and preserves content negotiation for
 The screenshot and icon renditions in `public/assets/` preserve the
 production variants and URLs.
 
+Browsers and shared caches can reuse the HTML at `/` for 60 seconds before revalidating.
+The Markdown response varies by `Accept` and keeps its own cache policy.
+The download links point to GitHub’s latest release.
+
 Pushes to `main` deploy the `site` directory through Darkroom’s `programa-site`
 Vercel project. Vercel runs `bun run build` and serves the Build Output API
 artifact from `.vercel/output` at `https://programa.sh`.
