@@ -1709,6 +1709,25 @@ final class TabManagerNotificationFocusTests: XCTestCase {
 
 @MainActor
 final class TabManagerPendingUnfocusPolicyTests: XCTestCase {
+    func testLateDividerResizeCannotReactivateARetiredWorkspace() throws {
+        let manager = TabManager()
+        let outgoing = try XCTUnwrap(manager.selectedWorkspace)
+        let terminal = try XCTUnwrap(outgoing.focusedTerminalPanel)
+        let incoming = manager.addWorkspace()
+        outgoing.hideAllTerminalPortalViews()
+        defer { outgoing.clearLayoutFollowUp() }
+
+        outgoing.splitTabBarDidChangeGeometry(outgoing.bonsplitController)
+        XCTAssertNil(outgoing.layoutFollowUpState.request)
+        drainMainQueue()
+
+        XCTAssertFalse(terminal.hostedView.debugPortalVisibleInUI)
+        XCTAssertEqual(manager.selectedTabId, incoming.id)
+        manager.selectWorkspace(outgoing)
+        outgoing.splitTabBarDidChangeGeometry(outgoing.bonsplitController)
+        XCTAssertEqual(outgoing.layoutFollowUpState.request?.needsGeometryPass, true)
+    }
+
     func testRepeatedGeometryNotificationsShareTheQueuedPassAndPreserveFocus() throws {
         let manager = TabManager()
         let workspace = try XCTUnwrap(manager.selectedWorkspace)
