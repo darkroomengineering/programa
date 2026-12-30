@@ -250,6 +250,39 @@ def verify_pass():
         return "malformed"
 
 
+def report_stalled_processes():
+    # tee drains the pipe outside the build group. Never collect command lines or environment.
+    prefix = f"xcodebuild pass={mode} attempt={attempt}"
+    try:
+        snapshot = subprocess.run(
+            ["/bin/ps", "-axo", "pid=,ppid=,pgid=,stat=,time="],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2, check=True,
+        )
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        report(f"{prefix} process_snapshot=unavailable")
+        return
+    children = 0
+    for line in snapshot.stdout.splitlines():
+        fields = line.split()
+        if len(fields) != 5:
+            continue
+        pid, parent, group, state, cpu = fields
+        if pid == str(build.pid):
+            role = "build"
+        elif pid == str(tee.pid):
+            role = "tee"
+        elif group == str(build.pid):
+            children += 1
+            if children > 32:
+                continue
+            role = "child"
+        else:
+            continue
+        report(f"{prefix} role={role} pid={pid} ppid={parent} pgid={group} state={state} cpu={cpu}")
+    if children > 32:
+        report(f"{prefix} omitted_children={children - 32}")
+
+
 def stop_group():
     running = build.poll() is None
     sent = signal.SIGTERM
@@ -335,6 +368,7 @@ try:
                 next_report = now + 60
             if summary is not None and now >= summary.deadline:
                 report(f"xcodebuild pass={mode} attempt={attempt} still running {grace}s after its test summary")
+                report_stalled_processes()
                 stopped = stop_group()
                 # Read the drained log once more before accepting the summary.
                 tee.wait(timeout=10)
