@@ -583,6 +583,25 @@ mod tests {
     }
 
     #[test]
+    fn long_questions_mark_the_missing_suffix_before_toast_delivery() {
+        let question = format!(
+            "echo hunter2 {} | gh auth login --with-token",
+            "x".repeat(180)
+        );
+        let input = json!({"message": question}).to_string();
+        for lines in [
+            request_lines("notification", &input, &env, Dialog::Unknown),
+            request_lines("notification", &input, &env, Dialog::Question(&question)),
+            codex_request_lines("notification", &input, &env),
+        ] {
+            let sent: Value = serde_json::from_str(&lines[0].0).unwrap();
+            let body = sent["params"]["body"].as_str().unwrap();
+            assert_eq!(body.chars().count(), 180);
+            assert!(body.ends_with('…'));
+        }
+    }
+
+    #[test]
     fn notifications_are_needs_input_or_news() {
         let permission = &requests(
             "notification",

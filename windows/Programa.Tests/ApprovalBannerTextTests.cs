@@ -57,6 +57,19 @@ public sealed class ApprovalBannerTextTests
     }
 
     [TestMethod]
+    [DataRow("Run TOKEN=hunter2")]
+    [DataRow("Authorization: Bearer hunter2")]
+    [DataRow("echo hunter2 | gh auth login --with-token")]
+    [DataRow("echo hunter2 | … (Yes, No)")]
+    public void CredentialsStayOffTheLockScreen(string text)
+    {
+        var posted = new NotificationCenter().Post("w1", "s1", text, text, toast: true);
+        Assert.IsFalse(posted.ForToast().Title.Contains("hunter2", StringComparison.Ordinal));
+        Assert.IsFalse(posted.ForToast().Body.Contains("hunter2", StringComparison.Ordinal));
+        Assert.AreEqual(text, posted.Body);
+    }
+
+    [TestMethod]
     [DataRow("Open Payroll.pdf or .env?", "Open <path> or <path>")]
     [DataRow(@"Built ""C:\My Files\Plan.txt"" today", "Built <path> today")]
     [DataRow("Bob's 'Secret Folder/Plan' is ready.", "Bob's <path> is ready.")]
