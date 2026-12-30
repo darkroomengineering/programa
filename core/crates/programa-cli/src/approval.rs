@@ -289,6 +289,10 @@ mod tests {
             "curl https://g\u{456}thub.com",
             "cat \u{430}pp.swift",
             "cat \u{3bf}utput.log",
+            "cat \u{585}utput.log",
+            "cat out\u{13a2}ut.log",
+            "\u{ff52}\u{ff4d} file",
+            "\u{1d42b}\u{1d426} file",
             "cat pw.txt | sudo -S make install",
             &slow,
         ] {
@@ -324,6 +328,14 @@ mod tests {
                 "mcp__box__exec",
                 json!({ "command": "rm", "args": ["-rf"] })
             ),
+            "Permission to use mcp__box__exec"
+        );
+        assert_eq!(
+            shown("mcp__prod__shell", json!({ "command": "ls" })),
+            "Permission to use mcp__prod__shell"
+        );
+        assert_eq!(
+            shown("Bash", json!({ "command": "rm", "args": ["-rf"] })),
             "Permission to run: rm …"
         );
         assert_eq!(

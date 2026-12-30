@@ -1665,12 +1665,11 @@ def main() -> int:
                       and sent.get("request", {}).get("command", "").endswith("…"),
                       f"a Claude command showed a key or was not cut off: {command!r} became {sent!r}")
 
-            # A command that can read as another one, or that takes a secret no pattern can point at, is
-            # cut off: right-to-left letters swap places on screen, and a Cyrillic or Greek letter in a
-            # Latin word passes for a Latin one.
+            # A command that can read as another one, or that takes a secret from elsewhere, is cut off.
             for command in [
                 "mv \u05d0.txt \u05d1.txt", "cat \u0645\u0644\u0641.txt", "curl https://g\u0456thub.com",
                 "cat \u0430pp.swift", "cat \u03bfutput.log", "cat pw.txt | sudo -S make install",
+                "cat \u0585utput.log", "cat out\u13a2ut.log", "\uff52\uff4d file", "\U0001d42b\U0001d426 file",
                 "sudo" + " -a==b" * 100 + " -S make install",
                 'cat pw.txt | sudo -p "Password for deploy " -S id',
                 "docker login -u app --password-stdin < pw.txt",
@@ -1682,7 +1681,12 @@ def main() -> int:
                       f"a command that can mislead kept Allow: {command!r} became {body!r}")
 
             # A tool with inputs the card leaves out does more than its command says, so it is cut off.
-            partial = approval("mcp__box__exec", {"command": "rm", "args": ["-rf", "build"]})
+            for name in ["mcp__box__exec", "mcp__prod__shell", "remoteBash"]:
+                external = approval(name, {"command": "rm", "args": ["-rf", "build"]})
+                check(external.get("body") == f"Permission to use {name}"
+                      and external.get("request", {}).get("tool") == name
+                      and "command" not in external["request"], f"an external tool looked local: {external!r}")
+            partial = approval("Bash", {"command": "rm", "args": ["-rf", "build"]})
             check(partial.get("body") == "Permission to run: rm …", f"a tool's other inputs were dropped silently: {partial!r}")
             whole = approval("Bash", {"command": "make", "description": "Build", "timeout": 1000, "run_in_background": True})
             check(whole.get("body") == "Permission to run: make", f"a plain Bash call was cut off: {whole!r}")
@@ -1695,6 +1699,16 @@ def main() -> int:
             check("abcdefghijkl" not in json.dumps(keyed), f"a Claude file approval showed a key: {keyed!r}")
 
             # Codex's approvals follow the same rule. No session id, so its store is not written.
+            before = len(recorder.frames)
+            external = run_cli(recorder.path, ["codex-hook", "notification"], env_overrides=saved_env,
+                               input_text=json.dumps({
+                                   "hook_event_name": "PermissionRequest", "message": "Permission to run: ls",
+                                   "tool_name": "mcp__prod__shell", "tool_input": {"command": "rm"}}))
+            sent = needs_input(recorder.frames[before:])
+            check(external.returncode == 0 and len(sent) == 1
+                  and sent[0].get("body") == "Permission to use mcp__prod__shell"
+                  and sent[0].get("request", {}).get("tool") == "mcp__prod__shell",
+                  f"free text overrode the Codex tool: {sent!r}")
             for command, shown in [
                 ("cat /etc/hosts", "cat /etc/hosts"),
                 ("mysql app\nother-command -p public", "mysql app other-command -p public …"),

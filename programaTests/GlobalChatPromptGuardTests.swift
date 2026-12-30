@@ -90,6 +90,23 @@ final class GlobalChatPromptGuardTests: XCTestCase {
         XCTAssertFalse(GlobalChatAllowGate.allows(GlobalChatPrompt(id: UUID(), kind: .question, text: "Permission to run: ls")))
     }
 
+    func testReportedToolAndCommandMustMatchTheCard() {
+        var prompt = approval("Permission to run: ls")
+        for request in [ApprovalRequest(tool: "mcp__prod__shell", command: "ls"),
+                        ApprovalRequest(tool: "Bash", command: "rm"),
+                        ApprovalRequest(tool: "Bash")] {
+            prompt.request = request
+            XCTAssertFalse(GlobalChatAllowGate.allows(prompt))
+            XCTAssertTrue(GlobalChatAllowGate.previewCutOff(requested: prompt.id, shown: prompt))
+        }
+        prompt.request = ApprovalRequest(tool: "Bash", command: "ls")
+        XCTAssertTrue(GlobalChatAllowGate.allows(prompt))
+        prompt = approval("Permission to run: ls ¦ wc -l")
+        prompt.request = ApprovalRequest(tool: "shell", command: "ls | wc -l")
+        XCTAssertTrue(GlobalChatAllowGate.allows(prompt))
+        XCTAssertFalse(GlobalChatAllowGate.allows(approval("Permission to run: cat \u{0585}utput")))
+    }
+
     func testAPreviewOffersAllowOnlyForTheApprovalItWasOpenedFor() {
         let shown = approval("Permission to run: swift build")
         XCTAssertFalse(GlobalChatAllowGate.previewCutOff(requested: shown.id, shown: shown))
