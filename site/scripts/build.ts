@@ -109,7 +109,11 @@ try {
       { src: "^/(?:privacy/?|support/?)?$", headers: { vary: "Accept" }, continue: true },
       { src: "^/$", dest: "/index.md", has: markdownAccept },
       { src: "^/(privacy|support)/?$", dest: "/$1.md", has: markdownAccept },
-      { src: "^/$", dest: "/index.html" },
+      {
+        src: "^/$",
+        dest: "/index.html",
+        headers: { "cache-control": "public, max-age=60, must-revalidate" },
+      },
       { src: "^/(privacy|support)/?$", dest: "/$1.html" },
       { handle: "filesystem" },
       { src: "^/.*$", dest: "/404.html", status: 404 },
