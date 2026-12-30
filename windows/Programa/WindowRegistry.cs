@@ -359,6 +359,7 @@ internal static class WindowRegistry
         AgentResumeLaunchGate.Quit();
         Companion.WillTerminate();
         GlobalChatProviderRunner.EndProvidersForQuit();
+        MainWindow.SaveUnsavedGlobalChat();
         AwakeKeeper.Stop();
         _autosave?.Stop();
         _control?.Dispose();
@@ -395,6 +396,7 @@ internal static class WindowRegistry
         AgentResumeLaunchGate.Quit();
         Companion.WillTerminate();
         GlobalChatProviderRunner.EndProvidersForQuit();
+        MainWindow.SaveUnsavedGlobalChat();
         AwakeKeeper.Stop();
         _quitting = true;
         _autosave?.Stop();

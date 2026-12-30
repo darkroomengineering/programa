@@ -58,6 +58,9 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>The app is quitting: a reply the disk refused gets one more try. Does nothing when no chat ran.</summary>
+    internal static void SaveUnsavedGlobalChat() => _globalChat?.SaveUnsaved();
+
     internal sealed class GlobalAccess : IGlobalWorkspaces, IGlobalShipAccess, IGlobalUsageAccess
     {
         internal static readonly GlobalAccess Shared = new();

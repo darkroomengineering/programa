@@ -168,6 +168,30 @@ public sealed class GlobalChatUsageLimitTests
     }
 
     [TestMethod]
+    public void AResumeNoteDoesNotReplaceAConversationThatCouldNotBeRead()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "programa-global-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var file = Path.Combine(directory, "history.json");
+            File.WriteAllText(file, "{ not readable");
+            var scheduler = new Scheduler();
+            var limits = Limits(new Access(), scheduler);
+            _ = new GlobalChatController(directory, new GlobalChatTests.FakeWorkspaces(), new GlobalChatTests.FakeRunner(),
+                () => (GlobalChatPersona.Neutral, new GlobalChatIdentity("Ultra", null)), action => action(), limits: limits);
+            TurnEnded(limits);
+            scheduler.RunAll();
+            Assert.AreEqual(true, limits.Resume(limits.Actions.Single().Id));
+            _now += TimeSpan.FromHours(3);
+            scheduler.RunAll();
+            Assert.AreEqual(1, _said.Count);
+            Assert.AreEqual("{ not readable", File.ReadAllText(file));
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    [TestMethod]
     public void ClaudeCodeCountsOnlyWhenItsHookReportedTheLimit()
     {
         var access = new Access { Running = new(GlobalChatProvider.Claude, "claude-code:s1", 7), Text = "⎿  You've hit your limit · resets 3pm (Europe/Lisbon)" };
