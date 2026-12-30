@@ -26,12 +26,18 @@ const SECRET_NAME: &str = concat!(
 /// What can close a name before its `=` or `:`, as in `env["TOKEN"] =`.
 const NAME_END: &str = r#"[\\"'\])]*\s*"#;
 
-/// `sudo` told to read the password from its input.
-const SUDO_STDIN: &str =
-    r"\bsudo\s+(?:-[A-Za-z-]+(?:(?:=|\s+)[^\s-]\S*)?\s+)*?(?:-[A-Za-z]*S|--stdin)(?![\w-])";
+/// The source may precede the reader by several pipes or follow it in a here-document.
+const SECRET_READER: &str = concat!(
+    r#"\bsudo\s+(?:-[A-Za-z-]+(?:(?:=|\s+)(?!-){WORD}|(?=["']){WORD})?\s+)*?(?:-[A-RT-Za-z]*S[A-Za-z]*|--stdin)(?![\w-])"#,
+    r"|--(?:(?:password|passwd|token|secret)-stdin|with-token)(?![\w-])",
+    r"|\bpasswd\s[^|;&\n]*?--stdin(?![\w-])|(?<![\w.-])chpasswd(?![\w./-])",
+);
 
-/// The shapes to hide, in order, with what replaces them. WORD, NAME, END and SUDO stand for the
-/// parts above.
+/// Separators inside a quoted argument do not start another command.
+const SAME_COMMAND: &str =
+    r#"(?:"(?:[^"\\]|\\[\s\S])*+(?:"|\z)|'[^']*+(?:'|\z)|\\[\s\S]|[^|;&"'\\\s]++|{H})*?"#;
+
+/// The shapes to hide, in order, with what replaces them.
 const PATTERNS: &[(&str, &str)] = &[
     // <password>value</password>. First, so no placeholder reads as a tag.
     (
@@ -50,12 +56,9 @@ const PATTERNS: &[(&str, &str)] = &[
         "$1<token>",
     ),
     (r#"(?i)\b(bearer[\s:=]+["']*)[^\s"']+"#, "$1<token>"),
-    // echo value | sudo -S, and sudo -S <<< value.
-    (r"((?:echo|printf)\s+)[^|]+(\|\s*{SUDO})", "$1<token> $2"),
-    (r"({SUDO}[^|;&]*?<<<\s*){WORD}", "$1<token>"),
     // Commands that store secrets: the rest goes, since the names say nothing.
     (
-        r"(?i)(\bsecrets?\s+set\s+|--from-literal[=\s]+)(?:{WORD}|\s)+",
+        r"(?i)(\bsecrets?\s+set\s+|--from-literal[=\s]+|\bheroku(?:\.exe)?\s(?:{SAME}\s)?config[: ](?:set|add)\s+)(?:{WORD}|\s)+",
         "$1<token>",
     ),
     // --password value, --api-key value, -token value.
@@ -73,9 +76,9 @@ const PATTERNS: &[(&str, &str)] = &[
         r#"(?i)(?<![\w.-])([\w.-]*{NAME}[\w.-]*+{END}(?::(?!:)|%(?:25)*3A|(?<=["']),(?=\s*\\?["']))\s*)(?:(?=["'\\]){WORD}|[^\s"'][^"'\r\n]*)"#,
         "$1<token>",
     ),
-    // SQL: PASSWORD 'value' and IDENTIFIED BY 'value'.
+    // SQL dialects disagree on quoting. A doubled or escaped quote can start another secret fragment.
     (
-        r#"(?i)(\b(?:password|passwd|identified\s+by)\s+["'\\]+)[^"']*"#,
+        r#"(?i)(\b(?:password|passwd|identified\s+(?:with\s+[\\"'`]*[\w-]+[\\"'`]*\s+)?(?:by|as))\s+)["'\\][\s\S]*"#,
         "$1<token>",
     ),
     // aws configure set aws_secret_access_key value.
@@ -90,9 +93,15 @@ const PATTERNS: &[(&str, &str)] = &[
     ),
     // Tools that take a secret in a short flag: the rest of the command goes, since a flag can repeat.
     (
+        r"((?<![\w.-])(?i:(?:https?|xhs?)(?:\.exe)?){H}(?:{SAME}{H})?-[A-Za-z]*?a(?:{H}+|=)?)(?!{H}){WORD}",
+        "$1<token>",
+    ),
+    (
         concat!(
-            r"\b((?:mysql\w*|mariadb\w*|mongo\w*|sqlcmd|cqlsh|ldap\w+|sshpass|redis-cli|7z\w*|altool|(?:docker|podman)\s+login|security)",
-            r"\s(?:[^|;&]*?\s)?-[pPabw][=\s]*|\b(?:zip|unzip)\s(?:[^|;&]*?\s)?-[A-Za-z]*P\s*|\blftp\s(?:[^|;&]*?\s)?-u\s*)(?![\s-])(?:{WORD}|\s)+",
+            r"\b((?i:(?:mysql\w*|mariadb\w*|mongo\w*|sqlcmd|cqlsh|ldap\w+|sshpass|redis-cli|7z\w*|altool|security)(?:\.exe)?",
+            r"|(?:(?:docker|podman|az)(?:\.exe)?|helm(?:\.exe)?{H}+registry){H}+login)",
+            r"{H}(?:{SAME}{H})?-[pPabw][=\t ]*|(?i:(?:zip|unzip)(?:\.exe)?){H}(?:{SAME}{H})?-[A-Za-z]*P{H}*",
+            r"|(?i:lftp(?:\.exe)?){H}(?:{SAME}{H})?-u{H}*)(?!\s)(?:{WORD}|{H})+",
         ),
         "$1<token>",
     ),
@@ -120,10 +129,11 @@ const PATTERNS: &[(&str, &str)] = &[
 
 fn regex(pattern: &str) -> Option<Regex> {
     let pattern = pattern
+        .replace("{SAME}", SAME_COMMAND)
+        .replace("{H}", r"[\t\p{Zs}]")
         .replace("{WORD}", SHELL_WORD)
         .replace("{NAME}", SECRET_NAME)
-        .replace("{END}", NAME_END)
-        .replace("{SUDO}", SUDO_STDIN);
+        .replace("{END}", NAME_END);
     Regex::new(&pattern).ok()
 }
 
@@ -137,6 +147,16 @@ static RULES: LazyLock<Option<Vec<(Regex, &str)>>> = LazyLock::new(|| {
 
 /// `text` with emails and most keys replaced. A text the rules cannot finish is hidden whole.
 pub fn redact(text: &str) -> String {
+    // A line continuation in sh, PowerShell or cmd.exe can separate a flag from the tool.
+    let continued = text.split_inclusive('\n').any(|line| {
+        line.ends_with('\n')
+            && line
+                .trim_end_matches(['\r', '\n'])
+                .ends_with(['\\', '`', '^'])
+    });
+    if continued || reads_secret_elsewhere(text) {
+        return TOKEN.to_owned();
+    }
     let named = RULES.as_ref().and_then(|rules| {
         rules
             .iter()
@@ -153,18 +173,20 @@ pub fn redact(text: &str) -> String {
 /// Whether `text` hands a tool a secret from a place no pattern can point at, such as
 /// `cat file | sudo -S`.
 pub fn reads_secret_elsewhere(text: &str) -> bool {
-    matches(SUDO_STDIN, text)
+    static READER: LazyLock<Option<Regex>> = LazyLock::new(|| regex(SECRET_READER));
+    READER
+        .as_ref()
+        .is_none_or(|rule| rule.is_match(text).unwrap_or(true))
 }
 
-/// Whether the letters of a command can read as another one: right-to-left letters swap places on
-/// screen, and a word that mixes Latin with Cyrillic or Greek letters (`gіthub`) passes for a Latin
-/// one. The ranges are the blocks Unicode reserves for right-to-left scripts.
+/// Mixed-script words, compatibility forms and right-to-left text can read as another command.
 pub fn can_read_as_another_command(command: &str) -> bool {
     matches(
         concat!(
             r"[\x{0590}-\x{08FF}\x{FB1D}-\x{FDFF}\x{FE70}-\x{FEFE}\x{10800}-\x{10FFF}\x{1E800}-\x{1EFFF}]",
-            r"|\p{Latin}[\p{L}\p{M}\p{N}]*[\p{Cyrillic}\p{Greek}]",
-            r"|[\p{Cyrillic}\p{Greek}][\p{L}\p{M}\p{N}]*\p{Latin}",
+            r"|[\x{2100}-\x{214F}\x{FF01}-\x{FF5E}\x{1D400}-\x{1D7FF}]",
+            r"|\p{Latin}[\p{L}\p{M}\p{N}]*[\p{L}&&\P{Latin}]",
+            r"|[\p{L}&&\P{Latin}][\p{L}\p{M}\p{N}]*\p{Latin}",
         ),
         command,
     )

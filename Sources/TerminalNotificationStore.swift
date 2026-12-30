@@ -138,22 +138,26 @@ struct TerminalNotification: Identifiable, Hashable {
     }
 }
 
-/// What an approval says on the lock screen. The cards and the in-app list show the whole command; a banner can be
-/// read by anyone near the Mac, so it names no path.
+/// The lock screen gets a scrubbed copy. Cards and the in-app list keep the original text.
 nonisolated enum ApprovalBannerText {
+    static func display(_ text: String) -> String {
+        // A hook may have cut off the password reader or a filename suffix before adding option labels.
+        guard text.utf8.count <= 4096, !text.contains("…") else { return "…" }
+        return hidingPaths(ApprovalRedactor.redact(text))
+    }
+
     /// `text` with every word that holds a path hidden. In a command, a quoted or escaped word is hidden whole, so a
     /// path with spaces leaves no part behind, and an open quote (a cut-off command) runs to the end.
     static func hidingPaths(_ text: String) -> String {
         if let run = text.range(of: GlobalChatPrompt.runPrefix) {
-            return hidingPaths(in: String(text[..<run.upperBound]), word: #"\S+"#)
+            return hidingPaths(in: String(text[..<run.upperBound]), word: proseWord)
                 + hidingPaths(in: String(text[run.upperBound...]), word: shellWord)
         }
         // A file approval's operand is one path, spaces included.
         if let use = text.range(of: #"Permission to use \S+ on "#, options: .regularExpression) {
-            return hidingPaths(in: String(text[..<use.upperBound]), word: #"\S+"#)
-                + hidingPaths(in: String(text[use.upperBound...]), word: #"[\s\S]+"#)
+            return hidingPaths(in: String(text[..<use.upperBound]), word: proseWord) + "<path>"
         }
-        return hidingPaths(in: text, word: #"\S+"#)
+        return hidingPaths(in: text, word: proseWord)
     }
 
     /// A command's output, line by line, with quoted paths hidden whole.
@@ -163,6 +167,16 @@ nonisolated enum ApprovalBannerText {
     }
 
     private static let shellWord = #"(?:"(?:[^"\\]|\\[\s\S])*(?:"|\z)|'[^']*(?:'|\z)|\\[\s\S]|[^\s"'\\])+"#
+    // In prose the apostrophe in "Bob's" is not an opening quote.
+    private static let proseWord = #"(?:"(?:[^"\\]|\\[\s\S])*(?:"|\z)|(?<!\p{L})'[^']*(?:'|\z)|(?<=\p{L})'|\\[\s\S]|[^\s"'\\])+"#
+
+    private static func namesFile(_ word: Substring) -> Bool {
+        if word.contains("/") || word.contains("\\") || word.drop(while: { "\"'(<>".contains($0) }).hasPrefix("~") {
+            return true
+        }
+        // Include dotfiles and extensions, while leaving decimal version numbers alone.
+        return word.range(of: #"\.[\p{L}_]|(?<!\p{N})\.\p{N}"#, options: .regularExpression) != nil
+    }
 
     private static func hidingPaths(in text: String, word: String) -> String {
         var result = ""
@@ -170,7 +184,7 @@ nonisolated enum ApprovalBannerText {
         while let range = rest.range(of: word, options: .regularExpression) {
             let found = rest[range]
             result += rest[..<range.lowerBound]
-            result += found.contains("/") || found.drop(while: { "\"'(<>".contains($0) }).hasPrefix("~") ? "<path>" : found
+            result += namesFile(found) ? "<path>" : found
             rest = rest[range.upperBound...]
         }
         return result + rest
@@ -180,7 +194,15 @@ nonisolated enum ApprovalBannerText {
 extension TerminalNotification {
     /// This text as the system banner shows it.
     nonisolated func bannerText(_ text: String) -> String {
-        promptKind == .permission ? ApprovalBannerText.hidingPaths(text) : text
+        ApprovalBannerText.display(text)
+    }
+
+    nonisolated var bannerSubtitle: String {
+        // The localized attribution precedes the untrusted tab title in both languages.
+        let prefix = TerminalNotificationStore.terminalOutputSubtitle(tabTitle: "")
+        guard subtitle.hasPrefix(prefix) else { return bannerText(subtitle) }
+        let tab = String(subtitle.dropFirst(prefix.count))
+        return TerminalNotificationStore.terminalOutputSubtitle(tabTitle: bannerText(tab))
     }
 }
 
@@ -744,8 +766,8 @@ final class TerminalNotificationStore: ObservableObject {
         ensureAuthorization(origin: .notificationDelivery) { [weak self] authorized in
             guard let self, authorized else { return }
             let content = UNMutableNotificationContent()
-            content.title = title
-            content.body = body
+            content.title = ApprovalBannerText.display(title)
+            content.body = ApprovalBannerText.display(body)
             content.userInfo = userInfo
             content.sound = NotificationSoundSettings.sound()
             let request = UNNotificationRequest(
@@ -777,7 +799,7 @@ final class TerminalNotificationStore: ObservableObject {
 
             let content = UNMutableNotificationContent()
             content.title = notification.bannerText(self.resolvedNotificationTitle(for: notification))
-            content.subtitle = notification.bannerText(notification.subtitle)
+            content.subtitle = notification.bannerSubtitle
             content.body = notification.bannerText(notification.body)
             content.sound = NotificationSoundSettings.sound()
             content.categoryIdentifier = Self.categoryIdentifier

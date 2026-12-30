@@ -59,7 +59,8 @@ nonisolated enum PhonePushText {
     /// `text` as one line without path-like, URL-like or token-like words, cut to `limit` characters.
     static func summary(_ text: String, limit: Int = summaryLimit) -> String {
         var words: [String] = []
-        for word in text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }) {
+        let safe = ApprovalBannerText.display(text)
+        for word in safe.split(whereSeparator: { $0.isWhitespace || $0.isNewline }) {
             let shown = isSensitive(word) ? "…" : String(word)
             if shown == "…", words.last == "…" { continue }
             words.append(shown)
@@ -70,10 +71,7 @@ nonisolated enum PhonePushText {
     }
 
     private static func isSensitive(_ word: Substring) -> Bool {
-        if word.contains("://") || word.hasPrefix("~") || word.hasPrefix("/") || word.hasPrefix(".") && word.contains("/") {
-            return true
-        }
-        if word.filter({ $0 == "/" }).count >= 2 { return true }
+        if word.contains("<path>") || word.contains("<token>") || word.contains("<email>") { return true }
         if word.count >= 24, word.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_+=.".contains($0)) }) { return true }
         return false
     }
@@ -82,7 +80,7 @@ nonisolated enum PhonePushText {
         let name = summary(workspace, limit: 60)
         let base = name.isEmpty ? String(localized: "phonePush.title.fallback", defaultValue: "Programa") : name
         guard let agent else { return base }
-        return "\(base) · \(agent)"
+        return "\(base) · \(summary(agent))"
     }
 
     static func body(for prompt: GlobalChatPrompt) -> String {
@@ -93,7 +91,7 @@ nonisolated enum PhonePushText {
                 ? String(localized: "phonePush.body.question", defaultValue: "Has a question for you.")
                 : question
         case .permission:
-            if let tool = prompt.request?.tool, !tool.isEmpty, tool.count <= 32,
+            if let tool = prompt.request?.tool, !tool.isEmpty, tool.count <= 32, summary(tool) == tool,
                tool.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_-".contains($0)) }) {
                 return String(localized: "phonePush.body.permissionTool", defaultValue: "Asks permission to use \(tool).")
             }

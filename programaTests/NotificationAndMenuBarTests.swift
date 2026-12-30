@@ -47,7 +47,6 @@ final class ApprovalBannerTextTests: XCTestCase {
             "open \"/Users/me/My Files/plan.pdf\" -g": "open <path> -g",
             "open '/Users/me/My Files/plan.pdf' -g": "open <path> -g",
             #"open /Users/me/My\ Files/plan.pdf -g"#: "open <path> -g",
-            "open \"/Users/me/My Files/cut…": "open <path>",
             "git show HEAD~1": "git show HEAD~1",
             "swift build": "swift build",
         ]
@@ -61,16 +60,49 @@ final class ApprovalBannerTextTests: XCTestCase {
             banner("Review Bob's Sources/App.swift: Permission to run: cat a/b"),
             "Review Bob's <path> Permission to run: cat <path>"
         )
-        XCTAssertEqual(banner("Permission to use Edit on App.swift"), "Permission to use Edit on App.swift")
+        XCTAssertEqual(banner("Permission to use Edit on App.swift"), "Permission to use Edit on <path>")
+        XCTAssertEqual(banner("Permission to use Edit on Makefile"), "Permission to use Edit on <path>")
         XCTAssertEqual(banner("Permission to use Edit on Sources/App.swift"), "Permission to use Edit on <path>")
         XCTAssertEqual(
             banner("Permission to use Edit on Sources/Confidential Acquisition.pdf"), "Permission to use Edit on <path>"
         )
     }
 
-    func testOtherBannersAreShownAsSent() {
-        XCTAssertEqual(banner("Which file, a/b or c/d?", kind: .question), "Which file, a/b or c/d?")
-        XCTAssertEqual(banner("Built build/app", kind: nil), "Built build/app")
+    func testQuestionsAndCompletionsHideFilesAndPaths() {
+        XCTAssertEqual(banner("Which file, a/b or c/d?", kind: .question), "Which file, <path> or <path>")
+        XCTAssertEqual(banner("Built build/app", kind: nil), "Built <path>")
+        XCTAssertEqual(banner("Open \"Payroll July.pdf\" or .env?", kind: .question), "Open <path> or <path>")
+        XCTAssertEqual(banner(#"Saved "C:\Private Docs\Payroll.pdf" today"#, kind: nil), "Saved <path> today")
+        XCTAssertEqual(banner("It's ready. Version 3.2", kind: nil), "It's ready. Version 3.2")
+    }
+
+    func testAnIncompletePreviewCannotExposeTheStartOfAPipeline() {
+        let cut = "Permission to run: open \"/Users/me/My Files/cut…"
+        XCTAssertEqual(ApprovalBannerText.hidingPaths(cut), "Permission to run: open <path>")
+        XCTAssertEqual(banner(cut), "…")
+        XCTAssertEqual(banner("echo hunter2 | … (Yes, No)", kind: .question), "…")
+    }
+
+    func testTerminalOutputKeepsAttributionAndInAppContext() {
+        let notification = TerminalNotification(
+            id: UUID(), tabId: UUID(), surfaceId: UUID(), title: "Payroll.pdf",
+            subtitle: TerminalNotificationStore.terminalOutputSubtitle(tabTitle: "team/private"),
+            body: "Built src/app with TOKEN=hunter2", createdAt: Date(), isRead: false, promptKind: nil
+        )
+        XCTAssertEqual(notification.bannerText(notification.title), "<path>")
+        XCTAssertEqual(notification.bannerSubtitle,
+                       TerminalNotificationStore.terminalOutputSubtitle(tabTitle: "<path>"))
+        XCTAssertEqual(notification.bannerText(notification.body), "Built <path> with TOKEN=<token>")
+        XCTAssertEqual(notification.title, "Payroll.pdf")
+        XCTAssertEqual(notification.body, "Built src/app with TOKEN=hunter2")
+        let title = "echo hunter2 | gh auth login --with-token"
+        let output = TerminalNotification(
+            id: UUID(), tabId: UUID(), surfaceId: nil, title: "Build",
+            subtitle: TerminalNotificationStore.terminalOutputSubtitle(tabTitle: title),
+            body: "Finished", createdAt: Date(), isRead: false
+        )
+        XCTAssertEqual(output.bannerSubtitle, TerminalNotificationStore.terminalOutputSubtitle(tabTitle: "<token>"))
+        XCTAssertEqual(output.subtitle, TerminalNotificationStore.terminalOutputSubtitle(tabTitle: title))
     }
 }
 

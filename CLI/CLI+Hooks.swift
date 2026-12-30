@@ -1615,12 +1615,17 @@ extension ProgramaCLI {
             firstString(in: object, keys: ["message", "body", "text", "prompt", "error", "description"]),
             firstString(in: nested, keys: ["message", "body", "text", "prompt", "error", "description"])
         ]
+        let requestText = describePermissionRequest(object)
         let message = messageCandidates.compactMap { $0 }.first
-            ?? describePermissionRequest(object)
+            ?? requestText
             ?? "\(agentName) needs your input"
         let normalizedMessage = normalizedSingleLine(message)
         let signal = signalParts.compactMap { $0 }.joined(separator: " ")
         var classified = classifyAgentNotification(signal: signal, message: normalizedMessage, agentName: agentName)
+        // A provider's free-form message cannot stand in for the tool the card will approve.
+        if classified.subtitle == "Permission", let requestText {
+            classified.body = normalizedSingleLine(requestText)
+        }
 
         classified.body = truncate(classified.body, maxLength: classified.body.hasPrefix("Permission to run: ") ? 900 : 180) // the whole command, so Ultra can show it before Allow
         return classified

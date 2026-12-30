@@ -15,8 +15,7 @@ extension ProgramaCLI {
         let command = (input?["command"] as? String)
             ?? argv?.map { $0.contains(where: \.isWhitespace) || $0.isEmpty ? "'\($0)'" : $0 }.joined(separator: " ")
             ?? (input?["cmd"] as? String)
-        let lowerTool = tool.lowercased()
-        if let command, !command.isEmpty, ["bash", "shell", "exec", "command", "terminal"].contains(where: lowerTool.contains) {
+        if let command, !command.isEmpty, ApprovalRedactor.isCommandTool(tool) {
             // The phone allows a command whose text it shows, so that text must read exactly as the
             // command. The summary is one line and the app gets `|` as `¦`; a command those change (a
             // multi-line script, a run of spaces, a tab, a no-break space, a `¦` of its own, a redacted
@@ -26,7 +25,7 @@ extension ProgramaCLI {
             let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
             let shown = normalizedSingleLine(ApprovalRedactor.redact(trimmed))
             let unfaithful = shown != trimmed || trimmed.contains("¦") || argv?.contains(where: { $0.contains("'") }) == true
-                || ApprovalRedactor.readsSecretElsewhere(trimmed) || Self.canReadAsAnotherCommand(trimmed)
+                || ApprovalRedactor.readsSecretElsewhere(trimmed) || ApprovalRedactor.canReadAsAnotherCommand(trimmed)
                 || object[Self.omittedInputsKey] != nil
             return "Permission to run: \(shown)\(unfaithful ? " …" : "")"
         }
@@ -42,16 +41,6 @@ extension ProgramaCLI {
     /// The inputs a command card shows, or that do not change what the command does.
     static let commandCardInputs: Set<String> = ["command", "description", "timeout", "run_in_background"]
 
-    /// Whether the letters of a command can read as another one: right-to-left letters swap places on screen, and a
-    /// word that mixes Latin with Cyrillic or Greek letters (`gіthub`) passes for a Latin one.
-    static func canReadAsAnotherCommand(_ command: String) -> Bool {
-        let word = #"[\p{L}\p{M}\p{N}]*"#, lookalike = #"[\p{Cyrillic}\p{Greek}]"#
-        return command.range(
-            of: #"[\p{bc=R}\p{bc=AL}\p{bc=AN}]|\p{Latin}"# + word + lookalike + "|" + lookalike + word + #"\p{Latin}"#,
-            options: .regularExpression
-        ) != nil
-    }
-
     /// The tool call of a PermissionRequest as fields, for the Mac and phone cards. Its command reads exactly as the
     /// one in `describePermissionRequest`, so the text Allow is judged on is the text a card shows.
     func permissionDetail(_ object: [String: Any]) -> PermissionDetail? {
@@ -66,7 +55,7 @@ extension ProgramaCLI {
         if let path = (input["file_path"] as? String) ?? (input["path"] as? String), !path.isEmpty {
             detail.path = shown(Self.cardPath(path, cwd: object["cwd"] as? String), 300)
         }
-        let named: Set<String> = ["command", "cmd", "file_path", "path"]
+        let named: Set<String> = detail.command == nil ? ["file_path", "path"] : ["command", "cmd", "file_path", "path"]
         var arguments: [PermissionDetail.Argument] = []
         for key in input.keys.sorted() where !named.contains(key) && arguments.count < 8 {
             let value: String

@@ -236,10 +236,72 @@ mod tests {
         let text = temp.to_string_lossy().into_owned();
         let env = move |key: &str| match key {
             "PROGRAMA_SURFACE_ID" => Some("surface-1".to_owned()),
+            "PROGRAMA_WORKSPACE_ID" => Some("workspace-1".to_owned()),
             "TEMP" => Some(text.clone()),
             _ => None,
         };
         (temp, env)
+    }
+
+    #[test]
+    fn secrets_stay_out_of_saved_requests_and_serialized_approvals() {
+        let (temp, env) = terminal("permission-redaction");
+        let long = format!(
+            "echo hunter2 {} | gh auth login --with-token",
+            "x".repeat(910)
+        );
+        for command in [
+            "echo hunter2 | docker login -u app --password-stdin",
+            "echo hunter2 | gh auth login --with-token",
+            "echo 'app:hunter2|x' | sudo chpasswd",
+            "chpasswd <<EOF\napp:hunter2\nEOF",
+            "echo hunter2 | sudo -p \"Password: \" -S id",
+            "echo unused | echo hunter2 | sudo -S id",
+            "mysql app \\\n-phunter2",
+            "mysql app \\\r\n-phunter2",
+            "mysql app `\n-phunter2",
+            "mysql app `\r\n-phunter2",
+            "mysql app ^\n-phunter2",
+            "mysql app ^\r\n-phunter2",
+            "HTTP.EXE -a app:hunter2 example.com",
+            "zip.exe -P hunter2 file.zip file",
+            "LFTP.EXE -u app,hunter2 host",
+            "http -a app:hunter2 example.com",
+            "https -aapp:hunter2 example.com",
+            "az login -u app -p hunter2",
+            "AZ.EXE LOGIN -u app -p hunter2",
+            "helm registry login registry.example.com -u app -p hunter2",
+            "heroku config:set -a demo DATABASE_URL=hunter2",
+            "mysql -e \"ALTER USER app IDENTIFIED WITH caching_sha2_password BY 'hunter2'\"",
+            "psql -c \"ALTER ROLE app WITH PASSWORD 'part''hunter2'\"",
+            "mysql -e \"ALTER USER app IDENTIFIED BY 'part\\'hunter2'\"",
+            "mysql -e \"select 1; select 2\" -phunter2",
+            "sqlcmd -Q \"select 1 | 2\" -P hunter2",
+            "mysql -p-hunter2 app",
+            &long,
+        ] {
+            let input = json!({
+                "session_id": "s1", "tool_name": "Bash", "tool_input": {"command": command}
+            })
+            .to_string();
+            record(&input, &env, 100.0);
+            let Folder::Trusted(path) = folder(&env, false) else {
+                panic!("missing permission record");
+            };
+            let saved = read(&path, &Request::from(&input).unwrap()).unwrap();
+            assert!(!saved.to_string().contains("hunter2"), "{command}");
+            let [(line, None)] =
+                &crate::hook::codex_request_lines("notification", &input, &env)[..]
+            else {
+                panic!("missing approval");
+            };
+            assert!(!line.contains("hunter2"), "{command}");
+            let sent: Value = serde_json::from_str(line).unwrap();
+            assert_eq!(sent["method"], "agent.needs_input");
+            assert_eq!(sent["params"]["body"], saved["text"]);
+            assert!(saved["text"].as_str().unwrap().ends_with('…'), "{command}");
+        }
+        fs::remove_dir_all(temp).unwrap();
     }
 
     #[test]
