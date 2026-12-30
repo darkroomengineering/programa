@@ -298,6 +298,25 @@ final class PhoneReviewCommentTests: XCTestCase {
         }
     }
 
+    func testPanelSendRetainsCommentsUntilTheTerminalReturnsToTheReviewedWorktree() async throws {
+        try await withFixture { fixture in
+            let panel = try XCTUnwrap(fixture.workspace.newReviewSplit(from: fixture.surfaceID, orientation: .horizontal))
+            let comment = try panel.addComment(filePath: "a.txt", startLine: 2, text: "Check this line")
+            for other in try fixture.otherRoots() {
+                fixture.move(to: other)
+                XCTAssertEqual(panel.sendPendingComments(), .failure(.worktreeChanged))
+                XCTAssertEqual(panel.comments, [comment])
+                XCTAssertEqual(panel.commentDeliveryFailure, .worktreeChanged)
+            }
+            let subdirectory = fixture.repository.appendingPathComponent("inside")
+            try FileManager.default.createDirectory(at: subdirectory, withIntermediateDirectories: true)
+            fixture.move(to: subdirectory)
+            XCTAssertEqual(panel.sendPendingComments(), .success(1))
+            XCTAssertTrue(panel.comments.isEmpty)
+            XCTAssertNil(panel.commentDeliveryFailure)
+        }
+    }
+
     /// What the phone shows was read in the first worktree, and the terminal is in another one when the person acts.
     func testAnActionOnADiffOfAnotherWorktreeChangesNothing() async throws {
         try await withFixture { fixture in

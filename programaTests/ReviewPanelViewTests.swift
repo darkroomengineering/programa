@@ -75,7 +75,10 @@ final class ReviewPanelRowPlannerTests: XCTestCase {
         let workspace = Workspace()
         defer { workspace.teardownAllPanels() }
         let source = try XCTUnwrap(workspace.focusedPanelId)
-        let panel = ReviewPanel(workspaceId: workspace.id, sourceSurfaceId: source, directory: "/tmp", mode: .uncommitted, baseBranch: "main")
+        let root = try makeTempGitRepo()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        workspace.updatePanelDirectory(panelId: source, directory: root)
+        let panel = ReviewPanel(workspaceId: workspace.id, sourceSurfaceId: source, directory: root, mode: .uncommitted, baseBranch: "main")
         panel.sendToSourceSurface = workspace.makeReviewSendClosure(for: panel)
         let comment = try panel.addComment(filePath: "App.swift", startLine: 1, text: "Please fix this")
         try XCTUnwrap(workspace.terminalPanel(for: source)).surface.noteAgentPrompt(.permission, isBlocked: true)
