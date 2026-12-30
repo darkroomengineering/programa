@@ -21,7 +21,7 @@ nonisolated enum ApprovalRedactor {
 
     static func redact(_ text: String) -> String {
         // The input may come from any upstream command, a continuation or a here-document.
-        if text.contains("\\\n") || text.contains("\\\r\n") || readsSecretElsewhere(text) {
+        if text.range(of: #"[\\`^]\r?\n"#, options: .regularExpression) != nil || readsSecretElsewhere(text) {
             return "<token>"
         }
         let named = patterns.reduce(text) {
@@ -57,9 +57,9 @@ nonisolated enum ApprovalRedactor {
 
     /// Tools whose short flag takes a secret, up to where the secret starts.
     private static let shortFlag =
-        #"\b(?:(?:mysql\w*|mariadb\w*|mongo\w*|sqlcmd|cqlsh|ldap\w+|sshpass|redis-cli|7z\w*|altool|security"#
-        + #"|(?:docker|podman|az|helm\h+registry)\h+login)\h(?:\#(sameCommand)\h)?-[pPabw][=\h]*"#
-        + #"|(?:zip|unzip)\h(?:\#(sameCommand)\h)?-[A-Za-z]*P\h*|lftp\h(?:\#(sameCommand)\h)?-u\h*)"#
+        #"\b(?:(?i:(?:mysql\w*|mariadb\w*|mongo\w*|sqlcmd|cqlsh|ldap\w+|sshpass|redis-cli|7z\w*|altool|security)(?:\.exe)?"#
+        + #"|(?:(?:docker|podman|az)(?:\.exe)?|helm(?:\.exe)?\h+registry)\h+login)\h(?:\#(sameCommand)\h)?-[pPabw][=\h]*"#
+        + #"|(?i:(?:zip|unzip)(?:\.exe)?)\h(?:\#(sameCommand)\h)?-[A-Za-z]*P\h*|(?i:lftp(?:\.exe)?)\h(?:\#(sameCommand)\h)?-u\h*)"#
 
     /// Whether `text` hands a tool a secret from a place no pattern can point at, such as `cat file | sudo -S`.
     static func readsSecretElsewhere(_ text: String) -> Bool {
@@ -76,7 +76,7 @@ nonisolated enum ApprovalRedactor {
         (#"(?i)\b((?:authorization|cookie)"# + nameEnd + #"[:=,]\s*[\\"']*)[^\s"'](?:[^"'\r\n]|["'](?=["'$\w]))*"#, "$1<token>"),
         (#"(?i)\b(bearer[\s:=]+["']*)[^\s"']+"#, "$1<token>"),
         // Commands that store secrets: the rest goes, since the names say nothing.
-        (#"(?i)(\bsecrets?\s+set\s+|--from-literal[=\s]+|\bheroku\s(?:\#(sameCommand)\s)?config[: ](?:set|add)\s+)(?:\#(shellWord)|\s)+"#,
+        (#"(?i)(\bsecrets?\s+set\s+|--from-literal[=\s]+|\bheroku(?:\.exe)?\s(?:\#(sameCommand)\s)?config[: ](?:set|add)\s+)(?:\#(shellWord)|\s)+"#,
          "$1<token>"),
         // --password value, --api-key value, -token value.
         (#"(?i)(?<![\w-])(--?[\w-]*"# + secretName + #"[\w-]*+\s+)(?!--)"# + shellWord, "$1<token>"),
@@ -95,7 +95,7 @@ nonisolated enum ApprovalRedactor {
         (#"(?i)(?<!\S)((?:-[a-z]*u|--user|--proxy-user)(?:\s+|=)?)(?!\d+:\d+(?!\S)|[a-z][a-z0-9+.-]*://)"#
             + #"(?:"[^":]*:[^"]*"?|'[^':]*:[^']*'?|[^\s"':]+:\S+)"#, "$1<token>"),
         // HTTPie's -a user:password, also joined to other flags.
-        (#"((?<![\w.-])(?:https?|xhs?)\h(?:\#(sameCommand)\h)?-[A-Za-z]*?a(?:\h+|=)?)(?!\h)\#(shellWord)"#, "$1<token>"),
+        (#"((?<![\w.-])(?i:(?:https?|xhs?)(?:\.exe)?)\h(?:\#(sameCommand)\h)?-[A-Za-z]*?a(?:\h+|=)?)(?!\h)\#(shellWord)"#, "$1<token>"),
         // Tools that take a secret in a short flag: the rest of the command goes, since a flag can repeat.
         (#"(\#(shortFlag))(?!\s)(?:\#(shellWord)|\h)+"#, "$1<token>"),
         // Bytes or groups of hex: a1:b2:c3:…. A MAC address is six bytes, so it stays.
