@@ -96,9 +96,22 @@ case "${TEST_SCENARIO:?}" in
     wait
     exit 65
     ;;
+  serial-retry|serial-failure)
+    log_call "$0 $*"
+    while [[ "$1" != -resultBundlePath ]]; do shift; done
+    # Like xcodebuild, refuse to overwrite any earlier attempt's results.
+    mkdir "$2"
+    if [[ "$count" -eq 2 ]]; then
+      if [[ "$TEST_SCENARIO" == serial-retry ]]; then
+        echo "error: Could not resolve package dependencies"
+        exit 74
+      fi
+      echo "Test Case '-[Serial001 testExample]' failed (0.1 seconds)."
+      exit 65
+    fi
+    exit 0
+    ;;
   split-stateful)
-    # Log the arguments the runner actually passed; the runner is expected to
-    # invoke xcodebuild once per pass (parallel, then stateful).
     log_call "$0 $*"
     echo "Test Suite 'All tests' passed"
     exit 0
@@ -255,9 +268,28 @@ EOF
   fi
 }
 
+prepare_shard_fixture() {
+  local fixture="$TMP_DIR/shard-fixture"
+  mkdir -p "$fixture/scripts" "$fixture/programaTests"
+  cp "$ROOT_DIR/scripts/ci-run-unit-tests.sh" "$ROOT_DIR/scripts/list-programa-unit-test-classes.sh" \
+    "$ROOT_DIR/scripts/ci-unit-test-failures.awk" "$fixture/scripts/"
+}
+
+serial_fixture() {
+  local fixture="$TMP_DIR/shard-fixture" i
+  prepare_shard_fixture
+  # Keep every class on shard 2. Weight the last serial class first so we can
+  # distinguish filter order from XCTest's alphabetical execution order.
+  printf 'DEFAULT 1\nAppDelegateShortcutRoutingTests 1000\nSerial%03d 10\n' "$1" > "$fixture/scripts/unit-test-shard-weights.txt"
+  {
+    printf 'class %s: XCTestCase {}\n' AppDelegateShortcutRoutingTests CodexUsageSnapshotParserTests
+    for ((i = 1; i <= $1; i++)); do printf 'class Serial%03d: XCTestCase {}\n' "$i"; done
+  } > "$fixture/programaTests/Fixture.swift"
+}
+
 expect_watchdog_stop() {
   local scenario="$1" pid state
-  run_scenario "$scenario" "" "${2:-0}"
+  run_scenario "$scenario" 2 "${2:-0}"
   if (( SCENARIO_SECONDS >= 25 )) || ! grep -q '^::warning::xcodebuild stopped' "$SCENARIO_DIR/runner.out"; then
     fail "$scenario must stop the hung pass before the child's 30s sleep ends"
   fi
@@ -288,18 +320,20 @@ expect_watchdog_stop() {
 
 test_stopped_shard_requires_completed_results() {
   local scenario
+  serial_fixture 97
+  local checked=$'timed-shard-1.xcresult\nserial-shard-1-1.xcresult\nserial-shard-2-1.xcresult'
   expect_watchdog_stop hang-after-success
-  if [[ "$SCENARIO_STATUS" -ne 0 || "$SCENARIO_CALLS" -ne 2 ]] ||
-     [[ "$(cat "$SCENARIO_DIR/results/checked")" != $'timed-shard-1.xcresult\nserial-shard-1.xcresult' ]] ||
-     [[ "$(grep -c '^::warning::xcodebuild stopped after a confirmed passing' "$SCENARIO_DIR/runner.out")" -ne 2 ]]; then
+  if [[ "$SCENARIO_STATUS" -ne 0 || "$SCENARIO_CALLS" -ne 3 ]] ||
+     [[ "$(cat "$SCENARIO_DIR/results/checked")" != "$checked" ]] ||
+     [[ "$(grep -c '^::warning::xcodebuild stopped after a confirmed passing' "$SCENARIO_DIR/runner.out")" -ne 3 ]]; then
     fail "each stopped pass must verify its own successful xcresult and warn before continuing"
   fi
 
   expect_watchdog_stop hang-after-parent-success
-  if [[ "$SCENARIO_STATUS" -ne 0 || "$SCENARIO_CALLS" -ne 2 ]] ||
-     [[ "$(cat "$SCENARIO_DIR/results/checked")" != $'timed-shard-1.xcresult\nserial-shard-1.xcresult' ]] ||
-     [[ "$(grep -c 'raw_exit=0 signal_match=False prior_exit=0 .*verification=passed' "$SCENARIO_DIR/summary")" -ne 2 ]]; then
-    fail "an exited parent with a pipe-holding child must still verify both passes"
+  if [[ "$SCENARIO_STATUS" -ne 0 || "$SCENARIO_CALLS" -ne 3 ]] ||
+     [[ "$(cat "$SCENARIO_DIR/results/checked")" != "$checked" ]] ||
+     [[ "$(grep -c 'raw_exit=0 signal_match=False prior_exit=0 .*verification=passed' "$SCENARIO_DIR/summary")" -ne 3 ]]; then
+    fail "an exited parent with a pipe-holding child must still verify every pass"
   fi
 
   mkdir -p "$TMP_DIR/hang-after-stale/results/timed-shard-1.xcresult"
@@ -373,7 +407,8 @@ EOF
 test_timed_out_pass_names_the_unfinished_test() {
   local report
   # A step timeout kills the pass mid-test: the stuck test has a start and no result.
-  report="$(LC_ALL=C awk -f "$ROOT_DIR/scripts/ci-unit-test-failures.awk" <<'EOF'
+  # Bash 3 parses the apostrophe in the fixture inside a command substitution.
+  LC_ALL=C awk -f "$ROOT_DIR/scripts/ci-unit-test-failures.awk" > "$TMP_DIR/unfinished-report" <<'EOF'
 Test Case '-[programaTests.Suite testDone]' started.
 Test Case '-[programaTests.Suite testDone]' passed (0.001 seconds).
 Test Case '-[programaTests.Suite testBroken]' started.
@@ -385,7 +420,7 @@ error: assertion payload: Test Case 'Suite.testPayload' started.
 Test case 'Suite.user's label' started on 'Host'
 Test Case '-[programaTests.Suite testStuck]' started.
 EOF
-  )"
+  report="$(cat "$TMP_DIR/unfinished-report")"
   if [[ "$report" != $'### Failed tests (first 50)\n\n    -[programaTests.Suite testBroken]\n\n### Tests started without a result (first 50)\n\n    -[programaTests.Suite testAgain]\n    -[programaTests.Suite testStuck]' ]]; then
     fail "a timed-out pass must name failed and unfinished tests, and nothing else: $report"
   fi
@@ -491,11 +526,50 @@ expect_shard_passes() {
   fi
 }
 
+test_serial_shard_batches() {
+  local timed="NO CodexUsageSnapshotParserTests" first second fixture="$TMP_DIR/shard-fixture"
+  serial_fixture 96
+  run_scenario split-stateful 2
+  expect_shard_passes "$timed"$'\n'"NO Serial096$(printf ' Serial%03d' {1..95})"
+  grep -Fq -- "-resultBundlePath $SCENARIO_DIR/results/serial-shard-1.xcresult " "$SCENARIO_DIR/arguments" ||
+    fail "a single serial batch must keep the original result path"
+
+  serial_fixture 97
+  first="NO$(printf ' Serial%03d' {1..48})"
+  second="NO$(printf ' Serial%03d' {49..97})"
+  run_scenario serial-retry 2
+  expect_shard_passes "$timed"$'\n'"$first"$'\n'"$first"$'\n'"$second"
+  [[ -d "$SCENARIO_DIR/results/serial-shard-1-2.xcresult" ]] ||
+    fail "a SwiftPM retry needs its own bundle for the same serial batch"
+
+  run_scenario serial-failure 2
+  if [[ "$SCENARIO_STATUS" -ne 65 || "$SCENARIO_CALLS" -ne 2 ]] ||
+     [[ -e "$SCENARIO_DIR/results/serial-shard-2-1.xcresult" ]]; then
+    fail "a failed serial batch must stop before the next batch without retrying"
+  fi
+
+  # Discovery and weighting use sort options. Interrupt only the final ordering.
+  cat > "$fixture/sort" <<'EOF'
+#!/usr/bin/env bash
+if (( $# )); then exec /usr/bin/sort "$@"; fi
+if [[ "$SORT_STATUS" == 0 ]]; then exec head -n 1; fi
+cat
+exit 1
+EOF
+  chmod +x "$fixture/sort"
+  local status
+  for status in 0 1; do
+    PATH="$fixture:$PATH" SORT_STATUS="$status" run_scenario split-stateful 2
+    if [[ "$SCENARIO_STATUS" -eq 0 || "$SCENARIO_CALLS" -ne 1 ]]; then
+      fail "a failed or partial sort must stop before any serial batch runs"
+    fi
+  done
+}
+
 test_timing_suites_keep_their_weighted_shard() {
   local fixture="$TMP_DIR/shard-fixture"
   local source="$fixture/programaTests/Fixture.swift"
-  mkdir -p "$fixture/scripts" "$fixture/programaTests"
-  cp "$ROOT_DIR/scripts/ci-run-unit-tests.sh" "$ROOT_DIR/scripts/list-programa-unit-test-classes.sh" "$fixture/scripts/"
+  prepare_shard_fixture
   cat > "$fixture/scripts/unit-test-shard-weights.txt" <<'EOF'
 DEFAULT 1
 AppDelegateShortcutRoutingTests 20
@@ -706,6 +780,7 @@ test_retries_one_real_swiftpm_resolution_failure
 test_does_not_retry_ordinary_xctest_failure
 test_propagates_deterministic_expected_failure
 test_supports_split_stateful_mode
+test_serial_shard_batches
 test_timing_suites_keep_their_weighted_shard
 test_display_readiness_exhaustion_cannot_report_success
 test_ui_regressions_cmd_d_shard_parity

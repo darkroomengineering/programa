@@ -149,11 +149,11 @@ run_unit_tests() {
       xcode_args+=("-skip-testing:${STATEFUL_TEST_CLASS}")
       xcode_args+=("-parallel-testing-enabled" "YES")
       ;;
-    timed-shard|parallel-shard|serial-shard)
+    timed-shard|parallel-shard|serial-shard*)
       if [[ "$mode" == "timed-shard" ]]; then
         xcode_args+=("-parallel-testing-enabled" "NO" "${timed_filters[@]}")
-      elif [[ "$mode" == "serial-shard" ]]; then
-        xcode_args+=("-parallel-testing-enabled" "NO" "${remaining_filters[@]}")
+      elif [[ "$mode" == serial-shard* ]]; then
+        xcode_args+=("-parallel-testing-enabled" "NO" "${serial_filters[@]}")
       else
         xcode_args+=("-parallel-testing-enabled" "YES" "${remaining_filters[@]}")
       fi
@@ -463,6 +463,41 @@ run_suite() {
   fi
 }
 
+run_serial_shard() {
+  # Limit each result bundle so Xcode and xcresulttool have fewer records to
+  # process at exit. Keep each class together and each retry in its own bundle.
+  local class_count=${#remaining_filters[@]} batch_limit=96
+  local batches=$(( (class_count + batch_limit - 1) / batch_limit ))
+  local ordered filter batch begin end
+  local -a serial_filters
+  if (( batches == 1 )); then
+    serial_filters=("${remaining_filters[@]}")
+    run_suite serial-shard "Serial unit tests (shard ${SHARD}/${SHARD_COUNT})"
+    return
+  fi
+
+  # XCTest runs classes alphabetically within a host. Preserve that order
+  # across hosts after the weights have selected the shard.
+  if ! ordered="$(printf '%s\n' "${remaining_filters[@]}" | LC_ALL=C sort)"; then
+    echo "Could not order serial unit tests" >&2
+    exit 1
+  fi
+  local -a filters=()
+  while IFS= read -r filter; do
+    filters+=("$filter")
+  done <<< "$ordered"
+  if (( ${#filters[@]} != class_count )); then
+    echo "Incomplete serial unit test selection" >&2
+    exit 1
+  fi
+  for ((batch = 1; batch <= batches; batch++)); do
+    begin=$(( (batch - 1) * class_count / batches ))
+    end=$(( batch * class_count / batches ))
+    serial_filters=("${filters[@]:begin:end-begin}")
+    run_suite "serial-shard-$batch" "Serial unit tests (shard ${SHARD}/${SHARD_COUNT}, batch $batch/$batches)"
+  done
+}
+
 if [[ "$TEST_SCOPE" == "split-stateful" ]]; then
   if [[ -n "$SHARD" && "$SHARD_COUNT" -gt 1 ]]; then
     # An empty filter runs the entire target. Reject failed or empty discovery before starting XCTest.
@@ -486,9 +521,9 @@ if [[ "$TEST_SCOPE" == "split-stateful" ]]; then
       run_suite timed-shard "Timing-sensitive unit tests (shard ${SHARD}/${SHARD_COUNT})"
     fi
     if (( ${#remaining_filters[@]} )); then
-      # Shard 2 can stop producing results in parallel clones. Keep the same filters in one host.
+      # Shard 2 can stop producing results in parallel clones.
       if [[ "$SHARD" == "2" && "$SHARD_COUNT" == "2" ]]; then
-        run_suite serial-shard "Serial unit tests (shard ${SHARD}/${SHARD_COUNT})"
+        run_serial_shard
       else
         run_suite parallel-shard "Parallel unit tests (shard ${SHARD}/${SHARD_COUNT})"
       fi
