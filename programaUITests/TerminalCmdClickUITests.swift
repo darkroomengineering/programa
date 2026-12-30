@@ -10,6 +10,7 @@ final class TerminalCmdClickUITests: XCTestCase {
     private enum LineFormat: String {
         case grid
         case log
+        case osc8
         case altScreenLog = "alt_screen_log"
     }
 
@@ -98,6 +99,31 @@ final class TerminalCmdClickUITests: XCTestCase {
             0,
             "Expected no command-modified hover dispatch to reach Ghostty while selection is active. diagnostics=\(diagnostics)"
         )
+    }
+
+    func testCmdClickOSC8MarkdownOpensResponsiveSplit() throws {
+        let app = launchApp(
+            lineFormat: .osc8,
+            fileName: "README.md",
+            captureOpenPaths: true,
+            captureHoverDiagnostics: false
+        )
+        defer { app.terminate() }
+
+        let setup = try waitForReadySetup()
+        let sourceID = try XCTUnwrap(setup.payload["surfaceId"] as? String)
+        let result = try runCommand(action: "cmd_click_token")
+        let click = try XCTUnwrap(result["lastCommandResult"] as? [String: Any])
+        XCTAssertEqual(click["releaseConsumed"] as? String, "1")
+        XCTAssertNil(click["openedPath"], "The label must not resolve through the plain path fallback")
+
+        let state = try runCommand(action: "panel_state")
+        let path = fixtureDirectoryURL.appendingPathComponent("README.md").standardizedFileURL.path
+        XCTAssertEqual(state["markdownPaths"] as? [String], [path])
+        XCTAssertEqual(state["focusedMarkdownPath"] as? String, path)
+        let terminals = try XCTUnwrap(state["otherPaneTerminalIds"] as? [String])
+        XCTAssertTrue(terminals.contains(sourceID))
+        XCTAssertTrue(loadCapturedOpenPaths().isEmpty)
     }
 
     func testCmdClickEscapedPathWithSpacesOpensResolvedFile() throws {
@@ -635,6 +661,9 @@ final class TerminalCmdClickUITests: XCTestCase {
         viewportOffsetDelta: Int? = nil
     ) -> XCUIApplication {
         let app = XCUIApplication()
+        if lineFormat == .osc8 {
+            app.launchArguments += ["-openFilesInProgramaPanels", "YES"]
+        }
         app.launchEnvironment["PROGRAMA_TAG"] = "ui-test-terminal-cmd-click"
         app.launchEnvironment["PROGRAMA_UI_TEST_MODE"] = "1"
         app.launchEnvironment["PROGRAMA_UI_TEST_TERMINAL_CMD_CLICK_SETUP"] = "1"
