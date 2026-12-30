@@ -36,6 +36,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,9 +45,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.darkroom.programa.R
 import com.darkroom.programa.store.CompanionStore
 import com.darkroom.programa.ui.theme.ProgramaColors
 import com.darkroom.programa.wire.GlobalChatDiff
@@ -54,13 +58,16 @@ import com.darkroom.programa.wire.WorkspaceRequest
 import com.darkroom.programa.wire.WorkspaceResponse
 import kotlinx.coroutines.launch
 
-private data class CommentAnchor(val path: String, val line: Int)
-private data class RevertTarget(val path: String, val revision: String)
+private sealed interface DiffAction {
+    data object Sending : DiffAction
+    data class Comment(val worktree: String?, val path: String, val line: Int) : DiffAction
+    data class Revert(val worktree: String?, val path: String, val revision: String) : DiffAction
+}
 
 /** What the Changes tab shows; one state so a stale diff never sits beside a failure. */
 private sealed interface DiffLoad {
     data object Loading : DiffLoad
-    data class Loaded(val diff: GlobalChatDiff) : DiffLoad
+    data class Loaded(val diff: GlobalChatDiff, val action: DiffAction? = null) : DiffLoad
     data class Failed(val issue: WorkspaceIssue) : DiffLoad
 }
 
@@ -77,14 +84,14 @@ fun DiffContent(
     snackbar: SnackbarHostState,
     modifier: Modifier = Modifier
 ) {
-    val scope = rememberCoroutineScope()
-    var load by remember(surfaceID) { mutableStateOf<DiffLoad>(DiffLoad.Loading) }
-    var working by remember { mutableStateOf(false) }
-    var commentAnchor by remember { mutableStateOf<CommentAnchor?>(null) }
-    var commentDraft by remember { mutableStateOf("") }
-    var revertTarget by remember { mutableStateOf<RevertTarget?>(null) }
+    val scope = key(workspaceID, surfaceID) { rememberCoroutineScope() }
+    var load by remember(workspaceID, surfaceID) { mutableStateOf<DiffLoad>(DiffLoad.Loading) }
+    val drafts = remember(workspaceID, surfaceID) { mutableStateMapOf<DiffAction.Comment, String>() }
 
     suspend fun reload() {
+        load = DiffLoad.Loading
+        // An older host cannot identify the worktree a saved draft belongs to after a reload.
+        drafts.keys.filter { it.worktree == null }.forEach { drafts.remove(it) }
         load = when (val response = store.workspace(WorkspaceRequest.Diff(workspaceID, surfaceID))) {
             is WorkspaceResponse.Diff -> DiffLoad.Loaded(response.diff)
             is WorkspaceResponse.Failure -> DiffLoad.Failed(response.issue)
@@ -94,23 +101,29 @@ fun DiffContent(
 
     LaunchedEffect(workspaceID, surfaceID) { reload() }
 
-    fun runAction(request: WorkspaceRequest, sentNotice: String? = null, onSuccess: (() -> Unit)? = null) {
-        if (working) return
-        working = true
+    fun DiffLoad.Loaded.runAction(request: WorkspaceRequest, sentNotice: String? = null) {
+        if (load !== this || action == DiffAction.Sending || !actionsEnabled) return
+        val source = this
+        load = copy(action = DiffAction.Sending)
         scope.launch {
             val result = store.workspace(request)
-            working = false
             if (result is WorkspaceResponse.Failure) {
+                if (result.issue == WorkspaceIssue.STALE) {
+                    load = DiffLoad.Failed(result.issue)
+                    return@launch
+                }
+                load = source.copy(action = null)
                 snackbar.showSnackbar(diffActionErrorLabel(result.issue))
                 return@launch
             }
+            (source.action as? DiffAction.Comment)?.let { drafts.remove(it) }
             if (result is WorkspaceResponse.Diff) load = DiffLoad.Loaded(result.diff) else reload()
-            onSuccess?.invoke()
             if (sentNotice != null) snackbar.showSnackbar(sentNotice)
         }
     }
 
-    val pendingComments = (load as? DiffLoad.Loaded)?.diff?.comments.orEmpty()
+    val shown = load as? DiffLoad.Loaded
+    val pendingComments = shown?.diff?.comments.orEmpty()
 
     Column(modifier = modifier.fillMaxSize()) {
         Box(
@@ -120,7 +133,20 @@ fun DiffContent(
         ) {
             when (val current = load) {
                 DiffLoad.Loading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                is DiffLoad.Failed -> CenteredNote(current.issue.label)
+                is DiffLoad.Failed -> if (current.issue == WorkspaceIssue.STALE) {
+                    Column(
+                        modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(stringResource(R.string.review_diff_changed))
+                        Button(onClick = { scope.launch { reload() } }) {
+                            Text(stringResource(R.string.review_reload))
+                        }
+                    }
+                } else {
+                    CenteredNote(current.issue.label)
+                }
                 is DiffLoad.Loaded -> {
                     val d = current.diff
                     when {
@@ -134,31 +160,38 @@ fun DiffContent(
                         d.files.isEmpty() && d.comments.isNullOrEmpty() -> CenteredNote("No uncommitted changes.")
                         else -> DiffList(
                             diff = d,
-                            actionsEnabled = actionsEnabled && !working,
-                            deleteEnabled = actionsEnabled && !working,
-                            onTapLine = { path, line -> commentAnchor = CommentAnchor(path, line) },
+                            actionsEnabled = actionsEnabled && current.action != DiffAction.Sending,
+                            deleteEnabled = actionsEnabled && current.action != DiffAction.Sending,
+                            onTapLine = { path, line ->
+                                load = current.copy(action = DiffAction.Comment(d.worktree, path, line))
+                            },
                             onAskToFix = { path ->
-                                runAction(
-                                    WorkspaceRequest.AskToFix(workspaceID, surfaceID, path),
+                                current.runAction(
+                                    WorkspaceRequest.AskToFix(workspaceID, surfaceID, path, d.worktree),
                                     sentNotice = "Sent to the agent."
                                 )
                             },
-                            onRevert = { path, revision -> revertTarget = RevertTarget(path, revision) },
+                            onRevert = { path, revision ->
+                                load = current.copy(action = DiffAction.Revert(d.worktree, path, revision))
+                            },
                             onDeleteComment = { commentID ->
-                                runAction(WorkspaceRequest.ReviewRemoveComment(workspaceID, surfaceID, commentID))
+                                current.runAction(WorkspaceRequest.ReviewRemoveComment(workspaceID, surfaceID, commentID, d.worktree))
                             }
                         )
                     }
                 }
             }
         }
-        if (actionsEnabled && pendingComments.isNotEmpty()) {
+        if (actionsEnabled && shown != null && pendingComments.isNotEmpty()) {
             Surface(tonalElevation = 3.dp) {
                 Button(
                     onClick = {
-                        runAction(WorkspaceRequest.ReviewSend(workspaceID, surfaceID), sentNotice = "Sent to the agent.")
+                        shown.runAction(
+                            WorkspaceRequest.ReviewSend(workspaceID, surfaceID, shown.diff.worktree),
+                            sentNotice = "Sent to the agent."
+                        )
                     },
-                    enabled = !working,
+                    enabled = shown.action == null,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp)
@@ -175,14 +208,16 @@ fun DiffContent(
         }
     }
 
-    commentAnchor?.let { anchor ->
+    if (shown == null) return
+    (shown.action as? DiffAction.Comment)?.let { anchor ->
+        val commentDraft = drafts[anchor].orEmpty()
         AlertDialog(
-            onDismissRequest = { commentAnchor = null },
+            onDismissRequest = { load = shown.copy(action = null) },
             title = { Text("${anchor.path}:${anchor.line}") },
             text = {
                 OutlinedTextField(
                     value = commentDraft,
-                    onValueChange = { commentDraft = it },
+                    onValueChange = { drafts[anchor] = it },
                     label = { Text("What should change here?") },
                     minLines = 3,
                     maxLines = 6,
@@ -193,29 +228,30 @@ fun DiffContent(
                 Button(
                     onClick = {
                         val text = commentDraft.trim()
-                        commentAnchor = null
-                        runAction(
-                            WorkspaceRequest.ReviewComment(workspaceID, surfaceID, anchor.path, anchor.line, anchor.line, text),
-                            onSuccess = { commentDraft = "" }
+                        shown.runAction(
+                            WorkspaceRequest.ReviewComment(
+                                workspaceID, surfaceID, anchor.path, anchor.line, anchor.line, text, anchor.worktree
+                            )
                         )
                     },
-                    enabled = commentDraft.trim().isNotEmpty()
+                    enabled = actionsEnabled && commentDraft.isNotBlank()
                 ) { Text("Add") }
             },
-            dismissButton = { TextButton(onClick = { commentAnchor = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { load = shown.copy(action = null) }) { Text("Cancel") } }
         )
     }
 
-    revertTarget?.let { target ->
+    (shown.action as? DiffAction.Revert)?.let { target ->
         ConfirmDestructiveDialog(
             title = "Revert this file?",
             detail = "This discards your changes to ${target.path} and restores the last commit. It can't be undone.",
             confirmLabel = "Revert",
             onConfirm = {
-                revertTarget = null
-                runAction(WorkspaceRequest.RevertFile(workspaceID, surfaceID, target.path, target.revision))
+                shown.runAction(
+                    WorkspaceRequest.RevertFile(workspaceID, surfaceID, target.path, target.revision, target.worktree)
+                )
             },
-            onDismiss = { revertTarget = null }
+            onDismiss = { load = shown.copy(action = null) }
         )
     }
 }
@@ -484,6 +520,5 @@ private fun skipLabel(skip: GlobalChatDiff.Skip): String = when (skip) {
 private fun diffActionErrorLabel(issue: WorkspaceIssue): String = when (issue) {
     WorkspaceIssue.BUSY ->
         "The agent can't take this right now. It may be waiting on an approval, or you may have unsent text in the terminal."
-    WorkspaceIssue.STALE -> "This changed since you opened it. Look again and retry."
     else -> issue.label
 }
