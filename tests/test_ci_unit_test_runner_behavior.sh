@@ -89,6 +89,10 @@ case "${TEST_SCENARIO:?}" in
         ;;
       *) echo "** TEST SUCCEEDED **" ;;
     esac
+    case "$TEST_SCENARIO" in
+      hang-after-parent-success|hang-after-parent-failed-result) exit 0 ;;
+      hang-after-parent-failure) exit 70 ;;
+    esac
     wait
     exit 65
     ;;
@@ -148,7 +152,7 @@ print("private-tool-diagnostic", file=sys.stderr)
 scenario = os.environ["TEST_SCENARIO"]
 data = dict(result="Passed", totalTestCount=3, passedTests=2, skippedTests=1, failedTests=0,
             expectedFailures=0, testFailures=[], startTime=10, finishTime=11, title="private-test-title")
-if scenario == "hang-after-failed-result":
+if scenario in ("hang-after-failed-result", "hang-after-parent-failed-result"):
     data.update(result="Failed", failedTests=1, passedTests=1)
 elif scenario == "hang-after-unfinished":
     del data["finishTime"]
@@ -252,7 +256,7 @@ EOF
 }
 
 expect_watchdog_stop() {
-  local scenario="$1" pid state role
+  local scenario="$1" pid state
   run_scenario "$scenario" "" "${2:-0}"
   if (( SCENARIO_SECONDS >= 25 )) || ! grep -q '^::warning::xcodebuild stopped' "$SCENARIO_DIR/runner.out"; then
     fail "$scenario must stop the hung pass before the child's 30s sleep ends"
@@ -265,10 +269,16 @@ expect_watchdog_stop() {
       fail "$scenario left a child holding the output pipe"
     fi
   done < "$SCENARIO_DIR/hang-pids"
-  for role in build tee; do
-    grep -q " role=$role pid=" "$SCENARIO_DIR/summary" ||
-      fail "$scenario must capture $role at the end of the grace period"
-  done
+  grep -q ' role=tee pid=' "$SCENARIO_DIR/summary" ||
+    fail "$scenario must capture tee at the end of the grace period"
+  if [[ "$scenario" == hang-after-parent-* ]]; then
+    if grep -q ' role=build pid=' "$SCENARIO_DIR/summary"; then
+      fail "$scenario must leave only the child holding the output pipe"
+    fi
+  else
+    grep -q ' role=build pid=' "$SCENARIO_DIR/summary" ||
+      fail "$scenario must capture the build at the end of the grace period"
+  fi
   if ! grep -q '^- xcodebuild pass=' "$SCENARIO_DIR/summary" ||
      grep -Evq '^- (Unit progress|xcodebuild) pass=' "$SCENARIO_DIR/summary" ||
      grep -Eq 'private-|sleep 30|-resultBundlePath' "$SCENARIO_DIR/runner.out" "$SCENARIO_DIR/summary"; then
@@ -285,9 +295,17 @@ test_stopped_shard_requires_completed_results() {
     fail "each stopped pass must verify its own successful xcresult and warn before continuing"
   fi
 
+  expect_watchdog_stop hang-after-parent-success
+  if [[ "$SCENARIO_STATUS" -ne 0 || "$SCENARIO_CALLS" -ne 2 ]] ||
+     [[ "$(cat "$SCENARIO_DIR/results/checked")" != $'timed-shard-1.xcresult\nserial-shard-1.xcresult' ]] ||
+     [[ "$(grep -c 'raw_exit=0 signal_match=False prior_exit=0 .*verification=passed' "$SCENARIO_DIR/summary")" -ne 2 ]]; then
+    fail "an exited parent with a pipe-holding child must still verify both passes"
+  fi
+
   mkdir -p "$TMP_DIR/hang-after-stale/results/timed-shard-1.xcresult"
   for scenario in failure mixed fake-line wrong-path partial-line truncated missing-bundle stale \
-      failed-result unfinished partial-count skipped malformed empty tool-error exit-zero exit-70 exit-143; do
+      failed-result unfinished partial-count skipped malformed empty tool-error exit-zero exit-70 exit-143 \
+      parent-failure parent-failed-result; do
     expect_watchdog_stop "hang-after-$scenario"
     if [[ "$SCENARIO_STATUS" -eq 0 || "$SCENARIO_CALLS" -ne 1 ]] ||
        grep -q 'confirmed passing' "$SCENARIO_DIR/runner.out"; then
@@ -297,6 +315,18 @@ test_stopped_shard_requires_completed_results() {
       fail "a SIGTERM handler's failure must keep its exit code"
     fi
     case "$scenario" in
+      parent-failure)
+        [[ "$SCENARIO_STATUS" -eq 70 && ! -e "$SCENARIO_DIR/results/checked" ]] ||
+          fail "a parent's nonzero exit must stand without consulting the bundle"
+        ;;
+      parent-failed-result)
+        grep -q 'raw_exit=0 signal_match=False prior_exit=0 .*verification=test-result' "$SCENARIO_DIR/summary" ||
+          fail "a parent's zero exit must not override a failed bundle"
+        ;;
+      exit-zero)
+        grep -q 'raw_exit=0 signal_match=False prior_exit=None .*verification=not-run' "$SCENARIO_DIR/summary" ||
+          fail "a TERM handler's zero exit must not count as a prior clean exit"
+        ;;
       exit-143)
         grep -q 'raw_exit=143 signal_match=False .*verification=not-run' "$SCENARIO_DIR/summary" ||
           fail "distinguish a handler's 143 from signal termination"
