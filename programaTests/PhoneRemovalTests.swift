@@ -134,11 +134,34 @@ final class PhoneRemovalTests: XCTestCase {
         XCTAssertEqual(mac.work.withLock { $0 }, 0)
     }
 
+    func testPairingRetryReplacesThePendingConnectionWithoutReportingRemoval() async throws {
+        let phone = try await phone()
+        let mac = try await mac(pairedWith: nil)
+        let token = try await mac.host.openInvitation()
+        let first = try await phone.connect(addr: mac.address, alpn: MobileChatWire.alpn)
+        // The host grants stream credit only after admitting the connection.
+        let pending = try await first.openBi()
+        defer { withExtendedLifetime(pending) {} }
+
+        let retry = try await phone.connect(addr: mac.address, alpn: MobileChatWire.alpn)
+        let farewell = await first.closed()
+        XCTAssertFalse(MobileChatWire.saysAccessRemoved(farewell), farewell)
+        guard case .paired = try await answer(to: .pair(code: token, deviceName: "Phone"), on: retry) else {
+            return XCTFail("the retry could not use the invitation")
+        }
+        guard case .snapshot = try await answer(to: .list, on: retry) else {
+            return XCTFail("the retry did not keep access")
+        }
+    }
+
     func testAnUnpairedPhoneGetsOneRefusalWhileAnotherMayPair() async throws {
         let stranger = try await phone()
         let invited = try await phone()
         let mac = try await mac(pairedWith: nil)
         let token = try await mac.host.openInvitation()
+        let pairing = try await invited.connect(addr: mac.address, alpn: MobileChatWire.alpn)
+        let pending = try await pairing.openBi()
+        defer { withExtendedLifetime(pending) {} }
 
         let refused = try await stranger.connect(addr: mac.address, alpn: MobileChatWire.alpn)
         guard case .failure(.unauthorized) = try await answer(to: .list, on: refused) else {
@@ -148,7 +171,6 @@ final class PhoneRemovalTests: XCTestCase {
         XCTAssertTrue(MobileChatWire.saysAccessRemoved(farewell), farewell)
         XCTAssertEqual(mac.work.withLock { $0 }, 0)
 
-        let pairing = try await invited.connect(addr: mac.address, alpn: MobileChatWire.alpn)
         guard case .paired = try await answer(to: .pair(code: token, deviceName: "Phone"), on: pairing) else {
             return XCTFail("the invited phone could not pair")
         }
