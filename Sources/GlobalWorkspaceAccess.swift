@@ -14,7 +14,7 @@ final class GlobalWorkspaceAccess {
     private struct PromptRecord {
         let value: GlobalChatPrompt
         let session: AgentSessionKey
-        let shownSince: TimeInterval
+        var shownSince: TimeInterval
         /// The hook's id for the request, nil when it sent none.
         var requestID: String? = nil
     }
@@ -25,6 +25,7 @@ final class GlobalWorkspaceAccess {
         enum Resolution { case terminal, companion }
 
         case open(PromptRecord)
+        case editing(PromptRecord)
         case resolved(PromptRecord, by: Resolution)
 
         init(value: GlobalChatPrompt, session: AgentSessionKey, shownSince: TimeInterval, requestID: String? = nil) {
@@ -33,7 +34,7 @@ final class GlobalWorkspaceAccess {
 
         var record: PromptRecord {
             switch self {
-            case .open(let record), .resolved(let record, _): record
+            case .open(let record), .editing(let record), .resolved(let record, _): record
             }
         }
 
@@ -42,14 +43,17 @@ final class GlobalWorkspaceAccess {
         var shownSince: TimeInterval { record.shownSince }
 
         var isOpen: Bool {
+            if case .resolved = self { return false }
+            return true
+        }
+
+        var acceptsAnswer: Bool {
             if case .open = self { return true }
             return false
         }
 
-        /// The only transition: an open prompt becomes resolved, once.
         func resolving(by resolution: Resolution) -> Prompt {
-            if case .open(let record) = self { return .resolved(record, by: resolution) }
-            return self
+            isOpen ? .resolved(record, by: resolution) : self
         }
     }
 
@@ -245,14 +249,17 @@ final class GlobalWorkspaceAccess {
     /// (`GlobalChatAnswerGate`).
     func deliver(_ input: LiveTerminalInput, id: UUID, workspaceID: UUID, surfaceID: UUID, promptID: UUID? = nil) -> Bool {
         if deliveredInputs.contains(id) { return true }
-        guard input.isAcceptable, let (_, panel) = resolve(Target(workspaceID: workspaceID, surfaceID: surfaceID)),
+        let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
+        guard input.isAcceptable, let (workspace, panel) = resolve(target),
               !isLocked(panel) else { return false }
         guard !panel.surface.isAwaitingReattach else {
             panel.surface.requestBackgroundSurfaceStartIfNeeded()
             return false
         }
         if let promptID {
-            guard isShowing(promptID: promptID, workspaceID: workspaceID, surfaceID: surfaceID),
+            guard let prompt = prompts[target], prompt.acceptsAnswer,
+                  shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])?.id == promptID,
+                  GlobalChatAnswerGate.accepts(input, for: prompt.value, provider: prompt.session.provider),
                   !GlobalChatAnswerGate.refuses(panel.surface.draftGate) else { return false }
         }
         deliveredInputs.append(id)
@@ -397,6 +404,7 @@ final class GlobalWorkspaceAccess {
     /// at the prompt (`GlobalChatAnswerGate`).
     func answer(promptID: UUID, allow: Bool) -> Bool {
         guard let (target, stored) = prompts.first(where: { $0.value.value.id == promptID }).map({ ($0.key, $0.value) }),
+              stored.acceptsAnswer,
               let (workspace, panel) = resolve(target),
               let prompt = shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id]),
               prompt.kind == .permission, !isLocked(panel),
@@ -458,7 +466,7 @@ final class GlobalWorkspaceAccess {
     ) -> PickRefusal? {
         guard shownPrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])?.kind == .question
         else { return .promptNotShown }
-        guard !GlobalChatAnswerGate.refuses(panel.surface.draftGate) else { return .draft }
+        guard stored.acceptsAnswer, !GlobalChatAnswerGate.refuses(panel.surface.draftGate) else { return .draft }
         guard let agent = agentBinding(workspaceID: target.workspaceID, surfaceID: target.surfaceID)
         else { return .agentNotInForeground }
         guard agent.session == stored.session else { return .otherAgent }
@@ -488,9 +496,15 @@ final class GlobalWorkspaceAccess {
               let presence = workspace.panelAgentPresence[panel.id],
               (presence.route?.state ?? presence.state) == .blocked,
               agentBinding(workspaceID: workspaceID, surfaceID: surfaceID) != nil,
-              promptID.map({ id in prompts[target].map { $0.value.id == id && $0.isOpen } ?? false }) ?? true,
               !isLocked(panel),
               panel.surface.draftGate.draft == nil else { return false }
+        if let promptID {
+            guard let prompt = prompts[target], prompt.acceptsAnswer,
+                  shownPrompt(for: target, panel: panel, presence: presence)?.id == promptID else { return false }
+            if prompt.value.kind == .permission, prompt.session.provider == "codex" {
+                guard text == nil, key == "escape" || key == "ctrl-c" else { return false }
+            }
+        }
         if let text, !panel.surface.sendInput(text) { return false }
         if let key {
             guard panel.surface.isKnownNamedKey(key), panel.surface.sendNamedKey(key) else { return false }
@@ -624,9 +638,13 @@ final class GlobalWorkspaceAccess {
 
     /// Whether `promptID` is still the open prompt of that terminal, so an alert queued for it can go out.
     func isShowing(promptID: UUID, workspaceID: UUID, surfaceID: UUID) -> Bool {
+        reportedPromptID(workspaceID: workspaceID, surfaceID: surfaceID) == promptID
+    }
+
+    func reportedPromptID(workspaceID: UUID, surfaceID: UUID) -> UUID? {
         let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
-        guard let (workspace, panel) = resolve(target) else { return false }
-        return activePrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])?.id == promptID
+        guard let (workspace, panel) = resolve(target) else { return nil }
+        return activePrompt(for: target, panel: panel, presence: workspace.panelAgentPresence[panel.id])?.id
     }
 
     func events() -> [GlobalChatEvent] {
@@ -675,9 +693,17 @@ final class GlobalWorkspaceAccess {
         let labels = valueKind == .question ? optionLabels?.map { Self.revealed($0, limit: 256) } : nil
         let shownRequest = valueKind == .permission ? request.map(Self.revealed) : nil
         // A repeat report changes nothing. A corrected option count or labels replace the prompt.
-        if let current = prompts[target], current.isOpen, current.session == currentSession, current.shownSince == since,
+        if let current = prompts[target], current.isOpen, current.session == currentSession,
            current.value.kind == valueKind, current.value.text == normalized, current.value.optionCount == options,
-           current.value.optionLabels == labels, current.value.request == shownRequest { return }
+           current.value.optionLabels == labels, current.value.request == shownRequest {
+            // A repeated hook can rearm the socket gate while the first key is still in the menu.
+            if case .editing(var record) = current, requestID == nil {
+                record.shownSince = since
+                prompts[target] = .editing(record)
+                return
+            }
+            if current.shownSince == since, current.record.requestID == requestID { return }
+        }
         let replacedOpenPrompt = prompts[target].map { $0.isOpen && $0.shownSince == since && $0.session == currentSession } ?? false
         prompts[target] = Prompt(
             value: GlobalChatPrompt(
@@ -709,6 +735,26 @@ final class GlobalWorkspaceAccess {
             })
             prompts = prompts.filter { retained.contains($0.key) }
         }
+    }
+
+    /// A single key can leave the socket gate open while the approval menu still owns the text.
+    @discardableResult
+    func notePromptEdit(workspaceID: UUID, surfaceID: UUID, event: PersonDraftEvent) -> Bool {
+        let target = Target(workspaceID: workspaceID, surfaceID: surfaceID)
+        switch event {
+        case .typed:
+            if case .open(let record) = prompts[target], record.value.kind == .permission {
+                prompts[target] = .editing(record)
+            }
+        case .cleared:
+            guard case .editing(let record) = prompts[target] else { return false }
+            prompts[target] = .open(record)
+        case .submitted, .dismissed:
+            guard case .editing = prompts[target] else { return false }
+            promptClosed(workspaceID: workspaceID, surfaceID: surfaceID)
+        default: return false
+        }
+        return true
     }
 
     /// The terminal's prompt gate closed: someone answered it at the Mac, or the agent moved on. An answer the phone
@@ -993,6 +1039,13 @@ enum GlobalChatAllowGate {
 /// character) and close the card while the agent still waits. A draft under a showing prompt was typed before it
 /// and the menu is drawn over it, so it takes no keys and does not hold the answer.
 enum GlobalChatAnswerGate {
+    /// The keyboard and Allow (Enter) send the same key. Only an explicit approval can choose
+    /// Allow once in Codex, regardless of the highlighted option.
+    static func accepts(_ input: LiveTerminalInput, for prompt: GlobalChatPrompt, provider: String) -> Bool {
+        guard prompt.kind == .permission, provider == "codex" else { return true }
+        return input == .key(.escape) || input == .key(.ctrlC) || input == .control("c")
+    }
+
     static func refuses(_ gate: PersonDraftGate) -> Bool {
         if case .drafting = gate { return true }
         return false

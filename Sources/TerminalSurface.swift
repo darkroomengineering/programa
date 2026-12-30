@@ -315,6 +315,16 @@ final class TerminalSurface: Identifiable, ObservableObject {
              .shellReturned, .shellPromptMarked, .shellCommandStarted:
             break
         }
+        // After the first key the gate may already be open, even when the approval is still pending.
+        switch event {
+        case .cleared, .submitted, .dismissed:
+            if !draftGate.isPromptShowing {
+                MainActor.assumeIsolated {
+                    _ = GlobalWorkspaceAccess.shared.notePromptEdit(workspaceID: tabId, surfaceID: id, event: event)
+                }
+            }
+        default: break
+        }
         let next = PersonDraftGate.next(draftGate, event)
         guard next != draftGate else { return }
 #if DEBUG

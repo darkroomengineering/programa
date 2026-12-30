@@ -777,7 +777,7 @@ extension Workspace {
     func panelPromptClosed(_ panelId: UUID, by event: PersonDraftEvent) {
         let presence = panelAgentPresence[panelId]
         AgentStateWaitRegistry.shared.notifyPromptClosed(surfaceId: panelId, state: presence?.state, source: presence?.source)
-        if case .typed = event { return }
+        if GlobalWorkspaceAccess.shared.notePromptEdit(workspaceID: id, surfaceID: panelId, event: event) { return }
         GlobalWorkspaceAccess.shared.promptClosed(workspaceID: id, surfaceID: panelId)
     }
 
