@@ -137,10 +137,16 @@ def _sample_switches(client: ProgramaClient, plain: str, chain: str) -> None:
     with tempfile.TemporaryDirectory() as root, ThreadPoolExecutor(max_workers=1) as pool:
         report = Path(root) / "switches.txt"
         sample = pool.submit(sample_main_thread, pid, 6, report)
-        time.sleep(0.25)
-        for workspace_id in (plain, chain, plain, chain):
-            client.select_workspace(workspace_id)
-            client._call("pane.list", {"workspace_id": workspace_id}, timeout_s=60.0)
+        # Symbolication can delay the start of sampling past the first few switches.
+        deadline = time.monotonic() + 12
+        cycles = 0
+        while not sample.done() and time.monotonic() < deadline:
+            for workspace_id in (plain, chain):
+                client.select_workspace(workspace_id)
+                client._call("pane.list", {"workspace_id": workspace_id}, timeout_s=60.0)
+                time.sleep(0.1)
+            cycles += 1
+        print(f"Diagnostic switch cycles: {cycles}", flush=True)
         print(sample.result(), flush=True)
         if not report.exists():
             return
@@ -148,7 +154,9 @@ def _sample_switches(client: ProgramaClient, plain: str, chain: str) -> None:
         # account for several unrelated view updates.
         frames: Counter[str] = Counter()
         main = False
-        symbol = re.compile(r"^[ +!:|]*(\d+) (.+?) \(in (Programa DEV|AppKit|SwiftUI|SwiftUICore|QuartzCore)\)")
+        symbol = re.compile(
+            r"^[ +!:|]*(\d+) (.+?) \(in (Programa DEV(?:\.debug\.dylib)?|AppKit|SwiftUI|SwiftUICore|QuartzCore)\)"
+        )
         for line in report.read_text(errors="replace").splitlines():
             if re.search(r"Thread_\d+", line):
                 if main:
