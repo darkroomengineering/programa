@@ -8,14 +8,15 @@ internal static partial class ApprovalBannerText
     internal static string Display(string text)
     {
         // A missing suffix can contain a credential reader. Never show the prefix by itself.
-        if (text.Length > 4096 || text.Contains('…') || SecretReader().IsMatch(text)) return "…";
+        if (text.Length > 4096 || text.Contains('…') || SecretReader.IsMatch(text)) return "…";
         var safe = CIFailureLogScrubber.Scrub(HidingPaths(text));
         return safe.Contains(CIFailureLogScrubber.RedactedPlaceholder, StringComparison.Ordinal) ? "…" : safe;
     }
 
-    [GeneratedRegex(@"\b(?:bearer|basic|chpasswd)\b|--(?:with-token|(?:password|passwd|token|secret)-stdin)\b|\bsudo\b.*\s(?:-S|--stdin)\b",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
-    private static partial Regex SecretReader();
+    private static readonly Regex SecretReader = new(
+        @"[\\`^]\r?\n|\b(?:bearer|basic|chpasswd)\b|--(?:with-token|(?:password|passwd|token|secret)-stdin)\b"
+        + @"|\b(?:sudo|passwd)\b[\s\S]*\s(?:(?-i:-[A-Za-z]*S[A-Za-z]*)|--stdin)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     /// <summary><paramref name="text"/> with every word that holds a path hidden. In a command, a quoted or escaped word is
     /// hidden whole, so a path with spaces leaves no part behind, and an open quote (a cut-off command) runs to the end.</summary>
