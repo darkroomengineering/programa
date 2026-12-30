@@ -4,7 +4,9 @@ Run `bun dev` in this directory and open `http://programa.localhost:4187/`. Run
 `bun run build` for the static artifact and `bun test` to check its routes,
 metadata and asset references.
 
-Edit the HTML in `pages/` and CSS in `public/styles.css`. The build produces
+Edit the HTML in `pages/` and CSS in `public/styles.css`. The homepage embeds
+that stylesheet at build time so rendering needs no second request for CSS.
+Keep the stylesheet link in `pages/index.html` as the insertion point. The build produces
 Markdown from the same page content and preserves content negotiation for
 `/`, `/privacy` and `/support`. The site runs without client JavaScript.
 The screenshot and icon renditions in `public/assets/` preserve the

@@ -23,6 +23,14 @@ const securityHeaders = {
 };
 const markdownAccept = [{ type: "header", key: "accept", value: ".*text/markdown.*" }];
 
+async function inlineHomeStyles(html: string) {
+  const link = '<link rel="stylesheet" href="/styles.css">';
+  if (!html.includes(link)) throw new Error("Missing homepage stylesheet");
+  const css = await Bun.file("public/styles.css").text();
+  if (/<\/style/i.test(css)) throw new Error("Cannot inline a stylesheet containing a closing style tag");
+  return html.replace(link, () => `<style>${css}</style>`);
+}
+
 function markdown(page: string, pathname: string) {
   const title = page.match(/<title>([^<]+)<\/title>/)?.[1];
   const description = page.match(/<meta name="description" content="([^"]+)">/)?.[1];
@@ -69,7 +77,8 @@ try {
   await cp("public", staticRoot, { recursive: true });
   for (const { page, pathname } of routes) {
     const source = await Bun.file(`pages/${page}.html`).text();
-    const document = source.replaceAll(productionOrigin, origin.origin);
+    const html = source.replaceAll(productionOrigin, origin.origin);
+    const document = page === "index" ? await inlineHomeStyles(html) : html;
     await Bun.write(join(staticRoot, `${page}.html`), indexable
       ? document
       : document.replace("</head>", '  <meta name="robots" content="noindex, nofollow">\n  </head>'));
