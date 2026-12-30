@@ -455,18 +455,27 @@ final class FirstRunApprovalWalkthroughUITests: WalkthroughUITestCase {
     /// reports only once another workspace is in front, because a focused terminal posts no notice.
     private func postPermissionNotice() throws -> (prompt: Terminal, before: String) {
         let work = fixture.url("work")
-        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        // Interactive Bash can print job-control diagnostics for a child between the two screen reads.
+        try fixture.write(#"""
+        set -e
+        printf 'Waiting for permission\n'
+        until [ -e ask ]; do /bin/sleep 0.2; done
+        printf '\033]7501;state=blocked:kind=permission\033\\'
+        exec /bin/sleep 600
+        """#, to: "work/permission.sh")
         let prompt = try openWorkspace(work, title: "Permission walkthrough")
         _ = try settledText(prompt)
         _ = try socket.call("surface.send_text", [
             "surface_id": prompt.surface,
-            "text": "until [ -e '\(fixture.url("ask").path)' ]; do sleep 0.2; done; "
-                + "printf '\\033]7501;state=blocked:kind=permission\\033\\\\'; sleep 600\n",
+            "text": "exec /bin/sh ./permission.sh\n",
         ])
+        guard waitUntil(10, { (try? terminalText(prompt).contains("Waiting for permission")) == true }) else {
+            throw WalkthroughError("permission fixture did not start")
+        }
         let before = try settledText(prompt)
         let home = try openWorkspace(work, title: "Home walkthrough")
         _ = try settledText(home)
-        try fixture.write("", to: "ask")
+        try fixture.write("", to: "work/ask")
         XCTAssertTrue(waitUntil(15) { notificationCount() >= 1 }, "no notice was posted")
         return (prompt, before)
     }
