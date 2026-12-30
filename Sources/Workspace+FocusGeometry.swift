@@ -393,6 +393,7 @@ extension Workspace {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.focusReconcileScheduled = false
+            if let owner = self.owningTabManager, owner.selectedTabId != self.id { return }
             self.reconcileFocusState()
         }
     }
@@ -415,15 +416,8 @@ extension Workspace {
         }
         installLayoutFollowUpObservers()
         refreshLayoutFollowUpTimeout()
-        // Use async scheduling instead of a synchronous call here. beginEventDrivenLayoutFollowUp
-        // is often invoked from splitTabBarDidChangeGeometry(_:), which fires from inside
-        // SwiftUI's .onChange(of: geometry) during an active layout pass. Calling
-        // attemptEventDrivenLayoutFollowUp() synchronously in that context causes
-        // flushWorkspaceWindowLayouts() → displayIfNeeded() to be called re-entrantly,
-        // incrementing AppKit's per-window constraint-pass counter on every display cycle
-        // until it exceeds the limit and crashes with NSGenericException.
-        // scheduleLayoutFollowUpAttempt() defers via asyncAfter(0) so the flush always
-        // happens after the current layout pass completes.
+        // Divider notifications can arrive during layout. Finish that pass
+        // before asking AppKit for the final pane frames.
         scheduleLayoutFollowUpAttempt()
     }
 
@@ -525,14 +519,14 @@ extension Workspace {
     }
 
     func flushWorkspaceWindowLayouts() {
+        // Geometry needs current frames. AppKit can paint the window once
+        // after all terminal sizes and first responders have settled.
         if let window = AppDelegate.shared?.mainWindowContainingWorkspace(id) {
             window.contentView?.layoutSubtreeIfNeeded()
-            window.contentView?.displayIfNeeded()
             return
         }
         for window in NSApp.windows {
             window.contentView?.layoutSubtreeIfNeeded()
-            window.contentView?.displayIfNeeded()
         }
     }
 
@@ -546,6 +540,10 @@ extension Workspace {
 
     func attemptEventDrivenLayoutFollowUp() {
         guard case .waiting(let request) = layoutFollowUpState else { return }
+        if let owningTabManager, owningTabManager.selectedTabId != id {
+            clearLayoutFollowUp()
+            return
+        }
         layoutFollowUpState = .attempting(request, next: nil)
         defer {
             if case .attempting(_, let next) = layoutFollowUpState {

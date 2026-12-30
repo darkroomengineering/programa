@@ -1063,6 +1063,8 @@ extension Workspace: @preconcurrency BonsplitDelegate {
 
     func splitTabBarDidChangeGeometry(_ controller: BonsplitController) {
         guard !isRestoringSessionLayout else { return }
+        // AppKit can report a last resize while removing a retired split tree.
+        if let owningTabManager, owningTabManager.selectedTabId != id { return }
         GhosttyNSView.flushAllWithheldSurfaceSizes()
         scheduleTerminalGeometryReconcile()
         if !isDetachingCloseTransaction {
