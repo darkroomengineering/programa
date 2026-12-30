@@ -3,7 +3,7 @@ import Foundation
 /// Hides emails and most keys in what an agent asks to do, and leaves paths, URLs, branches and long names as typed.
 /// Allow is offered only for a command this leaves unchanged, so a wrong guess costs a one-tap Allow, never a shown
 /// key: when unsure, it hides. A list of shapes is never complete: a short password no rule names still shows.
-enum ApprovalRedactor {
+nonisolated enum ApprovalRedactor {
     static func redact(_ text: String) -> String {
         // The input may come from any upstream command, a continuation or a here-document.
         if text.contains("\\\n") || text.contains("\\\r\n") || readsSecretElsewhere(text) {

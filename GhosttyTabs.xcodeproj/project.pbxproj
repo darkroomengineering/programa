@@ -51,6 +51,7 @@
 			AB1C00000000000000000101 /* GlobalChatController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000111 /* GlobalChatController.swift */; };
 		A2961F0000000000000000A1 /* APNsClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000A2 /* APNsClient.swift */; };
 		A2961F0000000000000000B1 /* PhonePushNotifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000B2 /* PhonePushNotifier.swift */; };
+		2973C0000000000000000001 /* ApprovalRedactor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2935C0000000000000000002 /* ApprovalRedactor.swift */; };
 		A2961F0000000000000000E1 /* GlobalChatOutbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000E2 /* GlobalChatOutbox.swift */; };
 		A2961F0000000000000000D1 /* GlobalChatAttention.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2961F0000000000000000D2 /* GlobalChatAttention.swift */; };
 		AB1C00000000000000000190 /* GlobalChatAutopilot.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C00000000000000000191 /* GlobalChatAutopilot.swift */; };
@@ -2483,6 +2484,7 @@
 					AB1C00000000000000000101 /* GlobalChatController.swift in Sources */,
 					A2961F0000000000000000A1 /* APNsClient.swift in Sources */,
 					A2961F0000000000000000B1 /* PhonePushNotifier.swift in Sources */,
+					2973C0000000000000000001 /* ApprovalRedactor.swift in Sources */,
 					A2961F0000000000000000E1 /* GlobalChatOutbox.swift in Sources */,
 					A2961F0000000000000000D1 /* GlobalChatAttention.swift in Sources */,
 					AB1C00000000000000000190 /* GlobalChatAutopilot.swift in Sources */,
