@@ -35,10 +35,11 @@ pub fn describe(request: &Value) -> Option<String> {
         .or_else(|| argv.as_deref().map(shell_line))
         .or_else(|| input["cmd"].as_str().map(str::to_owned))
         .filter(|command| !command.trim().is_empty());
-    let lower = tool.to_lowercase();
-    let runs = ["bash", "shell", "exec", "command", "terminal"]
-        .iter()
-        .any(|name| lower.contains(name));
+    // An MCP tool can end in "shell" without running anything on this machine.
+    let runs = matches!(
+        tool.to_ascii_lowercase().as_str(),
+        "bash" | "shell" | "exec" | "command" | "terminal" | "shell_command" | "exec_command"
+    );
     if let Some(command) = command.filter(|_| runs) {
         // The part past the display limit can identify a secret in the first word.
         if command.chars().nth(COMMAND_LENGTH).is_some() {

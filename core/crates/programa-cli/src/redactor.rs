@@ -179,15 +179,14 @@ pub fn reads_secret_elsewhere(text: &str) -> bool {
         .is_none_or(|rule| rule.is_match(text).unwrap_or(true))
 }
 
-/// Whether the letters of a command can read as another one: right-to-left letters swap places on
-/// screen, and a word that mixes Latin with Cyrillic or Greek letters (`gіthub`) passes for a Latin
-/// one. The ranges are the blocks Unicode reserves for right-to-left scripts.
+/// Mixed-script words, compatibility forms and right-to-left text can read as another command.
 pub fn can_read_as_another_command(command: &str) -> bool {
     matches(
         concat!(
             r"[\x{0590}-\x{08FF}\x{FB1D}-\x{FDFF}\x{FE70}-\x{FEFE}\x{10800}-\x{10FFF}\x{1E800}-\x{1EFFF}]",
-            r"|\p{Latin}[\p{L}\p{M}\p{N}]*[\p{Cyrillic}\p{Greek}]",
-            r"|[\p{Cyrillic}\p{Greek}][\p{L}\p{M}\p{N}]*\p{Latin}",
+            r"|[\x{2100}-\x{214F}\x{FF01}-\x{FF5E}\x{1D400}-\x{1D7FF}]",
+            r"|\p{Latin}[\p{L}\p{M}\p{N}]*[\p{L}&&\P{Latin}]",
+            r"|[\p{L}&&\P{Latin}][\p{L}\p{M}\p{N}]*\p{Latin}",
         ),
         command,
     )
