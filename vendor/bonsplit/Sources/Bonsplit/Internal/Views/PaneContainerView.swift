@@ -211,7 +211,7 @@ private struct BonsplitPaneChromeAnchor: NSViewRepresentable {
 #if DEBUG
         dlog("paneChrome.anchor.make pane=\(pane?.id.id.uuidString.prefix(5) ?? "nil")")
 #endif
-        publish(view, coordinator: context.coordinator)
+        // SwiftUI calls updateNSView immediately after creation.
         return view
     }
 
@@ -274,7 +274,7 @@ private struct BonsplitPaneChromeAnchor: NSViewRepresentable {
             self.publish(anchorView, coordinator: coordinator)
         }
 
-        let tabDescriptors = tabs.enumerated().map { index, tab in
+        let tabDescriptors = tabs.map { tab in
             BonsplitPaneChromeTabDescriptor(
                 id: TabID(id: tab.id),
                 title: tab.title,
@@ -287,7 +287,7 @@ private struct BonsplitPaneChromeAnchor: NSViewRepresentable {
                 showsNotificationBadge: tab.showsNotificationBadge,
                 customColorHex: tab.customColorHex,
                 accessibilityValue: tab.accessibilityStates.joined(separator: ", "),
-                menuItems: menuItems(for: tab, at: index, splitController: splitController)
+                menuItems: self.menuItems(for: tab.id)
             )
         }
 
@@ -409,19 +409,17 @@ private struct BonsplitPaneChromeAnchor: NSViewRepresentable {
         bonsplitController.requestNewTab(kind: "terminal", inPane: newPaneID)
     }
 
-    private func menuItems(
-        for tab: TabItem,
-        at index: Int,
-        splitController: SplitViewController
-    ) -> [BonsplitPaneChromeMenuItem] {
+    private func menuItems(for tabID: UUID) -> [BonsplitPaneChromeMenuItem] {
+        guard let pane, let splitController,
+              let index = pane.tabs.firstIndex(where: { $0.id == tabID }) else { return [] }
+        let tabs = pane.tabs
+        let tab = tabs[index]
         let canCloseToLeft = tabs.prefix(index).contains(where: { !$0.isPinned })
         let canCloseToRight = index + 1 < tabs.count &&
             tabs.suffix(from: index + 1).contains(where: { !$0.isPinned })
         let canCloseOthers = tabs.enumerated().contains { $0.offset != index && !$0.element.isPinned }
-        let canMoveLeft = splitController.adjacentPane(to: pane?.id ?? PaneID(), direction: .left) != nil
-        let canMoveRight = splitController.adjacentPane(to: pane?.id ?? PaneID(), direction: .right) != nil
-        let hasSplits = splitController.rootNode.allPaneIds.count > 1
-        let isZoomed = splitController.zoomedPaneId == pane?.id
+        let hasSplits = splitController.rootNode.hasSplits
+        let isZoomed = splitController.zoomedPaneId == pane.id
 
         var items: [BonsplitPaneChromeMenuItem] = [
             .action(title: BonsplitStrings.renameTab, action: .rename, isEnabled: true),
@@ -437,6 +435,8 @@ private struct BonsplitPaneChromeAnchor: NSViewRepresentable {
             .action(title: BonsplitStrings.moveTab, action: .move, isEnabled: true),
         ])
         if tab.kind == "terminal" {
+            let canMoveLeft = splitController.adjacentPane(to: pane.id, direction: .left) != nil
+            let canMoveRight = splitController.adjacentPane(to: pane.id, direction: .right) != nil
             items.append(contentsOf: [
                 .action(title: BonsplitStrings.moveToLeftPane, action: .moveToLeftPane, isEnabled: canMoveLeft),
                 .action(title: BonsplitStrings.moveToRightPane, action: .moveToRightPane, isEnabled: canMoveRight),
@@ -523,7 +523,7 @@ struct PaneContainerView<Content: View, EmptyContent: View>: View {
     }
 
     private var leadingInset: CGFloat {
-        controller.rootNode.allPaneIds.first == pane.id
+        controller.rootNode.firstPaneID == pane.id
             ? bonsplitController.configuration.appearance.tabBarLeadingInset
             : 0
     }
@@ -535,7 +535,7 @@ struct PaneContainerView<Content: View, EmptyContent: View>: View {
     /// traffic lights (minimal mode, sidebar hidden); it stays so the terminal does not
     /// slide under them and the window remains draggable there.
     private var showsTabStrip: Bool {
-        pane.tabs.count != 1 || leadingInset > 0 || controller.rootNode.allPaneIds.count > 1
+        pane.tabs.count != 1 || leadingInset > 0 || controller.rootNode.hasSplits
     }
 
     var body: some View {
@@ -552,7 +552,7 @@ struct PaneContainerView<Content: View, EmptyContent: View>: View {
                     isVisible: bonsplitController.isInteractive && showsTabStrip,
                     leadingInset: leadingInset,
                     isZoomed: controller.zoomedPaneId == pane.id,
-                    canZoom: controller.rootNode.allPaneIds.count > 1
+                    canZoom: controller.rootNode.hasSplits
                 )
                 .frame(height: showsTabStrip ? TabBarGlassStyling.barHeight : 0)
                 .allowsHitTesting(false)

@@ -697,6 +697,11 @@ final class TerminalSurface: Identifiable, ObservableObject {
         }
     }
 
+    var isQueuedForRestoreCreation: Bool {
+        guard case .active(let pending) = Self.restoredSurfaceCreateQueue else { return false }
+        return pending.contains { $0.surface === self }
+    }
+
     private static func drainNextRestoredSurfaceCreation() {
         guard case .active(var pending) = restoredSurfaceCreateQueue else { return }
         while !pending.isEmpty {

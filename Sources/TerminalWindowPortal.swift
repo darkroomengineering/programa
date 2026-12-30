@@ -480,8 +480,9 @@ final class WindowTerminalPortal: HostedViewPortalRegistry {
                 "reason=attach super=\(portalDebugToken(hostedView.superview))"
             )
 #endif
-            hostView.addSubview(hostedView, positioned: .above, relativeTo: nil)
-        } else if (becameVisible || priorityIncreased), hostView.subviews.last !== hostedView {
+            // The divider must stay above every terminal, including during a restore.
+            hostView.addSubview(hostedView, positioned: .below, relativeTo: dividerOverlayView)
+        } else if (becameVisible || priorityIncreased), hostView.subviews.dropLast().last !== hostedView {
             // Refresh z-order only when a view becomes visible or gets a higher priority.
             // Anchor-only churn is common during split tree updates; forcing remove/add there
             // causes transient inWindow=0 -> 1 bounces that can flash black.
@@ -492,7 +493,7 @@ final class WindowTerminalPortal: HostedViewPortalRegistry {
                 "priorityIncreased=\(priorityIncreased ? 1 : 0)"
             )
 #endif
-            hostView.addSubview(hostedView, positioned: .above, relativeTo: nil)
+            hostView.addSubview(hostedView, positioned: .below, relativeTo: dividerOverlayView)
         }
 
         ensureDividerOverlayOnTop(markNeedsDisplay: true)

@@ -271,12 +271,7 @@ extension Workspace: @preconcurrency BonsplitDelegate {
             _ = panel.restoreFocusIntent(activationIntent)
         }
 
-        // Update current directory if this is a terminal
-        if let dir = panelDirectories[panelId] {
-            currentDirectory = dir
-        }
-        gitBranch = panelGitBranches[panelId]
-        pullRequest = panelPullRequests[panelId]
+        syncFocusedPanelMetadata(panelId)
 
         NotificationCenter.default.post(
             name: .ghosttyDidFocusSurface,
@@ -1066,8 +1061,10 @@ extension Workspace: @preconcurrency BonsplitDelegate {
         setPanelColor(panelId: panelId, hex: hex)
     }
 
-    func splitTabBar(_ controller: BonsplitController, didChangeGeometry snapshot: LayoutSnapshot) {
+    func splitTabBarDidChangeGeometry(_ controller: BonsplitController) {
         guard !isRestoringSessionLayout else { return }
+        // AppKit can report a last resize while removing a retired split tree.
+        if let owningTabManager, owningTabManager.selectedTabId != id { return }
         GhosttyNSView.flushAllWithheldSurfaceSizes()
         scheduleTerminalGeometryReconcile()
         if !isDetachingCloseTransaction {

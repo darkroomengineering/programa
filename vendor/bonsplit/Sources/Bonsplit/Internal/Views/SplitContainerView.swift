@@ -93,6 +93,7 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
 
     func makeNSView(context: Context) -> NSSplitView {
         let splitView = makeSplitView(coordinator: context.coordinator)
+        splitView.isHidden = !controller.isInteractive
         context.coordinator.skipNextInitialUpdate = true
         return splitView
     }
@@ -101,9 +102,14 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
         let coordinator = context.coordinator
         coordinator.renderTree = { [weak coordinator, weak splitView] in
             guard let coordinator, let splitView else { return }
-            self.updateTrackingNestedSplits(splitView, coordinator: coordinator)
+            self.updateTrackingNestedSplits(splitView, coordinator: coordinator, source: .splitObservation)
         }
-        updateTrackingNestedSplits(splitView, coordinator: coordinator)
+        updateTrackingNestedSplits(splitView, coordinator: coordinator, source: .swiftUI)
+    }
+
+    private enum UpdateSource {
+        case swiftUI
+        case splitObservation
     }
 
     /// Nested splits are plain AppKit views (see `updateChild`), so SwiftUI
@@ -113,11 +119,17 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
     /// itself inside its own host. A tree holds one armed observation at a
     /// time, and it fires once before the render re-arms it, so repeated SwiftUI
     /// updates cannot stack observers that each queue a full render.
-    private func updateTrackingNestedSplits(_ splitView: NSSplitView, coordinator: Coordinator) {
+    private func updateTrackingNestedSplits(_ splitView: NSSplitView, coordinator: Coordinator, source: UpdateSource) {
+        // AppKit drag routing respects a hidden ancestor. All nested splits share
+        // this controller, so only the root needs to change with the workspace.
+        let hidden = !controller.isInteractive
+        if splitView.isHidden != hidden {
+            splitView.isHidden = hidden
+        }
         if coordinator.skipNextInitialUpdate {
             coordinator.skipNextInitialUpdate = false
         } else {
-            updateSplitView(splitView, coordinator: coordinator)
+            updateSplitView(splitView, coordinator: coordinator, source: source)
         }
         guard coordinator.observedSplitStateID != splitState.id else { return }
         coordinator.observationGeneration += 1
@@ -165,7 +177,6 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
         splitView.isVertical = splitState.orientation == .horizontal
         splitView.dividerStyle = .thin
         splitView.delegate = coordinator
-        splitView.isHidden = !controller.isInteractive
         splitView.wantsLayer = true
         splitView.layer?.backgroundColor = NSColor.clear.cgColor
         splitView.layer?.isOpaque = false
@@ -297,7 +308,7 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
         return splitView
     }
 
-    func updateSplitView(_ splitView: NSSplitView, coordinator: Coordinator) {
+    private func updateSplitView(_ splitView: NSSplitView, coordinator: Coordinator, source: UpdateSource) {
         // SwiftUI may reuse the same NSSplitView/Coordinator instance while the underlying SplitState
         // object changes (e.g., during split tree restructuring). Keep the coordinator pointed at
         // the latest state to avoid syncing geometry against a stale model.
@@ -310,35 +321,22 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
             internalController?.publicController == nil
         }
 
-        // Hide the NSSplitView when inactive so AppKit's drag routing doesn't deliver
-        // drag sessions to views belonging to background workspaces. SwiftUI's
-        // .allowsHitTesting(false) only affects gesture recognizers, not AppKit's
-        // view-hierarchy-based NSDraggingDestination routing.
-        splitView.isHidden = !controller.isInteractive
-        splitView.wantsLayer = true
-        splitView.layer?.backgroundColor = NSColor.clear.cgColor
-        splitView.layer?.isOpaque = false
-        (splitView as? ThemedSplitView)?.customDividerColor = TabBarColors.nsColorSeparator(for: appearance)
+        if source == .swiftUI {
+            (splitView as? ThemedSplitView)?.customDividerColor = TabBarColors.nsColorSeparator(for: appearance)
+        }
 
-        // Update orientation if changed
-        splitView.isVertical = splitState.orientation == .horizontal
+        let vertical = splitState.orientation == .horizontal
+        if splitView.isVertical != vertical {
+            splitView.isVertical = vertical
+        }
 
         // Update children. When a child's node type changes (split→pane or pane→split),
         // replace the content inside the arranged subview, never the arranged subview
         // itself, so arrangedSubviews never briefly drops to 1.
         let arranged = splitView.arrangedSubviews
         if arranged.count >= 2 {
-            let firstContainer = arranged[0]
-            let secondContainer = arranged[1]
-            firstContainer.wantsLayer = true
-            firstContainer.layer?.backgroundColor = NSColor.clear.cgColor
-            firstContainer.layer?.isOpaque = false
-            secondContainer.wantsLayer = true
-            secondContainer.layer?.backgroundColor = NSColor.clear.cgColor
-            secondContainer.layer?.isOpaque = false
-
-            updateChild(splitState.first, in: firstContainer, slot: &coordinator.firstChild)
-            updateChild(splitState.second, in: secondContainer, slot: &coordinator.secondChild)
+            updateChild(splitState.first, in: arranged[0], slot: &coordinator.firstChild, source: source)
+            updateChild(splitState.second, in: arranged[1], slot: &coordinator.secondChild, source: source)
         }
 
         // Access dividerPosition to ensure SwiftUI tracks this dependency
@@ -348,6 +346,7 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
     }
 
     static func dismantleNSView(_ splitView: NSSplitView, coordinator: Coordinator) {
+        coordinator.renderTree = nil
         splitView.delegate = nil
         coordinator.splitView = nil
     }
@@ -400,28 +399,36 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
     ///
     /// A pane keeps its hosting view across updates and only swaps the root
     /// view, so Metal-backed content never sees a torn-down host mid-update.
-    private func updateChild(_ node: SplitNode, in container: NSView, slot: inout SplitChild?) {
+    private func updateChild(
+        _ node: SplitNode,
+        in container: NSView,
+        slot: inout SplitChild?,
+        source: UpdateSource = .swiftUI
+    ) {
         switch node {
         case .pane(let paneState):
-            if case .pane(let current)? = slot {
-                current.rootView = AnyView(paneView(for: paneState))
+            if case .pane(let previous, let current)? = slot {
+                // Only a SwiftUI update brings new builders. A divider change
+                // uses the same builders and each pane observes its own content.
+                if source == .swiftUI || previous !== paneState {
+                    current.rootView = AnyView(paneView(for: paneState))
+                    slot = .pane(paneState, current)
+                }
                 // Ensure fill if container bounds changed without a layout pass yet.
-                current.view.frame = container.bounds
+                if current.view.frame != container.bounds {
+                    current.view.frame = container.bounds
+                }
                 return
             }
             slot?.detach()
             let hostingController = makeHostingController(for: paneState)
             installHostingController(hostingController, into: container)
-            slot = .pane(hostingController)
+            slot = .pane(paneState, hostingController)
 
         case .split(let nestedSplitState):
             let nested = nestedSplit(nestedSplitState)
             if case .split(let splitView, let coordinator)? = slot {
-                coordinator.update(
-                    splitState: nestedSplitState,
-                    onGeometryChange: onGeometryChange
-                )
-                nested.updateSplitView(splitView, coordinator: coordinator)
+                nested.updateSplitView(splitView, coordinator: coordinator, source: source)
                 return
             }
             slot?.detach()
@@ -457,12 +464,12 @@ struct SplitContainerView<Content: View, EmptyContent: View>: NSViewRepresentabl
 
     /// What a split's arranged container currently shows.
     enum SplitChild {
-        case pane(NSHostingController<AnyView>)
+        case pane(PaneState, NSHostingController<AnyView>)
         case split(NSSplitView, Coordinator)
 
         var view: NSView {
             switch self {
-            case .pane(let hostingController): return hostingController.view
+            case .pane(_, let hostingController): return hostingController.view
             case .split(let splitView, _): return splitView
             }
         }

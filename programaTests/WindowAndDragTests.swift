@@ -415,6 +415,11 @@ final class WindowGlassEffectTests: XCTestCase {
 
             let (controller, bridge, window) = host(leadingInset: 0)
             defer { window.orderOut(nil) }
+            var paletteReads = 0
+            controller.tabColorPaletteProvider = {
+                paletteReads += 1
+                return []
+            }
             XCTAssertTrue(controller.isInteractive)
             let pane = try XCTUnwrap(controller.allPaneIds.first)
             XCTAssertEqual(controller.tabs(inPane: pane).count, 1)
@@ -427,6 +432,10 @@ final class WindowGlassEffectTests: XCTestCase {
             XCTAssertTrue(settle { bridge.latest[pane]?.isVisible == true },
                           "The strip returns when the pane gets a second tab")
             XCTAssertEqual(bridge.latest[pane]?.tabs.count, 2)
+            XCTAssertEqual(paletteReads, 0, "Mounting tabs should not populate unopened menus")
+            let tab = try XCTUnwrap(bridge.latest[pane]?.tabs.first)
+            XCTAssertFalse(tab.menuItems.isEmpty)
+            XCTAssertEqual(paletteReads, 1)
 
             XCTAssertTrue(controller.closeTab(second, inPane: pane))
             XCTAssertTrue(settle { bridge.latest[pane]?.isVisible == false },

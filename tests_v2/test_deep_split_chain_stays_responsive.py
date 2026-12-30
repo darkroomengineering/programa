@@ -25,9 +25,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import subprocess
 import sys
+import tempfile
 import time
 import uuid
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -123,6 +128,53 @@ def _timed(fn, *args):
     return value, time.monotonic() - start
 
 
+def _sample_switches(client: ProgramaClient, plain: str, chain: str) -> None:
+    """Replay outside the timed checks. Log frame names only, never the process report."""
+    from test_idle_cpu import resolve_app_pid
+
+    pid = resolve_app_pid(SOCKET_PATH)
+    with tempfile.TemporaryDirectory() as root, ThreadPoolExecutor(max_workers=1) as pool:
+        report = Path(root) / "switches.txt"
+        # This app stays alive. Let sample read symbols after recording so it
+        # spends its collection window on the switches, not an idle run loop.
+        sample = pool.submit(
+            subprocess.run, ["/usr/bin/sample", str(pid), "6", "1", "-file", str(report)],
+            capture_output=True, timeout=66, check=True,
+        )
+        deadline = time.monotonic() + 7
+        cycles = 0
+        while not sample.done() and time.monotonic() < deadline:
+            for workspace_id in (plain, chain):
+                client.select_workspace(workspace_id)
+                client._call("pane.list", {"workspace_id": workspace_id}, timeout_s=60.0)
+                time.sleep(0.1)
+            cycles += 1
+        print(f"Diagnostic switch cycles: {cycles}", flush=True)
+        sample.result()
+        # Count inclusive frames too. A single run-loop entry point can
+        # account for several unrelated view updates.
+        frames: Counter[str] = Counter()
+        main = False
+        symbol = re.compile(
+            r"^[ +!:|]*(\d+) (.+?) \(in (Programa DEV(?:\.debug\.dylib)?|AppKit|SwiftUI|SwiftUICore|QuartzCore)\)"
+        )
+        for line in report.read_text(errors="replace").splitlines():
+            if re.search(r"Thread_\d+", line):
+                if main:
+                    break
+                main = bool(re.search(r"Main Thread|main-thread", line))
+                continue
+            if main and (match := symbol.match(line)):
+                frames[f"{match[3]} {match[2][:140]}"] += int(match[1])
+            if main and "mach_msg2_trap" in line and (wait := re.match(r"^[ +!:|]*(\d+) ", line)):
+                frames["run loop wait"] += int(wait[1])
+        print(f"Run loop wait samples: {frames['run loop wait']}", flush=True)
+        for module in ("Programa DEV", "AppKit", "SwiftUI", "QuartzCore"):
+            hot = [pair for pair in frames.most_common() if pair[0].startswith(module)]
+            for name, count in hot[:25]:
+                print(f"switch frame {count:6d} {name}", flush=True)
+
+
 def main() -> int:
     suffix = uuid.uuid4().hex[:8]
     plain_title = f"deep-split-plain-{suffix}"
@@ -196,6 +248,13 @@ def main() -> int:
             responsive("showing the deep workspace stays responsive", chain_id, PANES)
             responsive("switching away stays responsive", plain_id, 1)
             responsive("switching back to the deep workspace stays responsive", chain_id, PANES)
+            if os.environ.get("GITHUB_ACTIONS") == "true" and (
+                not all(results) or os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+            ):
+                try:
+                    _sample_switches(c, plain_id, chain_id)
+                except (OSError, subprocess.SubprocessError, ProgramaClientError) as error:
+                    print(f"Switch sample unavailable: {type(error).__name__}", flush=True)
     finally:
         archive.unlink(missing_ok=True)
         if restored_window:

@@ -697,7 +697,7 @@ public final class BonsplitController {
 
     internal func notifyGeometryChange() {
         guard !internalController.isExternalUpdateInProgress else { return }
-        delegate?.splitTabBar(self, didChangeGeometry: layoutSnapshot())
+        delegate?.splitTabBarDidChangeGeometry(self)
     }
 
     private func findTabInternal(_ tabId: TabID) -> (PaneState, Int)? {

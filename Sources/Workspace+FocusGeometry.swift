@@ -310,6 +310,8 @@ extension Workspace {
 
     /// Called before the workspace is unmounted to hide its portal-hosted terminal views.
     func hideAllTerminalPortalViews() {
+        // A pending layout pass would show each selected pane again after handoff.
+        clearLayoutFollowUp()
         for panel in panels.values {
             guard let terminal = panel as? TerminalPanel else { continue }
             terminal.hostedView.setVisibleInUI(false)
@@ -365,11 +367,17 @@ extension Workspace {
             terminalPanel.hostedView.ensureFocus(for: id, surfaceId: targetPanelId)
             _ = AgentReclamationController.shared.resumeIfReclaimed(panelId: targetPanelId, in: self)
         }
-        if let dir = panelDirectories[targetPanelId] {
+        syncFocusedPanelMetadata(targetPanelId)
+    }
+
+    func syncFocusedPanelMetadata(_ panelId: UUID) {
+        if let dir = panelDirectories[panelId], currentDirectory != dir {
             currentDirectory = dir
         }
-        gitBranch = panelGitBranches[targetPanelId]
-        pullRequest = panelPullRequests[targetPanelId]
+        let branch = panelGitBranches[panelId]
+        if gitBranch != branch { gitBranch = branch }
+        let request = panelPullRequests[panelId]
+        if pullRequest != request { pullRequest = request }
     }
 
     /// Reconcile focus/first-responder convergence.
@@ -385,6 +393,7 @@ extension Workspace {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.focusReconcileScheduled = false
+            if let owner = self.owningTabManager, owner.selectedTabId != self.id { return }
             self.reconcileFocusState()
         }
     }
@@ -407,15 +416,8 @@ extension Workspace {
         }
         installLayoutFollowUpObservers()
         refreshLayoutFollowUpTimeout()
-        // Use async scheduling instead of a synchronous call here. beginEventDrivenLayoutFollowUp
-        // is often invoked from splitTabBar(_:didChangeGeometry:), which fires from inside
-        // SwiftUI's .onChange(of: geometry) during an active layout pass. Calling
-        // attemptEventDrivenLayoutFollowUp() synchronously in that context causes
-        // flushWorkspaceWindowLayouts() → displayIfNeeded() to be called re-entrantly,
-        // incrementing AppKit's per-window constraint-pass counter on every display cycle
-        // until it exceeds the limit and crashes with NSGenericException.
-        // scheduleLayoutFollowUpAttempt() defers via asyncAfter(0) so the flush always
-        // happens after the current layout pass completes.
+        // Divider notifications can arrive during layout. Finish that pass
+        // before asking AppKit for the final pane frames.
         scheduleLayoutFollowUpAttempt()
     }
 
@@ -517,14 +519,14 @@ extension Workspace {
     }
 
     func flushWorkspaceWindowLayouts() {
+        // Geometry needs current frames. AppKit can paint the window once
+        // after all terminal sizes and first responders have settled.
         if let window = AppDelegate.shared?.mainWindowContainingWorkspace(id) {
             window.contentView?.layoutSubtreeIfNeeded()
-            window.contentView?.displayIfNeeded()
             return
         }
         for window in NSApp.windows {
             window.contentView?.layoutSubtreeIfNeeded()
-            window.contentView?.displayIfNeeded()
         }
     }
 
@@ -538,6 +540,10 @@ extension Workspace {
 
     func attemptEventDrivenLayoutFollowUp() {
         guard case .waiting(let request) = layoutFollowUpState else { return }
+        if let owningTabManager, owningTabManager.selectedTabId != id {
+            clearLayoutFollowUp()
+            return
+        }
         layoutFollowUpState = .attempting(request, next: nil)
         defer {
             if case .attempting(_, let next) = layoutFollowUpState {
@@ -606,17 +612,20 @@ extension Workspace {
     func reconcileTerminalGeometryPass() -> Bool {
         var needsFollowUpPass = false
 
-        // Flush pending AppKit layout first so terminal-host bounds reflect latest split topology.
-        for window in NSApp.windows {
-            window.contentView?.layoutSubtreeIfNeeded()
-        }
-
+        // The layout follow-up has already flushed the workspace's window.
         for panel in panels.values {
             guard let terminalPanel = panel as? TerminalPanel else { continue }
             let hostedView = terminalPanel.hostedView
             let hasUsableBounds = hostedView.bounds.width > 1 && hostedView.bounds.height > 1
             let hasSurface = terminalPanel.surface.surface != nil
             let isAttached = hostedView.window != nil && hostedView.superview != nil
+
+            // A restored pane with a valid host already has a scheduled start.
+            // A second background start here would bypass the staggered queue.
+            if !hasSurface, isAttached, hasUsableBounds, terminalPanel.surface.isQueuedForRestoreCreation {
+                hostedView.reconcileGeometryNow()
+                continue
+            }
 
             // Split close/reparent churn can transiently detach a surviving terminal view.
             // Force one SwiftUI representable update so the portal binding reattaches it.
@@ -641,6 +650,12 @@ extension Workspace {
     }
 
     func scheduleTerminalGeometryReconcile() {
+        // Sibling dividers resize in one layout pass. An immediate pass already
+        // queued for focus can consume the final geometry with the same observers.
+        if case .scheduled(let request) = layoutFollowUpState, request.stalledAttemptCount == 0 {
+            request.needsGeometryPass = true
+            return
+        }
         beginEventDrivenLayoutFollowUp(
             reason: "workspace.geometry",
             includeGeometry: true

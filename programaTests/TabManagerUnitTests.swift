@@ -1,5 +1,6 @@
 import XCTest
 import AppKit
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
@@ -1708,6 +1709,72 @@ final class TabManagerNotificationFocusTests: XCTestCase {
 
 @MainActor
 final class TabManagerPendingUnfocusPolicyTests: XCTestCase {
+    func testLateDividerResizeCannotReactivateARetiredWorkspace() throws {
+        let manager = TabManager()
+        let outgoing = try XCTUnwrap(manager.selectedWorkspace)
+        let terminal = try XCTUnwrap(outgoing.focusedTerminalPanel)
+        let incoming = manager.addWorkspace()
+        outgoing.hideAllTerminalPortalViews()
+        defer { outgoing.clearLayoutFollowUp() }
+
+        outgoing.splitTabBarDidChangeGeometry(outgoing.bonsplitController)
+        XCTAssertNil(outgoing.layoutFollowUpState.request)
+        drainMainQueue()
+
+        XCTAssertFalse(terminal.hostedView.debugPortalVisibleInUI)
+        XCTAssertEqual(manager.selectedTabId, incoming.id)
+        manager.selectWorkspace(outgoing)
+        outgoing.splitTabBarDidChangeGeometry(outgoing.bonsplitController)
+        XCTAssertEqual(outgoing.layoutFollowUpState.request?.needsGeometryPass, true)
+    }
+
+    func testRepeatedGeometryNotificationsShareTheQueuedPassAndPreserveFocus() throws {
+        let manager = TabManager()
+        let workspace = try XCTUnwrap(manager.selectedWorkspace)
+        let panelID = try XCTUnwrap(workspace.focusedPanelId)
+        workspace.beginEventDrivenLayoutFollowUp(reason: "test.resize", terminalFocusPanelId: panelID)
+        defer { workspace.clearLayoutFollowUp() }
+        let request = try XCTUnwrap(workspace.layoutFollowUpState.request)
+
+        workspace.scheduleTerminalGeometryReconcile()
+        workspace.scheduleTerminalGeometryReconcile()
+
+        XCTAssertTrue(workspace.layoutFollowUpState.request === request)
+        XCTAssertTrue(request.needsGeometryPass)
+        XCTAssertEqual(request.terminalFocusPanelId, panelID)
+    }
+
+    func testRetiringWorkspaceStaysHiddenAfterPendingLayout() throws {
+        let manager = TabManager()
+        let outgoing = try XCTUnwrap(manager.selectedWorkspace)
+        let terminal = try XCTUnwrap(outgoing.focusedTerminalPanel)
+        let incoming = manager.addWorkspace()
+        manager.selectWorkspace(incoming)
+        terminal.hostedView.setVisibleInUI(true)
+        outgoing.beginEventDrivenLayoutFollowUp(reason: "test.handoff")
+        outgoing.hideAllTerminalPortalViews()
+
+        drainMainQueue()
+
+        XCTAssertFalse(terminal.hostedView.debugPortalVisibleInUI)
+        XCTAssertEqual(manager.selectedTabId, incoming.id)
+    }
+
+    func testReselectingCurrentWorkspaceDoesNotPublishAnotherSelection() throws {
+        let manager = TabManager()
+        let first = try XCTUnwrap(manager.selectedWorkspace)
+        let second = manager.addWorkspace()
+        manager.selectWorkspace(second)
+        var selections: [UUID?] = []
+        let observation = manager.$selectedTabId.dropFirst().sink { selections.append($0) }
+        defer { observation.cancel() }
+
+        manager.selectWorkspace(second)
+        manager.selectWorkspace(first)
+
+        XCTAssertEqual(selections, [first.id])
+    }
+
     func testDoesNotUnfocusWhenPendingTabIsCurrentlySelected() {
         let tabId = UUID()
 

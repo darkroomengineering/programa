@@ -2044,10 +2044,13 @@ class TabManager: ObservableObject {
     }
 
     func selectWorkspace(_ workspace: Workspace) {
+        // Reselecting a hidden child still needs the folder expansion in willSet.
+        if selectedTabId != workspace.id || sidebarAncestors(of: workspace.id).contains(where: { $0.worktreeRole.isCollapsedFolder }) {
 #if DEBUG
-        debugPrimeWorkspaceSwitchTrigger("select", to: workspace.id)
+            debugPrimeWorkspaceSwitchTrigger("select", to: workspace.id)
 #endif
-        selectedTabId = workspace.id
+            selectedTabId = workspace.id
+        }
         if let focusedPanelId = workspace.focusedPanelId {
             _ = AgentReclamationController.shared.resumeIfReclaimed(panelId: focusedPanelId, in: workspace)
         }

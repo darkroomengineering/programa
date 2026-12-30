@@ -64,7 +64,10 @@ public protocol BonsplitDelegate: AnyObject {
 
     // MARK: - Geometry
 
-    /// Called when any pane geometry changes (resize, split, close)
+    /// Override for a synchronous resize signal when the delegate does not need pane frames.
+    @MainActor func splitTabBarDidChangeGeometry(_ controller: BonsplitController)
+
+    /// Receives the layout when the delegate uses the default geometry change handler.
     func splitTabBar(_ controller: BonsplitController, didChangeGeometry snapshot: LayoutSnapshot)
 }
 
@@ -85,5 +88,8 @@ public extension BonsplitDelegate {
     func splitTabBar(_ controller: BonsplitController, didRequestReviewInPane pane: PaneID) {}
     func splitTabBar(_ controller: BonsplitController, didRequestTabContextAction action: TabContextAction, for tab: Tab, inPane pane: PaneID) {}
     func splitTabBar(_ controller: BonsplitController, didRequestTabColor hex: String, for tab: Tab, inPane pane: PaneID) {}
+    @MainActor func splitTabBarDidChangeGeometry(_ controller: BonsplitController) {
+        splitTabBar(controller, didChangeGeometry: controller.layoutSnapshot())
+    }
     func splitTabBar(_ controller: BonsplitController, didChangeGeometry snapshot: LayoutSnapshot) {}
 }
