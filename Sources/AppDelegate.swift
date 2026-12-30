@@ -387,6 +387,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
         application(NSApplication.shared, open: [url])
     }
 
+    @objc private func handleOpenDocuments(_ event: NSAppleEventDescriptor, withReplyEvent reply: NSAppleEventDescriptor) {
+        guard let documents = event.paramDescriptor(forKeyword: keyDirectObject) else { return }
+        // Apple event lists are one-based. Forward the batch so files in one folder share a workspace.
+        let items = documents.descriptorType == typeAEList
+            ? (0..<documents.numberOfItems).compactMap { documents.atIndex($0 + 1) }
+            : [documents]
+        let urls = items.compactMap { item -> URL? in
+            switch item.descriptorType {
+            case typeFileURL, typeAlias, typeFSRef, typeBookmarkData: break
+            default: return nil
+            }
+            guard let url = item.fileURLValue, url.isFileURL else { return nil }
+            let host = url.host?.lowercased() ?? ""
+            guard host.isEmpty || host == "localhost", url.path.hasPrefix("/"),
+                  !url.path.contains("\0") else { return nil }
+            return url
+        }
+        if !urls.isEmpty { application(NSApplication.shared, open: urls) }
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
 #if DEBUG
         traceWindowLifecycle("delivery")
@@ -571,6 +591,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @preconcurrency UNUser
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Leave cold opens to AppKit. Once running, SwiftUI's extra WindowGroup window can
+        // take over the original window's TabManager and close its workspaces before delivery.
+        NSAppleEventManager.shared().setEventHandler(
+            self,
+            andSelector: #selector(handleOpenDocuments(_:withReplyEvent:)),
+            forEventClass: AEEventClass(kCoreEventClass),
+            andEventID: AEEventID(kAEOpenDocuments)
+        )
         let env = ProcessInfo.processInfo.environment
         let isRunningUnderXCTest = isRunningUnderXCTest(env)
         Self.removeLegacyPersistedWindowGeometry()

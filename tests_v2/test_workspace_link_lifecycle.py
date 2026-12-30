@@ -3,10 +3,10 @@
 Use --app <absolute path to Programa DEV.app> --disposable-vm. Run last,
 before the display is removed and the VM is discarded.
 
-Three workspaces each run a synthetic agent. Workspace links arrive while the
-app runs (LaunchServices and a forwarding second launch) and at cold launch
-after a crash (LaunchServices and launch arguments), valid and missing. Every
-step keeps the same window, the workspaces, the saved session and the agents.
+Each case starts with three workspaces running synthetic agents. Valid and
+missing workspace links arrive while the app runs and at cold launch after a
+crash. Separate file and folder opens must add one workspace in the running
+app's original window and preserve the saved workspaces and agents.
 """
 
 import argparse
@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import uuid
 
 DEFAULTS = ["-socketControlMode", "full", "-sessionPersistScrollback", "YES", "-programaWelcomeShown", "YES"]
@@ -43,7 +44,7 @@ def main():
         raise SystemExit("Requires a disposable hosted macOS runner outside Programa")
     repo = Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
     sys.path.insert(0, str(repo / "tests_v2"))
-    from test_restored_scrollback_survives_relaunch import CHILD, eventually, processes, require, rpc
+    from test_restored_scrollback_survives_relaunch import require
 
     app = args.app.resolve(strict=True)
     require(args.app.is_absolute() and app.is_relative_to(repo) and app.name == "Programa DEV.app",
@@ -58,6 +59,26 @@ def main():
     fingerprint = subprocess.check_output([str(repo / "scripts/source-fingerprint.sh"), str(repo)],
                                           text=True, timeout=30).strip()
     require(fingerprint and fingerprint == info.get("ProgramaSourceFingerprint"), "Stale build")
+
+    # Allow for teardown within the 12-minute step. Each path gets two minutes
+    # even if the link case uses its entire six minutes.
+    failed = []
+    for case, timeout in (("links", 360), ("file", 120), ("folder", 120)):
+        try:
+            result = _run_fixture(case, app, bundle, executable, fingerprint, timeout)
+        except Exception as error:
+            failed.append(case)
+            # Exception values can contain launch arguments, paths or RPC payloads.
+            print(f"FAIL: {case} ({type(error).__name__})", file=sys.stderr)
+            traceback.print_tb(error.__traceback__)
+        else:
+            print(f"PASS: {result}", flush=True)
+    if failed:
+        raise SystemExit("Failed workspace lifecycle cases: " + ", ".join(failed))
+
+
+def _run_fixture(case, app, bundle, executable, fingerprint, timeout):
+    from test_restored_scrollback_survives_relaunch import CHILD, eventually, processes, require, rpc
 
     def arguments(pid):
         result = subprocess.run(["/bin/ps", "-ww", "-p", str(pid), "-o", "args="],
@@ -151,9 +172,9 @@ def main():
             return f"workspace.link pid={current[0]} bundle={bundle} windows=1\n"
 
         def require_single_window():
-            # A window built for a link would take over this window's id and workspaces.
+            # A second SwiftUI window can take over the first one's id and workspaces.
             reindex = rf"^\S+ workspace\.window pid={current[0]} event=reindex "
-            require(re.search(reindex, log_text(), re.MULTILINE) is None, "A link opened a second main window")
+            require(re.search(reindex, log_text(), re.MULTILINE) is None, "Opened a second main window")
 
         def attach(pid, process):
             nonlocal current, window_id
@@ -262,10 +283,10 @@ def main():
                     [[p["id"].lower() for p in r["panels"]] for r in rows],
                     [manager["selectedWorkspaceIndex"]])
 
-        def ready_for_link():
+        def ready_for_open():
             windows = call("window.list")["windows"]
-            require(len(windows) == 1 and windows[0]["id"] == window_id, "Original window missing before URL")
-            require(windows[0]["workspace_count"] == 3, "Workspace count changed before URL")
+            require(len(windows) == 1 and windows[0]["id"] == window_id, "Original window missing before open")
+            require(windows[0]["workspace_count"] == 3, "Workspace count changed before open")
             if not windows[0]["visible"]:
                 return False
             selected, = [row["id"] for row in workspace_rows() if row["selected"]]
@@ -274,7 +295,7 @@ def main():
 
         def open_reference(reference):
             verify_children()
-            eventually("visible fixture window and attached terminal before URL", ready_for_link, timeout=15)
+            eventually("visible fixture window and attached terminal before URL", ready_for_open, timeout=15)
             marker = link_marker()
             delivery = f"workspace.delivery pid={current[0]} "
             before = log_text()
@@ -347,6 +368,47 @@ def main():
             work.mkdir()
             return shlex.join([sys.executable, "-u", str(child), str(work), nonce]), work, nonce
 
+        def check_path_open(expected):
+            ids, panels, _ = expected
+            directory = root / f"{case} target"
+            directory.mkdir()
+            path = directory
+            if case == "file":
+                path = directory / "example.txt"
+                path.write_text("fixture\n")
+
+            # Allow three eight-second autosave intervals on each side of the open.
+            eventually("autosaved three workspaces before open", lambda: saved() == expected, timeout=25)
+            verify_children()
+            eventually("visible fixture window and attached terminal before open", ready_for_open, timeout=15)
+            require(live() == expected, "Workspace tree changed before open")
+            subprocess.run(["/usr/bin/open", "-a", str(app), str(path)], check=True, timeout=10,
+                           env=env, cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            def opened_workspace():
+                require_single_window()
+                require(registered() == window_id, "Original window missing or replaced")
+                for row in workspace_rows():
+                    if (row["selected"] and row["id"].lower() not in ids and row["current_directory"]
+                            and directory.samefile(row["current_directory"])):
+                        return row["id"].lower()
+                return None
+
+            opened = eventually(f"{case} selects a new workspace in the expected directory",
+                                opened_workspace, timeout=15)
+            actual = live()
+            workspaces, after_panels, selection = actual
+            require(len(workspaces) == 4 and [workspaces[i] for i in selection] == [opened],
+                    "Expected exactly one new, selected workspace")
+            originals = [(w, p) for w, p in zip(workspaces, after_panels) if w != opened]
+            require(originals == list(zip(ids, panels)), "Open changed the original workspaces or panels")
+            # The new workspace id cannot appear in a pre-open snapshot.
+            eventually(f"autosaved original workspaces and {case} workspace", lambda: saved() == actual, timeout=25)
+            require(live() == actual, "Workspace tree changed while saving")
+            require_single_window()
+            require([escrow(pane) for pane, in panels] == roots, "Open replaced an agent's escrowed shell")
+            verify_children()
+
         def check_missing(expected):
             ids, panels, selection = expected
             open_reference(uuid.uuid4())
@@ -394,7 +456,7 @@ def main():
 
         # Reserve time for teardown even when multiple autosaves are slow.
         signal.signal(signal.SIGALRM, deadline_reached)
-        signal.alarm(600)
+        signal.alarm(timeout)
         refs = []
         try:
             launch()
@@ -419,6 +481,10 @@ def main():
             require(len(set(refs)) == 3 and all(len(p) == 1 for p in panels) and len(selected) == 1
                     and sorted(pane_roots) == sorted(p[0] for p in panels), "Expected three agent workspaces")
             roots = [pane_roots[pane] for pane, in panels]
+
+            if case in ("file", "folder"):
+                check_path_open((refs, panels, selected))
+                return f"{case} open preserved one window, three saved workspaces and their agents"
 
             # A valid link while running selects the workspace in the original window.
             target = (selected[0] + 1) % 3
@@ -556,7 +622,7 @@ def main():
                 else:
                     raise RuntimeError(message)
 
-    print("PASS: three agent workspaces survive valid and missing links while running and at cold launch")
+    return "three agent workspaces survive valid and missing links while running and at cold launch"
 
 
 if __name__ == "__main__":
