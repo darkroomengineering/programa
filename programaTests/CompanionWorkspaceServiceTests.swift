@@ -7,6 +7,39 @@ import XCTest
 #endif
 
 final class CompanionWorkspaceServiceTests: XCTestCase {
+    func testPhoneCommentDraftCannotMoveWithAReloadedDiff() throws {
+        let file = GlobalChatDiff.File(path: "a.txt", oldPath: nil, status: .modified, additions: 1, deletions: 0, hunks: [])
+        let original = GlobalChatDiff(
+            workspaceID: UUID(), surfaceID: UUID(), files: [file], omittedFiles: 0, worktree: "first"
+        )
+        var draft = GlobalChatDiff.CommentDraft(diff: original, path: file.path, line: 2)
+        draft.text = "  Keep this comment  "
+        var moved = original
+        moved.worktree = "second"
+        XCTAssertNil(draft.request(in: moved))
+        moved.worktree = nil
+        XCTAssertNil(draft.request(in: moved))
+        moved = original
+        moved.files = []
+        XCTAssertNil(draft.request(in: moved))
+        let other = GlobalChatDiff(
+            workspaceID: original.workspaceID, surfaceID: UUID(), files: [file], omittedFiles: 0, worktree: original.worktree
+        )
+        XCTAssertNil(draft.request(in: other))
+        XCTAssertEqual(draft.text, "  Keep this comment  ")
+        let request = try XCTUnwrap(draft.request(in: original))
+        guard case let .reviewComment(workspace, surface, path, start, end, text, worktree) = request else {
+            return XCTFail("The draft did not create a line comment")
+        }
+        XCTAssertEqual(workspace, original.workspaceID)
+        XCTAssertEqual(surface, original.surfaceID)
+        XCTAssertEqual(path, "a.txt")
+        XCTAssertEqual(start, 2)
+        XCTAssertEqual(end, 2)
+        XCTAssertEqual(text, "Keep this comment")
+        XCTAssertEqual(worktree, "first")
+    }
+
     func testWorkspaceWireJSONRoundTrip() throws {
         let workspaceID = UUID()
         let surfaceID = UUID()

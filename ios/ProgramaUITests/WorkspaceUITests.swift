@@ -173,10 +173,12 @@ final class WorkspaceUITests: PhoneUITestCase {
         require(element(app.staticTexts, containing: file), file, in: app)
         try waitForTheMac()
         revert(file, in: app)
-        require(
-            app.alerts["This changed since you opened it. Reopen Changes and look again."], "the revert to be refused", in: app
-        )
+        let alert = app.alerts["The changes you opened are out of date. Reload to see the current changes."]
+        require(alert, "the revert to be refused", in: app)
         attachScreenshot(named: "phone-stale-revert")
+        alert.buttons["Reload"].tap()
+        require(element(app.descendants(matching: .any), containing: "+extra"), "the line added on the Mac", in: app)
+        attachScreenshot(named: "phone-reloaded-changes")
     }
 
     func testRevertsAFileAfterNamingIt() throws {
