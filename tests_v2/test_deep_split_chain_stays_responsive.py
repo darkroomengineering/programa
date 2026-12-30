@@ -131,14 +131,17 @@ def _timed(fn, *args):
 def _sample_switches(client: ProgramaClient, plain: str, chain: str) -> None:
     """Replay outside the timed checks. Log frame names only, never the process report."""
     from test_idle_cpu import resolve_app_pid
-    from test_launch_cpu_resumed_agents import sample_main_thread
 
     pid = resolve_app_pid(SOCKET_PATH)
     with tempfile.TemporaryDirectory() as root, ThreadPoolExecutor(max_workers=1) as pool:
         report = Path(root) / "switches.txt"
-        sample = pool.submit(sample_main_thread, pid, 6, report)
-        # Symbolication can delay the start of sampling past the first few switches.
-        deadline = time.monotonic() + 12
+        # This app stays alive. Let sample read symbols after recording so it
+        # spends its collection window on the switches, not an idle run loop.
+        sample = pool.submit(
+            subprocess.run, ["/usr/bin/sample", str(pid), "6", "1", "-file", str(report)],
+            capture_output=True, timeout=66, check=True,
+        )
+        deadline = time.monotonic() + 7
         cycles = 0
         while not sample.done() and time.monotonic() < deadline:
             for workspace_id in (plain, chain):
@@ -147,9 +150,7 @@ def _sample_switches(client: ProgramaClient, plain: str, chain: str) -> None:
                 time.sleep(0.1)
             cycles += 1
         print(f"Diagnostic switch cycles: {cycles}", flush=True)
-        print(sample.result(), flush=True)
-        if not report.exists():
-            return
+        sample.result()
         # Count inclusive frames too. A single run-loop entry point can
         # account for several unrelated view updates.
         frames: Counter[str] = Counter()
@@ -165,6 +166,9 @@ def _sample_switches(client: ProgramaClient, plain: str, chain: str) -> None:
                 continue
             if main and (match := symbol.match(line)):
                 frames[f"{match[3]} {match[2][:140]}"] += int(match[1])
+            if main and "mach_msg2_trap" in line and (wait := re.match(r"^[ +!:|]*(\d+) ", line)):
+                frames["run loop wait"] += int(wait[1])
+        print(f"Run loop wait samples: {frames['run loop wait']}", flush=True)
         for module in ("Programa DEV", "AppKit", "SwiftUI", "QuartzCore"):
             hot = [pair for pair in frames.most_common() if pair[0].startswith(module)]
             for name, count in hot[:25]:
