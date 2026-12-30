@@ -1,33 +1,35 @@
-# Ghostty Fork Changes (Darkroom Engineering/ghostty)
+# Ghostty fork changes
 
 This repo uses a fork of Ghostty for local patches that aren't upstream yet.
 When we change the fork, update this document and the parent submodule SHA.
 
 ## Fork update checklist
 
-1) In `ghostty/`, branch off the SHA the parent repo pins, not off the fork's `main`. The fork's
-   `main` is far ahead of the pin.
-2) Commit and push the branch to `origin`, which is the Darkroom Engineering ghostty fork.
-3) Update this file with the new change summary and conflict notes.
-4) In the parent repo: `git add ghostty` and commit the submodule SHA.
+1) In `ghostty/`, branch off the SHA the parent repo pins. The fork's `main` can contain unrelated changes.
+2) Push the branch to `origin`. The Darkroom Engineering URL redirects to [the fork](https://github.com/arzafran/ghostty).
+3) Merge the fork PR after its checks pass. Fetch `origin/main` and verify the pin with
+   `git merge-base --is-ancestor HEAD origin/main` in the submodule.
+4) Update the parent pin and the change summary and conflict notes here. Once Build GhosttyKit
+   publishes the archive, verify its SHA-256 and add it to `scripts/ghosttykit-checksums.txt` in the same PR.
 
 ## Current fork changes
 
-The pinned fork head is `854fc471b` on the fork branch `feat/pty-offsets-vt-snapshot`, three commits
+The pinned fork head is `963f79048` on `perf/share-default-link-regex`. Its base is
+`854fc471b` on the fork branch `feat/pty-offsets-vt-snapshot`, three commits
 on top of `919ce4bdd` (branch `feat/sync-vt-1.1.0`), which merges
 upstream `ghostty-org/ghostty` tag `vt-1.1.0` (`58deb5fb9`) into the previous pin `7874946dd`
 (branch `franco/inc-2394-upstream-sync`), which merged upstream `c459db3f5` into `5ea82415c` (branch
-`inc-1731-merge-upstream`, the fork's `main`), which merged upstream `64a6fedfd` into `e5eb93b00`
+`inc-1731-merge-upstream`), which merged upstream `64a6fedfd` into `e5eb93b00`
 (branch `inc-1723-merge-upstream`), which merged upstream into `60f5a29b7` (branch
 `inc-1281-fork-patches`), which sits on `e4b6b6bc6` (branch `inc-1279-merge-upstream`). Never
 delete these branches: the pins and their xcframework releases point at them. It builds with Zig
-0.17.0 and carries seventeen patch groups: display-link restart, resize stale-frame mitigation, OSC 99
+0.17.0 and carries eighteen patch groups: display-link restart, resize stale-frame mitigation, OSC 99
 notification dispatch, color scheme mode 2031, keyboard copy mode selection API, layer-background
 flag, occluded-surface throttle, offscreen renderer realization, session introspection and revival
 APIs (which include the PTY tee), the OSC 7501 apprt action, the macOS responsibility disclaim,
 embedder subprocess spawn hook, NFD Hangul font resolution, vendored libxev with its
-write-backpressure patch, bounded app-mailbox drain, contiguous bracketed paste writes, and output
-offsets with a VT snapshot.
+write-backpressure patch, bounded app-mailbox drain, contiguous bracketed paste writes, output
+offsets with a VT snapshot and a shared URL matcher.
 
 ### 1) macOS display link restart on display changes
 
@@ -315,6 +317,20 @@ tend to conflict together during rebases.
   - Keep the tee before the renderer mutex, and count parsed bytes under it. Any new caller of
     `processOutputLocked` must keep `output_parsed`, `output_parsed_end` and `output_parsing` in
     step.
+
+### 18) Share the built-in URL matcher
+
+Surface hit testing and renderer highlighting use the same compiled Oniguruma pattern.
+The last configuration to release it frees the pattern. Each search owns its results and
+retry settings. Link actions, hover rules and other patterns stay with each configuration.
+
+The fork checks concurrent searches, custom patterns and hover behavior after teardown in
+`src/renderer/link.zig`. Run the embedded links workflow when updating Oniguruma or link matching.
+
+When resolving conflicts, keep acquisition and release paired in `src/input/Link.zig`,
+`src/Surface.zig` and `src/renderer/link.zig`. After a mailbox transfer the renderer thread
+owns the message. The swap in `src/renderer/generic.zig` leaves the displaced configuration
+in that message. Preserve message cleanup on errors and shutdown in `src/renderer/Thread.zig`.
 
 ## Upstreamed fork changes
 
