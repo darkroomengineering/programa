@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Programa</string>
+    <string name="review_diff_changed">The diff changed. Reload it to review the current files.</string>
+    <string name="review_reload">Reload</string>
     <string name="settings_title">Settings</string>
     <string name="settings_back">Back</string>
     <string name="settings_reconnecting">Reconnecting…</string>

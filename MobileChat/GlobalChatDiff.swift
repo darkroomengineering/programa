@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 /// A terminal's uncommitted changes, read-only. The Mac builds it from the Review panel's diff and keeps it well
 /// under `MobileChatWire.maximumResponseBytes`: files and lines past the caps are replaced by a note, never sent.
@@ -40,6 +41,38 @@ nonisolated struct GlobalChatDiff: Codable, Sendable, Equatable {
         let isStale: Bool
     }
 
+    /// The editor keeps its original target even if the terminal changes folders while it is open.
+    @MainActor @Observable final class CommentDraft: Identifiable {
+        private let workspaceID: UUID
+        private let surfaceID: UUID
+        private let worktree: String?
+        let path: String
+        let line: Int
+        var text = ""
+
+        init(diff: GlobalChatDiff, path: String, line: Int) {
+            workspaceID = diff.workspaceID
+            surfaceID = diff.surfaceID
+            worktree = diff.worktree
+            self.path = path
+            self.line = line
+        }
+
+        func matches(_ diff: GlobalChatDiff) -> Bool {
+            workspaceID == diff.workspaceID && surfaceID == diff.surfaceID && worktree == diff.worktree
+                && diff.files.contains { $0.path == path }
+        }
+
+        func request(in diff: GlobalChatDiff) -> GlobalChatRequest? {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, matches(diff) else { return nil }
+            return .reviewComment(
+                workspaceID: workspaceID, surfaceID: surfaceID, filePath: path,
+                startLine: line, endLine: line, text: trimmed, worktree: worktree
+            )
+        }
+    }
+
     let workspaceID: UUID
     let surfaceID: UUID
     var files: [File]
@@ -74,11 +107,16 @@ import SwiftUI
 /// The diff sheet content. With `actions` it also takes line comments, sends them to the agent, asks the agent to
 /// fix a file and reverts a file; the Mac answers each with the refreshed diff.
 struct GlobalChatDiffView: View {
-    private struct CommentAnchor: Identifiable {
-        let id = UUID()
-        let path: String
-        let line: Int
-        let worktree: String?
+    private enum ActionState {
+        case ready, refreshing, running, sent(String), failed(GlobalChatIssue)
+
+        var message: String? {
+            switch self {
+            case .ready, .refreshing, .running: nil
+            case let .sent(message): message
+            case let .failed(issue): issue.actionLabel
+            }
+        }
     }
 
     private struct RevertAsk: Identifiable {
@@ -94,22 +132,23 @@ struct GlobalChatDiffView: View {
     let surfaceID: UUID
     let request: @MainActor (GlobalChatRequest) async -> GlobalChatResponse
     @State private var response: GlobalChatResponse?
-    @State private var anchor: CommentAnchor?
-    @State private var commentText = ""
+    @State private var draft: GlobalChatDiff.CommentDraft?
     @State private var revertAsk: RevertAsk?
-    @State private var notice: String?
-    @State private var working = false
+    @State private var actionState = ActionState.ready
 
-    /// The worktree of the diff on screen, which every action on it carries.
-    private var worktree: String? {
-        guard case let .diff(diff) = response else { return nil }
-        return diff.worktree
+    private var working: Bool {
+        if case .running = actionState { return true }
+        return false
     }
 
     var body: some View {
         Group {
             switch response {
             case let .diff(diff): content(diff)
+            case .failure(.stale):
+                ContentUnavailableView {
+                    Label(GlobalChatIssue.stale.actionLabel, systemImage: "doc.plaintext")
+                } actions: { reloadButton }
             case let .failure(issue): ContentUnavailableView(issue.diffLabel, systemImage: "doc.plaintext")
             case .none, .snapshot, .messages, .terminal, .liveTerminal: ProgressView()
             }
@@ -120,10 +159,14 @@ struct GlobalChatDiffView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .task(id: isVisible) {
-            guard isVisible else { return }
-            response = await request(.diff(workspaceID: workspaceID, surfaceID: surfaceID))
+            guard isVisible, !working else { return }
+            actionState = .refreshing
+            let result = await request(.diff(workspaceID: workspaceID, surfaceID: surfaceID))
+            guard !Task.isCancelled, case .refreshing = actionState else { return }
+            actionState = .ready
+            response = result
         }
-        .sheet(item: $anchor) { anchor in commentSheet(anchor) }
+        .sheet(item: $draft) { draft in commentSheet(draft) }
         .confirmationDialog(
             String(localized: "global.diff.revert.title", defaultValue: "Revert this file?"),
             isPresented: Binding(get: { revertAsk != nil }, set: { if !$0 { revertAsk = nil } }),
@@ -141,40 +184,61 @@ struct GlobalChatDiffView: View {
             ))
         }
         .alert(
-            notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })
+            actionState.message ?? "", isPresented: Binding(
+                get: { draft == nil && actionState.message != nil },
+                set: { if !$0, !working { actionState = .ready } }
+            )
         ) {
+            if case .failed(.stale) = actionState { reloadButton }
             Button(String(localized: "global.diff.ok", defaultValue: "OK"), role: .cancel) {}
         }
     }
 
+    private var reloadButton: some View {
+        Button(String(localized: "global.diff.reload", defaultValue: "Reload")) {
+            run(.diff(workspaceID: workspaceID, surfaceID: surfaceID))
+        }
+        .disabled(working)
+    }
+
     private func run(_ action: GlobalChatRequest, sent: String? = nil, onSuccess: (() -> Void)? = nil) {
         guard !working else { return }
-        working = true
+        actionState = .running
         Task {
             let result = await request(action)
-            working = false
             switch result {
             case let .diff(diff):
                 response = .diff(diff)
-                notice = sent
+                actionState = sent.map(ActionState.sent) ?? .ready
                 onSuccess?()
-            case let .failure(issue): notice = issue.actionLabel
-            case .snapshot, .messages, .terminal, .liveTerminal: notice = GlobalChatIssue.unavailable.actionLabel
+            case let .failure(issue): actionState = .failed(issue)
+            case .snapshot, .messages, .terminal, .liveTerminal: actionState = .failed(.unavailable)
             }
         }
     }
 
-    private func commentSheet(_ anchor: CommentAnchor) -> some View {
-        NavigationStack {
+    private func commentSheet(_ draft: GlobalChatDiff.CommentDraft) -> some View {
+        // The text field can read its binding during dismissal, after the sheet item clears.
+        @Bindable var editor = draft
+        let target: GlobalChatDiff? = if case let .diff(diff) = response, draft.matches(diff) { diff } else { nil }
+        return NavigationStack {
             Form {
                 Section {
                     TextField(
                         String(localized: "global.diff.comment.placeholder", defaultValue: "What should change here?"),
-                        text: $commentText, axis: .vertical
+                        text: $editor.text, axis: .vertical
                     )
                     .lineLimit(3...8)
+                    .disabled(working)
                 } header: {
-                    Text(verbatim: "\(anchor.path):\(anchor.line)").textCase(nil)
+                    Text(verbatim: "\(draft.path):\(draft.line)").textCase(nil)
+                }
+                if case let .failed(issue) = actionState {
+                    Text(issue.actionLabel)
+                    if issue == .stale { reloadButton }
+                } else if target == nil, !working {
+                    Text(GlobalChatIssue.stale.actionLabel)
+                    reloadButton
                 }
             }
             .navigationTitle(String(localized: "global.diff.comment.title", defaultValue: "Comment"))
@@ -184,25 +248,22 @@ struct GlobalChatDiffView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(String(localized: "global.diff.comment.cancel", defaultValue: "Cancel")) {
-                        commentText = ""
-                        self.anchor = nil
+                        actionState = .ready
+                        self.draft = nil
                     }
+                    .disabled(working)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(String(localized: "global.diff.comment.add", defaultValue: "Add")) {
-                        let text = commentText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        self.anchor = nil
-                        // The text stays in the field until the Mac accepts it, so a failure loses nothing.
-                        run(.reviewComment(
-                            workspaceID: workspaceID, surfaceID: surfaceID, filePath: anchor.path,
-                            startLine: anchor.line, endLine: anchor.line, text: text, worktree: anchor.worktree
-                        )) { commentText = "" }
+                        guard let target, let command = draft.request(in: target) else { return }
+                        run(command) { self.draft = nil }
                     }
-                    .disabled(commentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(working || target == nil || draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }
         .presentationDetents([.medium])
+        .interactiveDismissDisabled(working || !draft.text.isEmpty || actionState.message != nil)
     }
 
     @ViewBuilder private func content(_ diff: GlobalChatDiff) -> some View {
@@ -220,13 +281,13 @@ struct GlobalChatDiffView: View {
         } else {
             List {
                 ForEach(diff.files) { file in
-                    Section { fileBody(file, comments: diff.comments ?? []) } header: { fileHeader(file) }
+                    Section { fileBody(file, diff: diff) } header: { fileHeader(file, worktree: diff.worktree) }
                 }
                 let shown = Set(diff.files.map(\.path))
                 let others = (diff.comments ?? []).filter { !shown.contains($0.filePath) }
                 if !others.isEmpty {
                     Section {
-                        ForEach(others) { comment in commentRow(comment, showsPath: true) }
+                        ForEach(others) { comment in commentRow(comment, showsPath: true, worktree: diff.worktree) }
                     } header: {
                         Text(String(localized: "global.diff.comment.others", defaultValue: "Comments on other files")).textCase(nil)
                     }
@@ -246,7 +307,7 @@ struct GlobalChatDiffView: View {
                 if actions, let comments = diff.comments, !comments.isEmpty {
                     Button {
                         run(
-                            .reviewSend(workspaceID: workspaceID, surfaceID: surfaceID, worktree: worktree),
+                            .reviewSend(workspaceID: workspaceID, surfaceID: surfaceID, worktree: diff.worktree),
                             sent: String(localized: "global.diff.sent", defaultValue: "Sent to the agent.")
                         )
                     } label: {
@@ -263,7 +324,7 @@ struct GlobalChatDiffView: View {
         }
     }
 
-    private func fileHeader(_ file: GlobalChatDiff.File) -> some View {
+    private func fileHeader(_ file: GlobalChatDiff.File, worktree: String?) -> some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: file.path)
@@ -305,7 +366,7 @@ struct GlobalChatDiffView: View {
         }
     }
 
-    @ViewBuilder private func fileBody(_ file: GlobalChatDiff.File, comments: [GlobalChatDiff.Comment]) -> some View {
+    @ViewBuilder private func fileBody(_ file: GlobalChatDiff.File, diff: GlobalChatDiff) -> some View {
         ForEach(Array(file.hunks.enumerated()), id: \.offset) { _, hunk in
             Text(verbatim: hunk.header)
                 .font(.system(globalChatMonoStyle, design: .monospaced))
@@ -314,10 +375,10 @@ struct GlobalChatDiffView: View {
             ScrollView(.horizontal) {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(hunk.lines.enumerated()), id: \.offset) { index, line in
-                        if actions, index < numbers.count {
+                        if actions, !working, index < numbers.count {
                             row(line)
                                 .contentShape(Rectangle())
-                                .onTapGesture { anchor = CommentAnchor(path: file.path, line: numbers[index], worktree: worktree) }
+                                .onTapGesture { draft = .init(diff: diff, path: file.path, line: numbers[index]) }
                                 .accessibilityAddTraits(.isButton)
                                 .accessibilityHint(String(localized: "global.diff.comment.hint", defaultValue: "Adds a comment on this line"))
                         } else {
@@ -333,10 +394,12 @@ struct GlobalChatDiffView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
-        ForEach(comments.filter { $0.filePath == file.path }) { comment in commentRow(comment, showsPath: false) }
+        ForEach((diff.comments ?? []).filter { $0.filePath == file.path }) { comment in
+            commentRow(comment, showsPath: false, worktree: diff.worktree)
+        }
     }
 
-    private func commentRow(_ comment: GlobalChatDiff.Comment, showsPath: Bool) -> some View {
+    private func commentRow(_ comment: GlobalChatDiff.Comment, showsPath: Bool, worktree: String?) -> some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(showsPath ? "\(comment.filePath):\(comment.startLine)" : String(localized: "global.diff.comment.line", defaultValue: "Line \(comment.startLine)"))
@@ -387,7 +450,7 @@ private extension GlobalChatIssue {
     var actionLabel: String {
         switch self {
         case .busy: String(localized: "global.diff.notice.busy", defaultValue: "The agent can’t take this right now. It may be waiting on an approval, or you may have unsent text in the terminal. Check your Mac, then try again.")
-        case .stale: String(localized: "global.diff.notice.stale", defaultValue: "This changed since you opened it. Reopen Changes and look again.")
+        case .stale: String(localized: "global.diff.notice.stale", defaultValue: "The changes you opened are out of date. Reload to see the current changes.")
         default: String(localized: "global.diff.notice.failed", defaultValue: "That didn’t work. Try again.")
         }
     }

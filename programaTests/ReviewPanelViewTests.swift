@@ -75,7 +75,10 @@ final class ReviewPanelRowPlannerTests: XCTestCase {
         let workspace = Workspace()
         defer { workspace.teardownAllPanels() }
         let source = try XCTUnwrap(workspace.focusedPanelId)
-        let panel = ReviewPanel(workspaceId: workspace.id, sourceSurfaceId: source, directory: "/tmp", mode: .uncommitted, baseBranch: "main")
+        let root = try makeTempGitRepo()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        workspace.updatePanelDirectory(panelId: source, directory: root)
+        let panel = ReviewPanel(workspaceId: workspace.id, sourceSurfaceId: source, directory: root, mode: .uncommitted, baseBranch: "main")
         panel.sendToSourceSurface = workspace.makeReviewSendClosure(for: panel)
         let comment = try panel.addComment(filePath: "App.swift", startLine: 1, text: "Please fix this")
         try XCTUnwrap(workspace.terminalPanel(for: source)).surface.noteAgentPrompt(.permission, isBlocked: true)
@@ -98,8 +101,12 @@ final class ReviewPanelRowPlannerTests: XCTestCase {
         let snapshot = SessionReviewPanelSnapshot(sourceSurfaceId: UUID(), mode: "uncommitted", baseBranch: "main", comments: [comment])
         let restored = try JSONDecoder().decode(SessionReviewPanelSnapshot.self, from: JSONEncoder().encode(snapshot))
         XCTAssertEqual(restored.comments, [comment])
-        let panel = ReviewPanel(workspaceId: UUID(), sourceSurfaceId: restored.sourceSurfaceId, directory: "/tmp", mode: .uncommitted, baseBranch: restored.baseBranch)
-        panel.restoreComments(try XCTUnwrap(restored.comments))
+        let root = try makeTempGitRepo()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let panel = ReviewPanel(workspaceId: UUID(), sourceSurfaceId: restored.sourceSurfaceId, directory: root, mode: .uncommitted, baseBranch: restored.baseBranch)
+        panel.restoreComments(try XCTUnwrap(restored.comments), from: nil)
+        XCTAssertNil(panel.reviewedWorktree)
+        XCTAssertThrowsError(try panel.addComment(filePath: "App.swift", startLine: 1, text: "Another checkout"))
         XCTAssertTrue(try XCTUnwrap(panel.comments.first).isStale)
         panel.apply(snapshot: ReviewDiffSnapshot(files: [makeFile(path: "App.swift", lineText: "changed")], generatedAt: Date()))
         XCTAssertEqual(panel.comments, [comment])

@@ -628,6 +628,8 @@ extension TerminalController {
                 sentCount = count
             case .failure(.sourceUnavailable):
                 return .err(code: "unavailable", message: "Review source terminal is unavailable. Pending comments were retained.", data: nil)
+            case .failure(.worktreeChanged):
+                return .err(code: "unavailable", message: "Return the terminal to the reviewed worktree. Pending comments were retained.", data: nil)
             case .failure(.awaitingApproval(let hold)):
                 let surfaceRef = (v2Ref(kind: .surface, uuid: sent.sourceSurfaceId) as? String) ?? sent.sourceSurfaceId.uuidString
                 return .err(

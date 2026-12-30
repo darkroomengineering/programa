@@ -127,11 +127,18 @@ final class WorkspaceFixSweepWKSPTests: XCTestCase {
         let workspace = Workspace()
         defer { workspace.teardownAllPanels() }
         let source = try XCTUnwrap(workspace.focusedPanelId)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try configFixtureGit(["init", "-q"], in: root)
+        workspace.updatePanelDirectory(panelId: source, directory: root.path)
         let review = ReviewPanel(
             workspaceId: workspace.id, sourceSurfaceId: source,
-            directory: "/tmp", mode: .uncommitted, baseBranch: "main"
+            directory: root.path, mode: .uncommitted, baseBranch: "main"
         )
         XCTAssertEqual(workspace.makeReviewSendClosure(for: review)("comment"), .sent)
+        workspace.updatePanelDirectory(panelId: source, directory: root.appendingPathComponent("missing").path)
+        XCTAssertEqual(workspace.makeReviewSendClosure(for: review)("comment"), .failed(.worktreeChanged))
     }
 
     // MARK: 08 manifest pattern validation and sample cap

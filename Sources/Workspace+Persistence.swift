@@ -340,7 +340,8 @@ extension Workspace {
                 sourceSurfaceId: reviewPanel.sourceSurfaceId,
                 mode: reviewPanel.mode.rawValue,
                 baseBranch: reviewPanel.baseBranch,
-                comments: reviewPanel.comments
+                comments: reviewPanel.comments,
+                reviewedWorktree: reviewPanel.reviewedWorktree
             )
             assetSnapshot = nil
             raceSnapshot = nil
@@ -657,7 +658,8 @@ extension Workspace {
                   let mode = ReviewDiffMode(rawValue: reviewSnapshot.mode) else {
                 return nil
             }
-            let directory = normalizedSidebarDirectory(snapshot.directory) ?? currentDirectory
+            let savedDirectory = normalizedSidebarDirectory(reviewSnapshot.reviewedWorktree) ?? normalizedSidebarDirectory(snapshot.directory)
+            let directory = savedDirectory ?? currentDirectory
             let baseBranch = normalizedBoundedSidebarBranchName(reviewSnapshot.baseBranch) ?? "origin/main"
             let reviewPanel = ReviewPanel(
                 workspaceId: id,
@@ -666,10 +668,20 @@ extension Workspace {
                 mode: mode,
                 baseBranch: baseBranch
             )
-            reviewPanel.restoreComments(reviewSnapshot.comments ?? [])
+            // Foundation can save /var where realpath returns /private/var. Accept those two
+            // spellings of the same folder without following an arbitrary alias on restore.
+            let reviewedRoot = reviewSnapshot.reviewedWorktree ?? savedDirectory.flatMap { folder -> String? in
+                guard let root = reviewPanel.reviewedWorktree, let path = realpath(folder, nil) else { return nil }
+                defer { free(path) }
+                let resolved = String(cString: path)
+                guard folder == resolved || folder == (resolved as NSString).standardizingPath,
+                      WorktreeStorage.isPath(resolved, equalToOrInside: root, caseInsensitive: false) else { return nil }
+                return root
+            }
+            reviewPanel.restoreComments(reviewSnapshot.comments ?? [], from: reviewedRoot)
             panels[reviewPanel.id] = reviewPanel
             panelTitles[reviewPanel.id] = reviewPanel.displayTitle
-            updatePanelDirectory(panelId: reviewPanel.id, directory: directory)
+            if let savedDirectory { updatePanelDirectory(panelId: reviewPanel.id, directory: savedDirectory) }
 
             guard let newTabId = bonsplitController.createTab(
                 title: reviewPanel.displayTitle,
@@ -899,7 +911,7 @@ extension Workspace {
         if let terminalPanel = terminalPanel(for: panelId) {
             for review in snapshot.terminal?.unopenedReviews ?? [] {
                 guard let root = review.root else { continue }
-                unopenedReview(for: terminalPanel, root: root, directory: root).restoreComments(review.comments)
+                unopenedReview(for: terminalPanel, root: root, directory: root).restoreComments(review.comments, from: root)
             }
         }
 

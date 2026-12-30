@@ -54,10 +54,18 @@ extension Workspace {
     func makeReviewSendClosure(for reviewPanel: ReviewPanel) -> (String) -> ReviewCommentDelivery {
         { [weak self, weak reviewPanel] text in
             guard let reviewPanel else { return .failed(.sourceUnavailable) }
-            guard let owningWorkspace = Workspace.workspaceOwning(surfaceId: reviewPanel.sourceSurfaceId) ?? self else {
+            let source = reviewPanel.sourceSurfaceId
+            guard let owningWorkspace = Workspace.workspaceOwning(surfaceId: source) ?? self,
+                  owningWorkspace.terminalPanel(for: source) != nil else {
                 return .failed(.sourceUnavailable)
             }
-            return owningWorkspace.sendReviewComments(sourceSurfaceId: reviewPanel.sourceSurfaceId, text: text)
+            guard let root = reviewPanel.reviewedWorktree,
+                  let directory = owningWorkspace.panelDirectories[source],
+                  ReviewDiffProber.worktreeRoot(containing: directory) == root,
+                  ReviewDiffProber.worktreeRoot(containing: reviewPanel.directory) == root else {
+                return .failed(.worktreeChanged)
+            }
+            return owningWorkspace.sendReviewComments(sourceSurfaceId: source, text: text)
         }
     }
 

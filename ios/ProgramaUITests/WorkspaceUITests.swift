@@ -125,10 +125,19 @@ final class WorkspaceUITests: PhoneUITestCase {
             require(element(app.descendants(matching: .any), containing: "+\(line)"), "the added line \(line)", in: app)
         }
         attachScreenshot(named: "phone-changes")
-        element(app.descendants(matching: .any), containing: "+\(try setting("LINE"))").tap()
+        let line = element(app.descendants(matching: .any), containing: "+\(try setting("LINE"))")
+        line.tap()
         let field = app.descendants(matching: .any)
             .matching(NSPredicate(format: "placeholderValue == %@", "What should change here?")).firstMatch
         require(field, "the comment field", in: app)
+        field.tap()
+        field.typeText("discard me")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 10), "Cancel left the draft open")
+        require(line, "the original line after Cancel", in: app)
+        line.tap()
+        require(field, "a fresh comment field", in: app)
+        XCTAssertFalse(app.buttons["Add"].isEnabled, "The editor kept the discarded text")
         field.tap()
         let comment = try setting("COMMENT")
         field.typeText(comment)
@@ -173,10 +182,12 @@ final class WorkspaceUITests: PhoneUITestCase {
         require(element(app.staticTexts, containing: file), file, in: app)
         try waitForTheMac()
         revert(file, in: app)
-        require(
-            app.alerts["This changed since you opened it. Reopen Changes and look again."], "the revert to be refused", in: app
-        )
+        let alert = app.alerts["The changes you opened are out of date. Reload to see the current changes."]
+        require(alert, "the revert to be refused", in: app)
         attachScreenshot(named: "phone-stale-revert")
+        alert.buttons["Reload"].tap()
+        require(element(app.descendants(matching: .any), containing: "+extra"), "the line added on the Mac", in: app)
+        attachScreenshot(named: "phone-reloaded-changes")
     }
 
     func testRevertsAFileAfterNamingIt() throws {

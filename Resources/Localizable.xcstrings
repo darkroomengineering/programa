@@ -11252,13 +11252,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This changed since you opened it. Reopen Changes and look again."
+            "value": "The changes you opened are out of date. Reload to see the current changes."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "開いた後に変更されました。変更を開き直して確認してください。"
+            "value": "表示中の変更は最新ではありません。再読み込みして現在の変更を確認してください。"
           }
         }
       }
@@ -11307,6 +11307,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "変更"
+          }
+        }
+      }
+    },
+    "global.diff.reload": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reload"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再読み込み"
           }
         }
       }
@@ -21822,6 +21838,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "送信元のターミナルを利用できません。コメントはここに保持されています。準備ができたら再試行するか、コピーしてください。"
+          }
+        }
+      }
+    },
+    "review.comment.worktreeChanged": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The review folder points to another worktree. Return to the original worktree and refresh."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "レビューのフォルダが別のワークツリーを指しています。元のワークツリーに戻って更新してください。"
+          }
+        }
+      }
+    },
+    "review.delivery.worktreeChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return the terminal to the reviewed worktree before sending. Your comments are saved here."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "送信する前に、ターミナルでレビュー対象のワークツリーに戻ってください。コメントはここに保存されています。"
           }
         }
       }

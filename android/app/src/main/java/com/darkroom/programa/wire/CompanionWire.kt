@@ -492,27 +492,31 @@ sealed interface GlobalChatRequest {
         val filePath: String,
         val startLine: Int,
         val endLine: Int,
-        val text: String
+        val text: String,
+        val worktree: String? = null
     ) : GlobalChatRequest
 
     data class ReviewRemoveComment(
         val workspaceID: String,
         val surfaceID: String,
-        val commentID: String
+        val commentID: String,
+        val worktree: String? = null
     ) : GlobalChatRequest
 
-    data class ReviewSend(val workspaceID: String, val surfaceID: String) : GlobalChatRequest
+    data class ReviewSend(val workspaceID: String, val surfaceID: String, val worktree: String? = null) : GlobalChatRequest
     data class AskToFix(
         val workspaceID: String,
         val surfaceID: String,
-        val filePath: String
+        val filePath: String,
+        val worktree: String? = null
     ) : GlobalChatRequest
 
     data class RevertFile(
         val workspaceID: String,
         val surfaceID: String,
         val filePath: String,
-        val revision: String
+        val revision: String,
+        val worktree: String? = null
     ) : GlobalChatRequest
 
     data class Input(
@@ -661,6 +665,7 @@ object GlobalChatRequestSerializer : KSerializer<GlobalChatRequest> {
                     put("startLine", value.startLine)
                     put("endLine", value.endLine)
                     put("text", value.text)
+                    value.worktree?.let { put("worktree", it) }
                 }
             )
             is GlobalChatRequest.ReviewRemoveComment -> jsonEncoder.encodeSwiftEnum(
@@ -669,6 +674,7 @@ object GlobalChatRequestSerializer : KSerializer<GlobalChatRequest> {
                     put("workspaceID", value.workspaceID)
                     put("surfaceID", value.surfaceID)
                     put("commentID", value.commentID)
+                    value.worktree?.let { put("worktree", it) }
                 }
             )
             is GlobalChatRequest.ReviewSend -> jsonEncoder.encodeSwiftEnum(
@@ -676,6 +682,7 @@ object GlobalChatRequestSerializer : KSerializer<GlobalChatRequest> {
                 buildJsonObject {
                     put("workspaceID", value.workspaceID)
                     put("surfaceID", value.surfaceID)
+                    value.worktree?.let { put("worktree", it) }
                 }
             )
             is GlobalChatRequest.AskToFix -> jsonEncoder.encodeSwiftEnum(
@@ -684,6 +691,7 @@ object GlobalChatRequestSerializer : KSerializer<GlobalChatRequest> {
                     put("workspaceID", value.workspaceID)
                     put("surfaceID", value.surfaceID)
                     put("filePath", value.filePath)
+                    value.worktree?.let { put("worktree", it) }
                 }
             )
             is GlobalChatRequest.RevertFile -> jsonEncoder.encodeSwiftEnum(
@@ -693,6 +701,7 @@ object GlobalChatRequestSerializer : KSerializer<GlobalChatRequest> {
                     put("surfaceID", value.surfaceID)
                     put("filePath", value.filePath)
                     put("revision", value.revision)
+                    value.worktree?.let { put("worktree", it) }
                 }
             )
             is GlobalChatRequest.Input -> jsonEncoder.encodeSwiftEnum(
@@ -813,27 +822,32 @@ object GlobalChatRequestSerializer : KSerializer<GlobalChatRequest> {
                 filePath = body.requireString("filePath"),
                 startLine = body.requireInt("startLine"),
                 endLine = body.requireInt("endLine"),
-                text = body.requireString("text")
+                text = body.requireString("text"),
+                worktree = body.optionalString("worktree")
             )
             "reviewRemoveComment" -> GlobalChatRequest.ReviewRemoveComment(
                 workspaceID = body.requireString("workspaceID"),
                 surfaceID = body.requireString("surfaceID"),
-                commentID = body.requireString("commentID")
+                commentID = body.requireString("commentID"),
+                worktree = body.optionalString("worktree")
             )
             "reviewSend" -> GlobalChatRequest.ReviewSend(
                 workspaceID = body.requireString("workspaceID"),
-                surfaceID = body.requireString("surfaceID")
+                surfaceID = body.requireString("surfaceID"),
+                worktree = body.optionalString("worktree")
             )
             "askToFix" -> GlobalChatRequest.AskToFix(
                 workspaceID = body.requireString("workspaceID"),
                 surfaceID = body.requireString("surfaceID"),
-                filePath = body.requireString("filePath")
+                filePath = body.requireString("filePath"),
+                worktree = body.optionalString("worktree")
             )
             "revertFile" -> GlobalChatRequest.RevertFile(
                 workspaceID = body.requireString("workspaceID"),
                 surfaceID = body.requireString("surfaceID"),
                 filePath = body.requireString("filePath"),
-                revision = body.requireString("revision")
+                revision = body.requireString("revision"),
+                worktree = body.optionalString("worktree")
             )
             "input" -> GlobalChatRequest.Input(
                 workspaceID = body.requireString("workspaceID"),
@@ -1645,7 +1659,8 @@ data class GlobalChatDiff(
     val files: List<File>,
     val omittedFiles: Int,
     val note: Note? = null,
-    val comments: List<Comment>? = null
+    val comments: List<Comment>? = null,
+    val worktree: String? = null
 ) {
     @Serializable
     enum class Note {
