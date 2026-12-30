@@ -188,6 +188,11 @@ final class ReviewPanelRowPlanner {
         let splitPairs: [ReviewPanelSplitPair]
     }
 
+    private enum HunkHighlight {
+        case pending(ReviewHunk, NativeCodeLanguage)
+        case ready(CachedHunkContent)
+    }
+
     private var key: CacheKey?
     private var cachedRows: [ReviewPanelRow] = []
     private(set) var rebuildCount = 0
@@ -197,7 +202,7 @@ final class ReviewPanelRowPlanner {
     private(set) var splitRebuildCount = 0
 
     private var highlightCacheKey: HighlightCacheKey?
-    private var cachedHunks: [HunkCacheKey: CachedHunkContent] = [:]
+    private var cachedHunks: [HunkCacheKey: HunkHighlight] = [:]
     private(set) var highlightBuildCount = 0
 
     func rows(
@@ -292,7 +297,7 @@ final class ReviewPanelRowPlanner {
                 for (hunkIndex, hunk) in file.hunks.enumerated() {
                     rows.append(.hunkHeader(key: fileKey, hunkIndex: hunkIndex, header: hunk.header))
                     let cacheKey = HunkCacheKey(fileKey: fileKey, hunkIndex: hunkIndex)
-                    let pairs = cachedHunks[cacheKey]?.splitPairs ?? []
+                    let pairs = highlightedHunk(cacheKey)?.splitPairs ?? []
                     let composerPairIndex = targetComposerPairIndex(
                         in: pairs,
                         fileID: file.id,
@@ -333,7 +338,7 @@ final class ReviewPanelRowPlanner {
         lineIndex: Int
     ) -> AttributedString? {
         ensureHighlightCache(panelID: panelID, filesRevision: filesRevision, files: files)
-        guard let hunk = cachedHunks[HunkCacheKey(fileKey: fileKey, hunkIndex: hunkIndex)],
+        guard let hunk = highlightedHunk(HunkCacheKey(fileKey: fileKey, hunkIndex: hunkIndex)),
               lineIndex >= 0,
               lineIndex < hunk.unifiedAttributed.count else {
             return nil
@@ -361,7 +366,7 @@ final class ReviewPanelRowPlanner {
         let nextKey = HighlightCacheKey(panelID: panelID, filesRevision: filesRevision)
         guard highlightCacheKey != nextKey else { return }
 
-        var nextHunks: [HunkCacheKey: CachedHunkContent] = [:]
+        var nextHunks: [HunkCacheKey: HunkHighlight] = [:]
         var fileOccurrences: [String: Int] = [:]
 
         for file in files {
@@ -371,16 +376,26 @@ final class ReviewPanelRowPlanner {
             guard file.notDiffableReason == nil else { continue }
             let language = NativeCodeLanguage.detect(filePath: file.displayPath)
             for (hunkIndex, hunk) in file.hunks.enumerated() {
-                nextHunks[HunkCacheKey(fileKey: fileKey, hunkIndex: hunkIndex)] = buildHunkContent(
-                    hunk: hunk,
-                    language: language
-                )
+                nextHunks[HunkCacheKey(fileKey: fileKey, hunkIndex: hunkIndex)] = .pending(hunk, language)
             }
         }
 
         highlightCacheKey = nextKey
         cachedHunks = nextHunks
         highlightBuildCount += 1
+    }
+
+    // Keep paired additions and deletions together for word diffs. Both layouts share the result.
+    private func highlightedHunk(_ key: HunkCacheKey) -> CachedHunkContent? {
+        guard let entry = cachedHunks[key] else { return nil }
+        switch entry {
+        case .ready(let content):
+            return content
+        case .pending(let hunk, let language):
+            let content = buildHunkContent(hunk: hunk, language: language)
+            cachedHunks[key] = .ready(content)
+            return content
+        }
     }
 
     private func buildHunkContent(
