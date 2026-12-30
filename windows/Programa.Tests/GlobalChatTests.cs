@@ -18,7 +18,7 @@ public sealed class GlobalChatTests
         catch (DirectoryNotFoundException) { }
     }
 
-    private sealed class FakeWorkspaces : IGlobalWorkspaces
+    internal sealed class FakeWorkspaces : IGlobalWorkspaces
     {
         internal static readonly Guid Workspace = Guid.NewGuid(), Surface = Guid.NewGuid();
         internal readonly List<GlobalChatEvent> Journal = [];
@@ -51,7 +51,7 @@ public sealed class GlobalChatTests
         public IReadOnlyList<GlobalChatEvent> Events() => Journal;
     }
 
-    private sealed class FakeRunner : IGlobalChatRunner
+    internal sealed class FakeRunner : IGlobalChatRunner
     {
         internal readonly List<(GlobalChatProvider Provider, string Prompt, string? Session)> Calls = [];
         internal CancellationToken LastToken;
@@ -134,6 +134,84 @@ public sealed class GlobalChatTests
         Assert.AreEqual(2, Current(reopened).Messages.Count);
         reopened.Handle(new GlobalChatRequest.Send(Guid.NewGuid(), "And now?", null, revision));
         Assert.AreEqual("11111111-1111-1111-1111-111111111111", runner.Calls[^1].Session);
+    }
+
+    private GlobalChatController Limited(int bytes, FakeRunner? runner = null) =>
+        new(_directory, new FakeWorkspaces(), runner ?? new FakeRunner(),
+            () => (GlobalChatPersona.Neutral, new GlobalChatIdentity("Ultra", null)), action => action()) { HistoryLimit = bytes };
+
+    [TestMethod]
+    public void AConversationOverTheSizeLimitKeepsItsNewestMessages()
+    {
+        const int limit = 12_000;
+        var controller = Limited(limit);
+        var revision = Current(controller).ProviderRevision;
+        controller.Handle(new GlobalChatRequest.Send(Guid.NewGuid(), "hidden", null, revision));
+        Assert.IsNotNull(Snapshot(controller.Handle(new GlobalChatRequest.Clear(Guid.NewGuid()))).ClearedThrough);
+        for (var turn = 0; turn < 12; turn++)
+        {
+            Assert.IsNull(Snapshot(controller.Handle(new GlobalChatRequest.Send(Guid.NewGuid(), $"{turn} " + new string('x', 2_000), null, revision))).Issue);
+            Assert.IsTrue(new FileInfo(Path.Combine(_directory, "history.json")).Length <= limit);
+        }
+        var shown = Current(controller);
+        Assert.IsTrue(shown.Messages.Count is > 2 and < 12);
+        StringAssert.StartsWith(shown.Messages[^2].Text, "11 ");
+        Assert.AreEqual("All quiet.", shown.Messages[^1].Text);
+        // Clear's mark went with the messages it hid.
+        Assert.IsNull(shown.ClearedThrough);
+        CollectionAssert.AreEqual(shown.Messages.Select(message => message.Id).ToArray(), Current(Controller()).Messages.Select(message => message.Id).ToArray());
+    }
+
+    [TestMethod]
+    public void AMessageTooLargeToSaveIsRefusedAndTheConversationStays()
+    {
+        var runner = new FakeRunner();
+        var controller = Limited(3_000, runner);
+        var revision = Current(controller).ProviderRevision;
+        controller.Handle(new GlobalChatRequest.Send(Guid.NewGuid(), "first", null, revision));
+        Assert.AreEqual<GlobalChatResponse>(new GlobalChatResponse.Failure(GlobalChatIssue.Storage),
+            controller.Handle(new GlobalChatRequest.Send(Guid.NewGuid(), new string('x', 4_000), null, revision)));
+        Assert.AreEqual(1, runner.Calls.Count);
+        CollectionAssert.AreEqual(new[] { "first", "All quiet." }, Current(controller).Messages.Select(message => message.Text).ToArray());
+        CollectionAssert.AreEqual(new[] { "first", "All quiet." }, Current(Controller()).Messages.Select(message => message.Text).ToArray());
+    }
+
+    [TestMethod]
+    [DataRow(false, DisplayName = "saved as the app quits")]
+    [DataRow(true, DisplayName = "saved with the next message")]
+    public void AReplyThatCouldNotBeSavedStaysUntilItIs(bool sendsAgain)
+    {
+        var pending = new TaskCompletionSource<GlobalProviderReply>();
+        var runner = new FakeRunner { Answer = _ => pending.Task };
+        var controller = Controller(runner: runner);
+        var revision = Current(controller).ProviderRevision;
+        controller.Handle(new GlobalChatRequest.Send(Guid.NewGuid(), "hello", null, revision));
+        // A folder where the file belongs makes every save fail.
+        var file = Path.Combine(_directory, "history.json");
+        File.Delete(file);
+        Directory.CreateDirectory(file);
+        pending.SetResult(new GlobalProviderReply("the answer", "33333333-3333-3333-3333-333333333333"));
+        var unsaved = Current(controller);
+        Assert.AreEqual("the answer", unsaved.Messages[^1].Text);
+        Assert.AreEqual(GlobalChatIssue.Storage, unsaved.Issue);
+        // Nothing new starts while the disk refuses it, and the reply is still there.
+        Assert.AreEqual<GlobalChatResponse>(new GlobalChatResponse.Failure(GlobalChatIssue.Storage),
+            controller.Handle(new GlobalChatRequest.Send(Guid.NewGuid(), "lost", null, revision)));
+        Assert.AreEqual("the answer", Current(controller).Messages[^1].Text);
+
+        Directory.Delete(file);
+        if (sendsAgain)
+        {
+            runner.Answer = _ => Task.FromResult(new GlobalProviderReply("next", null));
+            controller.Handle(new GlobalChatRequest.Send(Guid.NewGuid(), "again", null, revision));
+            Assert.AreEqual("33333333-3333-3333-3333-333333333333", runner.Calls[^1].Session);
+        }
+        else controller.SaveUnsaved();
+        Assert.IsNull(Current(controller).Issue);
+        var expected = sendsAgain ? new[] { "hello", "the answer", "again", "next" } : ["hello", "the answer"];
+        var reopened = Current(Controller());
+        CollectionAssert.AreEqual(expected, reopened.Messages.Select(message => message.Text).ToArray());
+        Assert.IsNull(reopened.Issue);
     }
 
     [TestMethod]
