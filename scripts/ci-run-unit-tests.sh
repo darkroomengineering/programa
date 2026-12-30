@@ -283,14 +283,19 @@ def report_stalled_processes():
         report(f"{prefix} omitted_children={children - 32}")
 
 
+Stop = namedtuple("Stop", "prior_exit signal_match")
+
+
 def stop_group():
-    running = build.poll() is None
+    # A child may hold the pipe after a clean exit. A TERM handler that
+    # returns zero after we signal the group cannot establish a clean exit.
+    prior_exit = build.poll()
     sent = signal.SIGTERM
     try:
         os.killpg(build.pid, sent)
         build.wait(timeout=10)
     except ProcessLookupError:
-        return False
+        return Stop(prior_exit, False)
     except subprocess.TimeoutExpired:
         sent = signal.SIGKILL
     # An inherited output descriptor can keep tee alive after the parent exits.
@@ -299,9 +304,7 @@ def stop_group():
     except ProcessLookupError:
         pass
     build.wait()
-    # A normal exit, including a signal handler returning 0 or 143, is distinct
-    # from termination by the signal we sent.
-    return running and build.returncode == -sent
+    return Stop(prior_exit, prior_exit is None and build.returncode == -sent)
 
 
 def cancel(sig, frame):
@@ -367,7 +370,7 @@ try:
                        f"last_phase={phase} bytes={os.fstat(log.fileno()).st_size} free_mib={free}")
                 next_report = now + 60
             if summary is not None and now >= summary.deadline:
-                report(f"xcodebuild pass={mode} attempt={attempt} still running {grace}s after its test summary")
+                report(f"xcodebuild pass={mode} attempt={attempt} still waiting {grace}s after its test summary")
                 report_stalled_processes()
                 stopped = stop_group()
                 # Read the drained log once more before accepting the summary.
@@ -384,10 +387,11 @@ finally:
 status = build.returncode
 if stopped is not None:
     valid_summary = summary is not None and summary.passed
-    verification = verify_pass() if stopped and tee.returncode == 0 and valid_summary else "not-run"
+    eligible = stopped.prior_exit == 0 or stopped.signal_match
+    verification = verify_pass() if eligible and tee.returncode == 0 and valid_summary else "not-run"
     # Shell status 143 represents both a SIGTERM and a handler returning 143.
-    report(f"xcodebuild pass={mode} attempt={attempt} raw_exit={status} signal_match={stopped} "
-           f"tee_exit={tee.returncode} valid_summary={valid_summary} verification={verification}")
+    report(f"xcodebuild pass={mode} attempt={attempt} raw_exit={status} signal_match={stopped.signal_match} "
+           f"prior_exit={stopped.prior_exit} tee_exit={tee.returncode} valid_summary={valid_summary} verification={verification}")
     if verification == "passed":
         print(f"::warning::xcodebuild stopped after a confirmed passing test run (pass={mode} attempt={attempt})")
         sys.exit(0)
