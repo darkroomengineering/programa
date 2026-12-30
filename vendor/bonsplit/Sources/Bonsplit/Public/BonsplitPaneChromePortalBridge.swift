@@ -38,7 +38,8 @@ public struct BonsplitPaneChromeTabDescriptor {
     /// Optional "#RRGGBB" tint for the tab.
     public let customColorHex: String?
     public let accessibilityValue: String
-    public let menuItems: [BonsplitPaneChromeMenuItem]
+    private let buildMenu: @MainActor () -> [BonsplitPaneChromeMenuItem]
+    @MainActor public var menuItems: [BonsplitPaneChromeMenuItem] { buildMenu() }
 
     public init(
         id: TabID,
@@ -52,7 +53,7 @@ public struct BonsplitPaneChromeTabDescriptor {
         showsNotificationBadge: Bool,
         customColorHex: String? = nil,
         accessibilityValue: String,
-        menuItems: [BonsplitPaneChromeMenuItem]
+        menuItems: @autoclosure @escaping @MainActor () -> [BonsplitPaneChromeMenuItem]
     ) {
         self.id = id
         self.title = title
@@ -65,7 +66,7 @@ public struct BonsplitPaneChromeTabDescriptor {
         self.showsNotificationBadge = showsNotificationBadge
         self.customColorHex = customColorHex
         self.accessibilityValue = accessibilityValue
-        self.menuItems = menuItems
+        self.buildMenu = menuItems
     }
 }
 

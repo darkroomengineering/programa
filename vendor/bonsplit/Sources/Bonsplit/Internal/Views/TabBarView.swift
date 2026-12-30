@@ -127,7 +127,7 @@ struct TabBarView: View {
                  densityTabContentSpacing)
         #endif
         HStack(spacing: 0) {
-            if appearance.tabBarLeadingInset > 0 && controller.internalController.rootNode.allPaneIds.first == pane.id {
+            if appearance.tabBarLeadingInset > 0 && controller.internalController.rootNode.firstPaneID == pane.id {
                 TabBarDragZoneView()
                     .frame(width: appearance.tabBarLeadingInset)
             }
@@ -363,7 +363,7 @@ struct TabBarView: View {
             canMoveToLeftPane: controller.adjacentPane(to: pane.id, direction: .left) != nil,
             canMoveToRightPane: controller.adjacentPane(to: pane.id, direction: .right) != nil,
             isZoomed: splitViewController.zoomedPaneId == pane.id,
-            hasSplits: splitViewController.rootNode.allPaneIds.count > 1,
+            hasSplits: splitViewController.rootNode.hasSplits,
             shortcuts: controller.contextMenuShortcuts,
             hasCustomColor: tab.customColorHex != nil,
             colorPalette: controller.tabColorPaletteProvider?() ?? []

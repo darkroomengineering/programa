@@ -42,6 +42,18 @@ indirect enum SplitNode: Identifiable, Equatable {
         }
     }
 
+    var hasSplits: Bool {
+        if case .split = self { return true }
+        return false
+    }
+
+    var firstPaneID: PaneID {
+        switch self {
+        case .pane(let pane): return pane.id
+        case .split(let split): return split.first.firstPaneID
+        }
+    }
+
     /// Get all pane IDs in the tree
     var allPaneIds: [PaneID] {
         switch self {
