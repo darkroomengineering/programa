@@ -405,6 +405,31 @@ final class PhoneReviewCommentTests: XCTestCase {
         }
     }
 
+    func testRestoredReviewCannotFollowARetargetedFolderAlias() async throws {
+        try await withFixture { fixture in
+            let other = try XCTUnwrap(fixture.otherRoots().first)
+            let alias = fixture.repository.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+            let files = FileManager.default
+            try files.createSymbolicLink(at: alias, withDestinationURL: fixture.repository)
+            defer { try? files.removeItem(at: alias) }
+            fixture.move(to: alias)
+            let panel = try XCTUnwrap(fixture.workspace.newReviewSplit(from: fixture.surfaceID, orientation: .horizontal))
+            let comment = try panel.addComment(filePath: "a.txt", startLine: 2, text: "Review only in the first checkout")
+            let snapshot = fixture.workspace.sessionSnapshot(includeScrollback: false)
+            try files.removeItem(at: alias)
+            try files.createSymbolicLink(at: alias, withDestinationURL: other)
+            let restored = Workspace()
+            defer { restored.teardownAllPanels() }
+            restored.restoreSessionSnapshot(snapshot)
+            let review = try XCTUnwrap(restored.panels.values.compactMap { $0 as? ReviewPanel }.first)
+            restored.updatePanelDirectory(panelId: review.sourceSurfaceId, directory: alias.path)
+            XCTAssertEqual(review.sendPendingComments(), .failure(.worktreeChanged))
+            XCTAssertEqual(review.comments.map(\.id), [comment.id])
+            restored.updatePanelDirectory(panelId: review.sourceSurfaceId, directory: fixture.repository.path)
+            XCTAssertEqual(review.sendPendingComments(), .success(1))
+        }
+    }
+
     func testKeptCommentsAreSavedWithTheirWorktree() async throws {
         try await withFixture { fixture in
             let other = try XCTUnwrap(fixture.otherRoots().first)
