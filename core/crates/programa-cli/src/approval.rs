@@ -67,7 +67,7 @@ pub fn describe(request: &Value) -> Option<String> {
         Some(path) => format!("Permission to use {tool} on {}", redact(file_name(path))),
         None => format!("Permission to use {tool}"),
     };
-    Some(truncate(&single_line(&text), TEXT_LENGTH))
+    Some(short_text(&single_line(&text)))
 }
 
 fn shell_line(parts: &[&str]) -> String {
@@ -96,8 +96,13 @@ fn single_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The toast needs the ellipsis to recognize an incomplete question or notification.
+pub fn short_text(text: &str) -> String {
+    truncate(text, TEXT_LENGTH)
+}
+
 fn truncate(text: &str, length: usize) -> String {
-    if text.chars().count() <= length {
+    if text.chars().nth(length).is_none() {
         return text.to_owned();
     }
     text.chars().take(length - 1).chain(['…']).collect()

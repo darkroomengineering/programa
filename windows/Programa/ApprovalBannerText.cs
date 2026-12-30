@@ -5,6 +5,18 @@ namespace Programa;
 /// <summary>The lock screen gets a scrubbed copy. Cards and the notifications panel keep the original text.</summary>
 internal static partial class ApprovalBannerText
 {
+    internal static string Display(string text)
+    {
+        // A missing suffix can contain a credential reader. Never show the prefix by itself.
+        if (text.Length > 4096 || text.Contains('…') || SecretReader().IsMatch(text)) return "…";
+        var safe = CIFailureLogScrubber.Scrub(HidingPaths(text));
+        return safe.Contains(CIFailureLogScrubber.RedactedPlaceholder, StringComparison.Ordinal) ? "…" : safe;
+    }
+
+    [GeneratedRegex(@"\b(?:bearer|basic|chpasswd)\b|--(?:with-token|(?:password|passwd|token|secret)-stdin)\b|\bsudo\b.*\s(?:-S|--stdin)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
+    private static partial Regex SecretReader();
+
     /// <summary><paramref name="text"/> with every word that holds a path hidden. In a command, a quoted or escaped word is
     /// hidden whole, so a path with spaces leaves no part behind, and an open quote (a cut-off command) runs to the end.</summary>
     internal static string HidingPaths(string text)

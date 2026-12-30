@@ -127,7 +127,7 @@ pub fn request_lines(event: &str, input: &str, env: Env, dialog: Dialog) -> Vec<
         }
         "notification" => {
             let message = text("message").unwrap_or("Claude Code needs your input");
-            let short = |text: &str| text.chars().take(180).collect::<String>();
+            let short = crate::approval::short_text;
             let (subtitle, kind) = classify(text("notification_type").unwrap_or(""), message);
             let (subtitle, kind, body) = match dialog {
                 // Claude Code reports its question dialog as a generic permission prompt.
@@ -303,7 +303,7 @@ pub fn codex_request_lines(event: &str, input: &str, env: Env) -> Vec<HookReques
                     text(&input["notification_type"]).as_deref().unwrap_or(""),
                     &message,
                 );
-                (subtitle, kind, message.chars().take(180).collect())
+                (subtitle, kind, crate::approval::short_text(&message))
             };
             let mut params = target.clone();
             params.insert("provider".into(), json!("codex"));

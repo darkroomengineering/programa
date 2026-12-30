@@ -10,8 +10,8 @@ internal sealed record AppNotification(long Id, string WorkspaceId, string Surfa
 
     internal AppNotification ForToast() => this with
     {
-        Title = ApprovalBannerText.HidingPaths(Title),
-        Body = ApprovalBannerText.HidingPaths(Body),
+        Title = ApprovalBannerText.Display(Title),
+        Body = ApprovalBannerText.Display(Body),
     };
 }
 
@@ -174,8 +174,8 @@ internal sealed class NotificationCenter
         if (!_toastsRegistered) return;
         try
         {
-            var builder = new AppNotificationBuilder().AddText(ApprovalBannerText.HidingPaths(title));
-            if (body.Length > 0) builder.AddText(ApprovalBannerText.HidingPaths(body));
+            var builder = new AppNotificationBuilder().AddText(ApprovalBannerText.Display(title));
+            if (body.Length > 0) builder.AddText(ApprovalBannerText.Display(body));
             ApplySound(builder);
             AppNotificationManager.Default.Show(builder.BuildNotification());
         }
