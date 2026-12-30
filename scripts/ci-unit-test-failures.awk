@@ -3,6 +3,8 @@
 # pattern: assertion output may include fixture data.
 # Pass -v failed_only=1 to skip the unfinished list.
 BEGIN { FS = "'" }
+# Ghostty can write consecutive OSC 7 directory reports to the TTY without a newline.
+/^\033/ { sub(/^(\033\]7;kitty-shell-cwd:\/\/[^\033\007]*\007)+/, "") }
 function safe(id) { return id ~ /^[a-zA-Z0-9_ .:()\/\[\]-]+$/ }
 /^Test [Cc]ase / && safe($2) {
     if ($3 ~ /^ started/) { if (!($2 in open)) { open[$2] = 1; order[++opened] = $2 } }
