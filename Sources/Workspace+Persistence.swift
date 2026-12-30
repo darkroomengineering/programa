@@ -668,13 +668,17 @@ extension Workspace {
                 mode: mode,
                 baseBranch: baseBranch
             )
-            // Legacy drafts have only a folder. Reject aliases that now resolve outside its recorded path.
-            let legacyRoot = savedDirectory.flatMap { folder in
-                reviewPanel.reviewedWorktree.flatMap { root in
-                    folder == root || folder.hasPrefix(root + "/") ? root : nil
-                }
+            // Foundation can save /var where realpath returns /private/var. Accept those two
+            // spellings of the same folder without following an arbitrary alias on restore.
+            let reviewedRoot = reviewSnapshot.reviewedWorktree ?? savedDirectory.flatMap { folder -> String? in
+                guard let root = reviewPanel.reviewedWorktree, let path = realpath(folder, nil) else { return nil }
+                defer { free(path) }
+                let resolved = String(cString: path)
+                guard folder == resolved || folder == (resolved as NSString).standardizingPath,
+                      WorktreeStorage.isPath(resolved, equalToOrInside: root, caseInsensitive: false) else { return nil }
+                return root
             }
-            reviewPanel.restoreComments(reviewSnapshot.comments ?? [], from: reviewSnapshot.reviewedWorktree ?? legacyRoot)
+            reviewPanel.restoreComments(reviewSnapshot.comments ?? [], from: reviewedRoot)
             panels[reviewPanel.id] = reviewPanel
             panelTitles[reviewPanel.id] = reviewPanel.displayTitle
             if let savedDirectory { updatePanelDirectory(panelId: reviewPanel.id, directory: savedDirectory) }
