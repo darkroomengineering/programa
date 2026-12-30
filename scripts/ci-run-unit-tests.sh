@@ -218,11 +218,11 @@ def report(message):
             pass
 
 
-def completed_pass():
+def verify_pass():
     # A test can print even a convincing results block. Only the current
     # invocation's finalized xcresult can confirm that the run passed.
     if not fresh or not os.path.isdir(bundle) or os.path.islink(bundle):
-        return False
+        return "missing-or-stale"
     try:
         result = subprocess.run(
             ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", bundle],
@@ -233,13 +233,21 @@ def completed_pass():
         failed, skipped = data["failedTests"], data["skippedTests"]
         expected = data.get("expectedFailures", 0)
         start, finish = data["startTime"], data["finishTime"]
-        return (data["result"] == "Passed" and data["testFailures"] == []
-                and all(type(n) is int and n >= 0 for n in (total, passed, failed, skipped, expected))
-                and failed == 0 and passed > 0 and total == passed + skipped + expected
-                and all(type(t) in (int, float) and math.isfinite(t) for t in (start, finish))
-                and 0 < start <= finish)
-    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, OverflowError):
-        return False
+        if data["result"] != "Passed" or data["testFailures"] != []:
+            return "test-result"
+        if not (all(type(n) is int and n >= 0 for n in (total, passed, failed, skipped, expected))
+                and failed == 0 and passed > 0 and total == passed + skipped + expected):
+            return "counts"
+        if not (all(type(t) in (int, float) and math.isfinite(t) for t in (start, finish))
+                and 0 < start <= finish):
+            return "timestamps"
+        return "passed"
+    except subprocess.TimeoutExpired:
+        return "tool-timeout"
+    except (OSError, subprocess.SubprocessError):
+        return "tool-error"
+    except (ValueError, TypeError, KeyError, OverflowError):
+        return "malformed"
 
 
 def stop_group():
@@ -341,7 +349,12 @@ finally:
 
 status = build.returncode
 if stopped is not None:
-    if stopped and tee.returncode == 0 and summary is not None and summary.passed and completed_pass():
+    valid_summary = summary is not None and summary.passed
+    verification = verify_pass() if stopped and tee.returncode == 0 and valid_summary else "not-run"
+    # Shell status 143 represents both a SIGTERM and a handler returning 143.
+    report(f"xcodebuild pass={mode} attempt={attempt} raw_exit={status} signal_match={stopped} "
+           f"tee_exit={tee.returncode} valid_summary={valid_summary} verification={verification}")
+    if verification == "passed":
         print(f"::warning::xcodebuild stopped after a confirmed passing test run (pass={mode} attempt={attempt})")
         sys.exit(0)
     print(f"::warning::xcodebuild stopped without a confirmed pass (pass={mode} attempt={attempt})")
