@@ -60,6 +60,11 @@ public sealed class ApprovalBannerTextTests
     [DataRow("Run TOKEN=hunter2")]
     [DataRow("Authorization: Bearer hunter2")]
     [DataRow("echo hunter2 | gh auth login --with-token")]
+    [DataRow("echo hunter2 | sudo -kS id")]
+    [DataRow("echo hunter2 | sudo\n--stdin id")]
+    [DataRow("mysql app ^\r\n-phunter2")]
+    [DataRow("mysql app `\n-phunter2")]
+    [DataRow("mysql app \\\n-phunter2")]
     [DataRow("echo hunter2 | … (Yes, No)")]
     public void CredentialsStayOffTheLockScreen(string text)
     {
