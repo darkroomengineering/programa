@@ -995,6 +995,12 @@ final class GlobalWorkspaceAccess {
     }
 
     nonisolated static func revealed(_ text: String, limit: Int = 4096) -> String {
+        // Printable ASCII, tabs and newlines fit unchanged. Check the byte cap before scanning.
+        let unchanged = text.utf8.withContiguousStorageIfAvailable { bytes in
+            bytes.count <= limit && bytes.allSatisfy { (0x20...0x7E).contains($0) || $0 == 0x09 || $0 == 0x0A }
+        }
+        if unchanged == true { return text }
+
         var shown = String.UnicodeScalarView()
         var bytes = 0
         for scalar in text.unicodeScalars {
