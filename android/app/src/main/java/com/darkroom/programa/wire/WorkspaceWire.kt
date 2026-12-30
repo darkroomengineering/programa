@@ -352,16 +352,32 @@ sealed interface WorkspaceRequest {
         val filePath: String,
         val startLine: Int,
         val endLine: Int,
-        val text: String
+        val text: String,
+        val worktree: String? = null
     ) : WorkspaceRequest
-    data class ReviewRemoveComment(val workspaceID: String, val surfaceID: String, val commentID: String) : WorkspaceRequest
-    data class ReviewSend(val workspaceID: String, val surfaceID: String) : WorkspaceRequest
-    data class AskToFix(val workspaceID: String, val surfaceID: String, val filePath: String) : WorkspaceRequest
+    data class ReviewRemoveComment(
+        val workspaceID: String,
+        val surfaceID: String,
+        val commentID: String,
+        val worktree: String? = null
+    ) : WorkspaceRequest
+    data class ReviewSend(
+        val workspaceID: String,
+        val surfaceID: String,
+        val worktree: String? = null
+    ) : WorkspaceRequest
+    data class AskToFix(
+        val workspaceID: String,
+        val surfaceID: String,
+        val filePath: String,
+        val worktree: String? = null
+    ) : WorkspaceRequest
     data class RevertFile(
         val workspaceID: String,
         val surfaceID: String,
         val filePath: String,
-        val revision: String
+        val revision: String,
+        val worktree: String? = null
     ) : WorkspaceRequest
     data class StopPort(val workspaceID: String, val pid: Int) : WorkspaceRequest
     data class SearchRepositories(val query: String) : WorkspaceRequest
@@ -435,26 +451,31 @@ object WorkspaceRequestSerializer : KSerializer<WorkspaceRequest> {
                 put("startLine", value.startLine)
                 put("endLine", value.endLine)
                 put("text", value.text)
+                value.worktree?.let { put("worktree", it) }
             })
             is WorkspaceRequest.ReviewRemoveComment -> labeled("reviewRemoveComment", buildJsonObject {
                 put("workspaceID", value.workspaceID)
                 put("surfaceID", value.surfaceID)
                 put("commentID", value.commentID)
+                value.worktree?.let { put("worktree", it) }
             })
             is WorkspaceRequest.ReviewSend -> labeled("reviewSend", buildJsonObject {
                 put("workspaceID", value.workspaceID)
                 put("surfaceID", value.surfaceID)
+                value.worktree?.let { put("worktree", it) }
             })
             is WorkspaceRequest.AskToFix -> labeled("askToFix", buildJsonObject {
                 put("workspaceID", value.workspaceID)
                 put("surfaceID", value.surfaceID)
                 put("filePath", value.filePath)
+                value.worktree?.let { put("worktree", it) }
             })
             is WorkspaceRequest.RevertFile -> labeled("revertFile", buildJsonObject {
                 put("workspaceID", value.workspaceID)
                 put("surfaceID", value.surfaceID)
                 put("filePath", value.filePath)
                 put("revision", value.revision)
+                value.worktree?.let { put("worktree", it) }
             })
             is WorkspaceRequest.StopPort -> labeled("stopPort", buildJsonObject {
                 put("workspaceID", value.workspaceID)
@@ -506,18 +527,21 @@ object WorkspaceRequestSerializer : KSerializer<WorkspaceRequest> {
                 filePath = b.requireString("filePath"),
                 startLine = b.requireInt("startLine"),
                 endLine = b.requireInt("endLine"),
-                text = b.requireString("text")
+                text = b.requireString("text"),
+                worktree = b.optionalString("worktree")
             )
             "reviewRemoveComment" -> WorkspaceRequest.ReviewRemoveComment(
-                b.requireString("workspaceID"), b.requireString("surfaceID"), b.requireString("commentID")
+                b.requireString("workspaceID"), b.requireString("surfaceID"), b.requireString("commentID"), b.optionalString("worktree")
             )
-            "reviewSend" -> WorkspaceRequest.ReviewSend(b.requireString("workspaceID"), b.requireString("surfaceID"))
+            "reviewSend" -> WorkspaceRequest.ReviewSend(
+                b.requireString("workspaceID"), b.requireString("surfaceID"), b.optionalString("worktree")
+            )
             "askToFix" -> WorkspaceRequest.AskToFix(
-                b.requireString("workspaceID"), b.requireString("surfaceID"), b.requireString("filePath")
+                b.requireString("workspaceID"), b.requireString("surfaceID"), b.requireString("filePath"), b.optionalString("worktree")
             )
             "revertFile" -> WorkspaceRequest.RevertFile(
                 b.requireString("workspaceID"), b.requireString("surfaceID"),
-                b.requireString("filePath"), b.requireString("revision")
+                b.requireString("filePath"), b.requireString("revision"), b.optionalString("worktree")
             )
             "stopPort" -> WorkspaceRequest.StopPort(b.requireString("workspaceID"), b.requireInt("pid"))
             "searchRepositories" -> WorkspaceRequest.SearchRepositories(b.requireString("query"))
