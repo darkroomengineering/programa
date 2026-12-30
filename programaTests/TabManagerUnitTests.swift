@@ -1709,6 +1709,22 @@ final class TabManagerNotificationFocusTests: XCTestCase {
 
 @MainActor
 final class TabManagerPendingUnfocusPolicyTests: XCTestCase {
+    func testRepeatedGeometryNotificationsShareTheQueuedPassAndPreserveFocus() throws {
+        let manager = TabManager()
+        let workspace = try XCTUnwrap(manager.selectedWorkspace)
+        let panelID = try XCTUnwrap(workspace.focusedPanelId)
+        workspace.beginEventDrivenLayoutFollowUp(reason: "test.resize", terminalFocusPanelId: panelID)
+        defer { workspace.clearLayoutFollowUp() }
+        let request = try XCTUnwrap(workspace.layoutFollowUpState.request)
+
+        workspace.scheduleTerminalGeometryReconcile()
+        workspace.scheduleTerminalGeometryReconcile()
+
+        XCTAssertTrue(workspace.layoutFollowUpState.request === request)
+        XCTAssertTrue(request.needsGeometryPass)
+        XCTAssertEqual(request.terminalFocusPanelId, panelID)
+    }
+
     func testRetiringWorkspaceStaysHiddenAfterPendingLayout() throws {
         let manager = TabManager()
         let outgoing = try XCTUnwrap(manager.selectedWorkspace)
