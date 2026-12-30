@@ -4,6 +4,21 @@ import Foundation
 /// Allow is offered only for a command this leaves unchanged, so a wrong guess costs a one-tap Allow, never a shown
 /// key: when unsure, it hides. A list of shapes is never complete: a short password no rule names still shows.
 nonisolated enum ApprovalRedactor {
+    static func isCommandTool(_ tool: String) -> Bool {
+        // A remote tool name may end in "shell" without running a local command.
+        ["bash", "shell", "exec", "command", "terminal", "shell_command", "exec_command"].contains(tool.lowercased())
+    }
+
+    /// Mixed-script words, compatibility forms and right-to-left text can read as another command.
+    static func canReadAsAnotherCommand(_ command: String) -> Bool {
+        let word = #"[\p{L}\p{M}\p{N}]*"#, other = #"[\p{L}&&[\P{Latin}]]"#
+        let ambiguous = #"[\p{bc=R}\p{bc=AL}\p{bc=AN}\x{2100}-\x{214F}\x{FF01}-\x{FF5E}\x{1D400}-\x{1D7FF}]"#
+        return command.range(
+            of: ambiguous + #"|\p{Latin}"# + word + other + "|" + other + word + #"\p{Latin}"#,
+            options: .regularExpression
+        ) != nil
+    }
+
     static func redact(_ text: String) -> String {
         // The input may come from any upstream command, a continuation or a here-document.
         if text.contains("\\\n") || text.contains("\\\r\n") || readsSecretElsewhere(text) {

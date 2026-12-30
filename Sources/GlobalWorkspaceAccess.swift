@@ -970,7 +970,13 @@ final class GlobalWorkspaceAccess {
 /// match of the command somewhere on it does not show it is the approval the agent is asking about.
 enum GlobalChatAllowGate {
     static func allows(_ prompt: GlobalChatPrompt) -> Bool {
-        prompt.kind == .permission && prompt.reportsWholeCommand
+        guard prompt.reportsWholeCommand, let command = prompt.command,
+              !ApprovalRedactor.canReadAsAnotherCommand(command) else { return false }
+        guard let request = prompt.request else { return true }
+        // The hook escapes pipes in the notification text only. A literal broken bar is ambiguous.
+        guard ApprovalRedactor.isCommandTool(request.tool), let reported = request.command,
+              !reported.contains("¦") else { return false }
+        return reported.replacingOccurrences(of: "|", with: "¦").utf8.elementsEqual(command.utf8)
     }
 
     /// The preview's verdict for the phone: cut off unless the phone asked about the approval `shown`
