@@ -252,17 +252,23 @@ EOF
 }
 
 expect_watchdog_stop() {
-  local scenario="$1" pid state
+  local scenario="$1" pid state role
   run_scenario "$scenario" "" "${2:-0}"
   if (( SCENARIO_SECONDS >= 25 )) || ! grep -q '^::warning::xcodebuild stopped' "$SCENARIO_DIR/runner.out"; then
     fail "$scenario must stop the hung pass before the child's 30s sleep ends"
   fi
   while IFS= read -r pid; do
+    grep -Eq " role=child pid=$pid ppid=[0-9]+ pgid=[0-9]+ state=[^ ]+ cpu=[0-9:.]+$" "$SCENARIO_DIR/summary" ||
+      fail "$scenario must record the child holding the output pipe before stopping it"
     state="$(ps -p "$pid" -o stat= 2>/dev/null || true)"
     if [[ "$state" =~ ^[[:space:]]*[^Z[:space:]] ]]; then
       fail "$scenario left a child holding the output pipe"
     fi
   done < "$SCENARIO_DIR/hang-pids"
+  for role in build tee; do
+    grep -q " role=$role pid=" "$SCENARIO_DIR/summary" ||
+      fail "$scenario must capture $role at the end of the grace period"
+  done
   if ! grep -q '^- xcodebuild pass=' "$SCENARIO_DIR/summary" ||
      grep -Evq '^- (Unit progress|xcodebuild) pass=' "$SCENARIO_DIR/summary" ||
      grep -Eq 'private-|sleep 30|-resultBundlePath' "$SCENARIO_DIR/runner.out" "$SCENARIO_DIR/summary"; then
