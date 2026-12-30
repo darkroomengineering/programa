@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 /// A terminal's uncommitted changes, read-only. The Mac builds it from the Review panel's diff and keeps it well
 /// under `MobileChatWire.maximumResponseBytes`: files and lines past the caps are replaced by a note, never sent.
@@ -41,8 +42,7 @@ nonisolated struct GlobalChatDiff: Codable, Sendable, Equatable {
     }
 
     /// The editor keeps its original target even if the terminal changes folders while it is open.
-    struct CommentDraft: Identifiable {
-        let id = UUID()
+    @MainActor @Observable final class CommentDraft: Identifiable {
         private let workspaceID: UUID
         private let surfaceID: UUID
         private let worktree: String?
@@ -166,9 +166,7 @@ struct GlobalChatDiffView: View {
             actionState = .ready
             response = result
         }
-        .sheet(item: $draft) { _ in
-            if let draft = Binding($draft) { commentSheet(draft) }
-        }
+        .sheet(item: $draft) { draft in commentSheet(draft) }
         .confirmationDialog(
             String(localized: "global.diff.revert.title", defaultValue: "Revert this file?"),
             isPresented: Binding(get: { revertAsk != nil }, set: { if !$0 { revertAsk = nil } }),
@@ -219,15 +217,16 @@ struct GlobalChatDiffView: View {
         }
     }
 
-    private func commentSheet(_ editor: Binding<GlobalChatDiff.CommentDraft>) -> some View {
-        let draft = editor.wrappedValue
+    private func commentSheet(_ draft: GlobalChatDiff.CommentDraft) -> some View {
+        // The text field can read its binding during dismissal, after the sheet item clears.
+        @Bindable var editor = draft
         let target: GlobalChatDiff? = if case let .diff(diff) = response, draft.matches(diff) { diff } else { nil }
         return NavigationStack {
             Form {
                 Section {
                     TextField(
                         String(localized: "global.diff.comment.placeholder", defaultValue: "What should change here?"),
-                        text: editor.text, axis: .vertical
+                        text: $editor.text, axis: .vertical
                     )
                     .lineLimit(3...8)
                     .disabled(working)

@@ -7,12 +7,13 @@ import XCTest
 #endif
 
 final class CompanionWorkspaceServiceTests: XCTestCase {
+    @MainActor
     func testPhoneCommentDraftCannotMoveWithAReloadedDiff() throws {
         let file = GlobalChatDiff.File(path: "a.txt", oldPath: nil, status: .modified, additions: 1, deletions: 0, hunks: [])
         let original = GlobalChatDiff(
             workspaceID: UUID(), surfaceID: UUID(), files: [file], omittedFiles: 0, worktree: "first"
         )
-        var draft = GlobalChatDiff.CommentDraft(diff: original, path: file.path, line: 2)
+        let draft = GlobalChatDiff.CommentDraft(diff: original, path: file.path, line: 2)
         draft.text = "  Keep this comment  "
         var moved = original
         moved.worktree = "second"
