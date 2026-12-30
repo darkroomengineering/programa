@@ -365,46 +365,72 @@ public final class UltronTaskQueueStore: @unchecked Sendable {
     ) -> [UltronTaskRecord] {
         queue.sync {
             guard let db else { return [] }
-            let clampedLimit = max(1, limit)
+            let clampedLimit = max(1, min(limit, Int(Int32.max)))
 
-            var clauses: [String] = []
-            if state != nil { clauses.append("state = ?") }
-            if seatName != nil { clauses.append("seat_name = ?") }
+            func read(_ sql: String, window: Int32? = nil) -> [UltronTaskRecord] {
+                var stmt: OpaquePointer?
+                guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+                    return []
+                }
+                defer { sqlite3_finalize(stmt) }
+
+                var idx: Int32 = 1
+                if let state {
+                    bindText(stmt, index: idx, value: state.rawValue)
+                    idx += 1
+                }
+                if let seatName {
+                    bindText(stmt, index: idx, value: seatName)
+                    idx += 1
+                }
+                sqlite3_bind_int(stmt, idx, Int32(clampedLimit))
+                if let window { sqlite3_bind_int(stmt, idx + 1, window) }
+
+                var records: [UltronTaskRecord] = []
+                while sqlite3_step(stmt) == SQLITE_ROW {
+                    if let record = readTaskRow(stmt) {
+                        records.append(record)
+                    }
+                }
+                return records
+            }
 
             var sql = """
                 SELECT id, title, repository, prompt, provider, seat_name, rig_name,
                        workspace_id, surface_id, state, status_detail, created_at, updated_at, links_json
                 FROM ultron_tasks
                 """
+            if state != nil, seatName == nil, clampedLimit <= 500 {
+                // Only probe recent tasks when sorting the matching state would touch at
+                // least as many rows. Exclude the entire cutoff timestamp so a tie never
+                // straddles the window. A missing index or incomplete page falls through.
+                let window = min(clampedLimit * 32, 4096)
+                let recent = read("""
+                    WITH candidates AS MATERIALIZED (
+                        SELECT rowid FROM ultron_tasks INDEXED BY idx_ultron_tasks_updated_at
+                        WHERE state = ?1 AND updated_at > CASE WHEN EXISTS (
+                            SELECT 1 FROM ultron_tasks INDEXED BY idx_ultron_tasks_state
+                            WHERE state = ?1 LIMIT 1 OFFSET ?3 - 1
+                        ) THEN (
+                            SELECT updated_at FROM ultron_tasks
+                            ORDER BY updated_at DESC LIMIT 1 OFFSET ?3
+                        ) END
+                        ORDER BY updated_at DESC, rowid LIMIT ?2
+                    )
+                    \(sql)
+                    WHERE rowid IN candidates AND (SELECT count(*) FROM candidates) = ?2
+                    ORDER BY updated_at DESC, rowid
+                    """, window: Int32(window))
+                if recent.count == clampedLimit { return recent }
+            }
+
+            var clauses: [String] = []
+            if state != nil { clauses.append("state = ?") }
+            if seatName != nil { clauses.append("seat_name = ?") }
             if !clauses.isEmpty {
                 sql += " WHERE " + clauses.joined(separator: " AND ")
             }
-            sql += " ORDER BY updated_at DESC LIMIT ?"
-
-            var stmt: OpaquePointer?
-            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
-                return []
-            }
-            defer { sqlite3_finalize(stmt) }
-
-            var idx: Int32 = 1
-            if let state {
-                bindText(stmt, index: idx, value: state.rawValue)
-                idx += 1
-            }
-            if let seatName {
-                bindText(stmt, index: idx, value: seatName)
-                idx += 1
-            }
-            sqlite3_bind_int(stmt, idx, Int32(clampedLimit))
-
-            var records: [UltronTaskRecord] = []
-            while sqlite3_step(stmt) == SQLITE_ROW {
-                if let record = readTaskRow(stmt) {
-                    records.append(record)
-                }
-            }
-            return records
+            return read(sql + " ORDER BY updated_at DESC LIMIT ?")
         }
     }
 
