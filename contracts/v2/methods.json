@@ -4316,6 +4316,7 @@
         "agent_awaiting_approval",
         "invalid_params",
         "not_found",
+        "terminal_locked",
         "unavailable"
       ],
       "focus_intent": false,
@@ -4325,6 +4326,9 @@
         "properties": {
           "preamble": {
             "type": "string"
+          },
+          "protect_password_prompt": {
+            "type": "boolean"
           },
           "surface_id": {
             "format": "surface:N",
@@ -5187,6 +5191,7 @@
         "internal_error",
         "invalid_params",
         "not_found",
+        "terminal_locked",
         "unavailable"
       ],
       "focus_intent": false,
@@ -5196,6 +5201,9 @@
         "properties": {
           "lines": {
             "type": "integer"
+          },
+          "protect_password_prompt": {
+            "type": "boolean"
           },
           "scrollback": {
             "type": "boolean"
@@ -5754,6 +5762,7 @@
         "draft_in_progress",
         "invalid_params",
         "not_found",
+        "terminal_locked",
         "unavailable"
       ],
       "focus_intent": false,
@@ -5769,6 +5778,9 @@
           },
           "key": {
             "type": "string"
+          },
+          "protect_password_prompt": {
+            "type": "boolean"
           },
           "surface_id": {
             "format": "surface:N",
@@ -5806,6 +5818,7 @@
         "draft_in_progress",
         "invalid_params",
         "not_found",
+        "terminal_locked",
         "unavailable"
       ],
       "focus_intent": false,
@@ -5817,6 +5830,9 @@
             "type": "boolean"
           },
           "force": {
+            "type": "boolean"
+          },
+          "protect_password_prompt": {
             "type": "boolean"
           },
           "surface_id": {
@@ -5858,6 +5874,7 @@
         "draft_in_progress",
         "invalid_params",
         "not_found",
+        "terminal_locked",
         "unavailable"
       ],
       "focus_intent": false,
@@ -5869,6 +5886,9 @@
             "type": "boolean"
           },
           "force": {
+            "type": "boolean"
+          },
+          "protect_password_prompt": {
             "type": "boolean"
           },
           "surface_id": {
@@ -5998,6 +6018,7 @@
         "internal_error",
         "invalid_params",
         "not_found",
+        "terminal_locked",
         "timeout",
         "unavailable"
       ],
@@ -6020,6 +6041,9 @@
           },
           "program_state": {
             "type": "string"
+          },
+          "protect_password_prompt": {
+            "type": "boolean"
           },
           "surface_id": {
             "format": "surface:N",
