@@ -20,6 +20,8 @@ final class TerminalStreamGateTests: XCTestCase {
         XCTAssertEqual(gate(Mode(readsLines: false, echoes: false)), .open)
         XCTAssertEqual(gate(Mode(readsLines: false, echoes: true)), .open)
         XCTAssertEqual(gate(nil), .open)
+        XCTAssertNil(TerminalStreamGate.evaluateIfAvailable(isSigningIn: false, lineMode: nil))
+        XCTAssertEqual(TerminalStreamGate.evaluateIfAvailable(isSigningIn: true, lineMode: nil), .held(.authPrompt))
     }
 
     func testASignInHoldsWhateverTheLineMode() {
