@@ -73,8 +73,9 @@ internal sealed class GlobalChatController
 
     internal enum Delivery { Started, Sent, Stale }
 
-    /// <summary>One atomic history file, at most 32 MiB.</summary>
+    /// <summary>One atomic history file, at most 32 MiB; a save that would be larger leaves out the oldest messages.</summary>
     internal const int MaximumHistoryBytes = 32 * 1024 * 1024;
+    internal int HistoryLimit { get; init; } = MaximumHistoryBytes;
     internal const int MaximumPromptBytes = 16 * 1024;
     internal const int MaximumHandoffBytes = 4_000;
 
@@ -93,6 +94,9 @@ internal sealed class GlobalChatController
     private Guid? _running;
     private GlobalChatIssue? _issue;
     private bool _storageFailed;
+    /// <summary>The first message in <see cref="_history"/> since a save failed, or null when the file has them all.
+    /// It and everything after it are never left out to make room.</summary>
+    private Guid? _firstUnsaved;
     private long _lastRuntimeEvent;
     private GlobalChatAction? _pendingAction;
     /// <summary>The task card the last turn offered, until the owner starts or cancels it or a new turn begins.</summary>
@@ -306,8 +310,9 @@ internal sealed class GlobalChatController
     private void NoteUsageLimitOutcome(string text, Guid workspaceId, Guid surfaceId)
     {
         var updated = _history.Copy();
-        updated.Messages.Add(new GlobalChatMessage(Guid.NewGuid(), GlobalChatRole.Assistant, text, DateTimeOffset.UtcNow, _history.Provider, workspaceId, surfaceId));
-        if (!Store(updated)) _issue = GlobalChatIssue.Storage;
+        var note = new GlobalChatMessage(Guid.NewGuid(), GlobalChatRole.Assistant, text, DateTimeOffset.UtcNow, _history.Provider, workspaceId, surfaceId);
+        updated.Messages.Add(note);
+        if (!Store(updated, keeping: note.Id)) _issue = GlobalChatIssue.Storage;
         Changed?.Invoke();
     }
 
@@ -319,7 +324,7 @@ internal sealed class GlobalChatController
             var updated = _history.Copy();
             updated.Messages.Add(new GlobalChatMessage(sent.Id, GlobalChatRole.Activity, sent.Text, DateTimeOffset.UtcNow,
                 WorkspaceId: sent.WorkspaceId, SurfaceId: sent.SurfaceId));
-            if (!Store(updated)) _issue = GlobalChatIssue.Storage;
+            if (!Store(updated, keeping: sent.Id)) _issue = GlobalChatIssue.Storage;
         }, globalAccess, AllowsTyping);
         return choice == GlobalChatShips.Choice.Stale ? new GlobalChatResponse.Failure(GlobalChatIssue.Stale) : new GlobalChatResponse.Snapshot(Snapshot());
     }
@@ -469,9 +474,10 @@ internal sealed class GlobalChatController
     private void PostTaskMessage(string text, Guid? workspaceId = null, Guid? surfaceId = null) => _post(() =>
     {
         var updated = _history.Copy();
-        updated.Messages.Add(new GlobalChatMessage(Guid.NewGuid(), GlobalChatRole.Assistant, Utf8Text.Bounded(text, 8_000), DateTimeOffset.UtcNow,
-            WorkspaceId: workspaceId, SurfaceId: surfaceId));
-        if (!Store(updated) && _running is null) _issue = GlobalChatIssue.Storage;
+        var note = new GlobalChatMessage(Guid.NewGuid(), GlobalChatRole.Assistant, Utf8Text.Bounded(text, 8_000), DateTimeOffset.UtcNow,
+            WorkspaceId: workspaceId, SurfaceId: surfaceId);
+        updated.Messages.Add(note);
+        if (!Store(updated, keeping: note.Id) && _running is null) _issue = GlobalChatIssue.Storage;
         Changed?.Invoke();
     });
 
@@ -615,7 +621,7 @@ internal sealed class GlobalChatController
             : answer?.Task is not null && task is null ? GlobalChatIssue.Invalid : null;
         _pendingTask = task;
         _running = null;
-        _issue = Store(updated) ? issue : GlobalChatIssue.Storage;
+        _issue = Store(updated, keeping: id) ? issue : GlobalChatIssue.Storage;
         Changed?.Invoke();
     }
 
@@ -737,35 +743,77 @@ internal sealed class GlobalChatController
         return updated;
     }
 
-    private bool Store(History state)
+    /// <summary>Writes what a failed save left in memory, as the app quits.</summary>
+    internal void SaveUnsaved()
     {
+        if (_firstUnsaved is not null) Store(_history);
+    }
+
+    /// <summary>Saves <paramref name="state"/> and makes it the conversation. When the save fails nothing changes, unless
+    /// <paramref name="keeping"/> names a message that must not be lost: the state then stays in memory, and every later
+    /// save carries it until one succeeds.</summary>
+    private bool Store(History state, Guid? keeping = null)
+    {
+        // A history that could not be read is still on disk; saving would replace it with an empty conversation.
+        if (_storageFailed) return false;
         var updated = state.Copy();
         if (updated.Events.Count > 200) updated.Events = updated.Events.TakeLast(200).ToList();
         if (updated.Operations.Count > 1_024) updated.Operations = updated.Operations.TakeLast(1_024).ToList();
         var retained = updated.Operations.ToHashSet();
         updated.Deliveries = updated.Deliveries.Where(pair => retained.Contains(pair.Key)).ToDictionary();
+        bool Failed()
+        {
+            if (keeping is null) return false;
+            _firstUnsaved ??= keeping;
+            _history = updated;
+            return false;
+        }
         string? staged = null;
         try
         {
             PrepareStorage();
-            var encoded = JsonSerializer.SerializeToUtf8Bytes(updated, GlobalChatJson.Options);
-            if (encoded.Length > MaximumHistoryBytes) return false;
+            if (Encoded(updated, _firstUnsaved ?? keeping) is not { } encoded) return Failed();
             staged = Path.Combine(_directory, Guid.NewGuid().ToString("N"));
             File.WriteAllBytes(staged, encoded);
             if (File.Exists(_historyFile)) ValidateHistoryFile();
             File.Move(staged, _historyFile, overwrite: true);
             staged = null;
             _history = updated;
+            if (_firstUnsaved is not null && _issue == GlobalChatIssue.Storage) _issue = null;
+            _firstUnsaved = null;
             return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            return false;
+            return Failed();
         }
         finally
         {
             if (staged is not null) try { File.Delete(staged); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
+    }
+
+    /// <summary>The history as JSON within the limit, after removing its oldest messages as needed. The latest message,
+    /// everything from an unanswered turn on and everything from <paramref name="keeping"/> on stay: null when those
+    /// alone do not fit.</summary>
+    private byte[]? Encoded(History history, Guid? keeping)
+    {
+        var encoded = JsonSerializer.SerializeToUtf8Bytes(history, GlobalChatJson.Options);
+        while (encoded.Length > HistoryLimit)
+        {
+            var kept = history.Messages.FindIndex(message => message.Id == keeping || message.Id == history.InterruptedTurn);
+            if (kept < 0) kept = history.Messages.Count - 1;
+            var excess = encoded.Length - HistoryLimit;
+            var cut = 0;
+            for (; cut < kept && excess > 0; cut++)
+                excess -= JsonSerializer.SerializeToUtf8Bytes(history.Messages[cut], GlobalChatJson.Options).Length + 1;
+            if (cut == 0) return null;
+            // Without its mark, Clear hides nothing, and every message left came after it.
+            if (history.Messages.FindIndex(0, cut, message => message.Id == history.ClearedThrough) >= 0) history.ClearedThrough = null;
+            history.Messages.RemoveRange(0, cut);
+            encoded = JsonSerializer.SerializeToUtf8Bytes(history, GlobalChatJson.Options);
+        }
+        return encoded;
     }
 
     /// <summary>The folder is created when missing and must be a plain folder, not a link or junction
