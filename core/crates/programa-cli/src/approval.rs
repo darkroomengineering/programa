@@ -40,8 +40,12 @@ pub fn describe(request: &Value) -> Option<String> {
         .iter()
         .any(|name| lower.contains(name));
     if let Some(command) = command.filter(|_| runs) {
-        let command = truncate(command.trim(), COMMAND_LENGTH);
-        let shown = single_line(&redact(&command));
+        // The part past the display limit can identify a secret in the first word.
+        if command.chars().nth(COMMAND_LENGTH).is_some() {
+            return Some(format!("{RUN_PREFIX}<token> …"));
+        }
+        let command = command.trim();
+        let shown = single_line(&redact(command));
         let omits = input.as_object().is_some_and(|input| {
             input
                 .keys()
@@ -49,8 +53,8 @@ pub fn describe(request: &Value) -> Option<String> {
         });
         let unfaithful = shown != command
             || argv.is_some_and(|parts| parts.iter().any(|part| part.contains('\'')))
-            || reads_secret_elsewhere(&command)
-            || can_read_as_another_command(&command)
+            || reads_secret_elsewhere(command)
+            || can_read_as_another_command(command)
             || omits;
         let text = format!("{RUN_PREFIX}{shown}{}", if unfaithful { " …" } else { "" });
         return Some(truncate(&text, COMMAND_LENGTH));
@@ -126,6 +130,12 @@ mod tests {
             "swift test --filter TerminalNotificationStoreTests/testAnApprovalBannerNamesNoPath",
             "cargo test auth::tests::login",
             "docker run --user 1000:1000 alpine:3.20",
+            "docker login registry.example.com",
+            "gh auth login --web",
+            "http example.com/items",
+            "az login --tenant example",
+            "helm registry logout registry.example.com",
+            "heroku config -a demo",
             "sudo pacman -S foo",
             "arp -a 00:1a:2b:3c:4d:5e",
             "ssh -p 2222 host ls",
@@ -288,9 +298,20 @@ mod tests {
                 "{command} became {shown}"
             );
         }
-        let long = bash(&"ls ".repeat(400));
+        let long = bash(&"ls ".repeat(300));
         assert_eq!(long.chars().count(), 900);
         assert!(long.ends_with('…'));
+        let oversized = "ls ".repeat(400);
+        for input in [
+            json!({"command": oversized}),
+            json!({"cmd": oversized}),
+            json!({"command": ["echo", oversized]}),
+        ] {
+            assert_eq!(
+                describe(&json!({"tool_name": "Bash", "tool_input": input})).unwrap(),
+                "Permission to run: <token> …"
+            );
+        }
     }
 
     #[test]
