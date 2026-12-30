@@ -47,7 +47,6 @@ final class ApprovalBannerTextTests: XCTestCase {
             "open \"/Users/me/My Files/plan.pdf\" -g": "open <path> -g",
             "open '/Users/me/My Files/plan.pdf' -g": "open <path> -g",
             #"open /Users/me/My\ Files/plan.pdf -g"#: "open <path> -g",
-            "open \"/Users/me/My Files/cut…": "open <path>",
             "git show HEAD~1": "git show HEAD~1",
             "swift build": "swift build",
         ]
@@ -77,6 +76,13 @@ final class ApprovalBannerTextTests: XCTestCase {
         XCTAssertEqual(banner("It's ready. Version 3.2", kind: nil), "It's ready. Version 3.2")
     }
 
+    func testAnIncompletePreviewCannotExposeTheStartOfAPipeline() {
+        let cut = "Permission to run: open \"/Users/me/My Files/cut…"
+        XCTAssertEqual(ApprovalBannerText.hidingPaths(cut), "Permission to run: open <path>")
+        XCTAssertEqual(banner(cut), "…")
+        XCTAssertEqual(banner("echo hunter2 | … (Yes, No)", kind: .question), "…")
+    }
+
     func testTerminalOutputKeepsAttributionAndInAppContext() {
         let notification = TerminalNotification(
             id: UUID(), tabId: UUID(), surfaceId: UUID(), title: "Payroll.pdf",
@@ -84,11 +90,19 @@ final class ApprovalBannerTextTests: XCTestCase {
             body: "Built src/app with TOKEN=hunter2", createdAt: Date(), isRead: false, promptKind: nil
         )
         XCTAssertEqual(notification.bannerText(notification.title), "<path>")
-        XCTAssertEqual(notification.bannerText(notification.subtitle),
+        XCTAssertEqual(notification.bannerSubtitle,
                        TerminalNotificationStore.terminalOutputSubtitle(tabTitle: "<path>"))
         XCTAssertEqual(notification.bannerText(notification.body), "Built <path> with TOKEN=<token>")
         XCTAssertEqual(notification.title, "Payroll.pdf")
         XCTAssertEqual(notification.body, "Built src/app with TOKEN=hunter2")
+        let title = "echo hunter2 | gh auth login --with-token"
+        let output = TerminalNotification(
+            id: UUID(), tabId: UUID(), surfaceId: nil, title: "Build",
+            subtitle: TerminalNotificationStore.terminalOutputSubtitle(tabTitle: title),
+            body: "Finished", createdAt: Date(), isRead: false
+        )
+        XCTAssertEqual(output.bannerSubtitle, TerminalNotificationStore.terminalOutputSubtitle(tabTitle: "<token>"))
+        XCTAssertEqual(output.subtitle, TerminalNotificationStore.terminalOutputSubtitle(tabTitle: title))
     }
 }
 

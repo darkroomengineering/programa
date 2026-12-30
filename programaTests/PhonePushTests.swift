@@ -68,6 +68,7 @@ final class PhonePushTests: XCTestCase {
         XCTAssertEqual(PhonePushText.body(for: prompt), "Open … or … now?")
         XCTAssertEqual(prompt.text, "Open Payroll.pdf or 'My Records/.env' now?")
         XCTAssertEqual(PhonePushText.summary("Run with TOKEN=hunter2 then quit"), "Run with … then quit")
+        XCTAssertEqual(PhonePushText.summary("echo hunter2 | … (Yes, No)"), "…")
         let secret = "sk-abcdefghijklmn"
         let request = GlobalChatPrompt(id: UUID(), kind: .permission, text: "", request: ApprovalRequest(tool: secret))
         XCTAssertFalse(PhonePushText.body(for: request).contains(secret))
