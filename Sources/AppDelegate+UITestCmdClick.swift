@@ -61,6 +61,8 @@ extension AppDelegate {
         let resolvedDisplayMode = (displayMode == "raw") ? "raw" : "escaped"
         let resolvedLineFormat: String
         switch lineFormat {
+        case "osc8", "blockedOsc8":
+            resolvedLineFormat = lineFormat == "osc8" ? "osc8" : "blockedOsc8"
         case "log":
             resolvedLineFormat = "log"
         case "alt_screen_log":
@@ -80,6 +82,12 @@ extension AppDelegate {
         let displayToken: String
         let shellCommand: String
         switch resolvedLineFormat {
+        case "osc8", "blockedOsc8":
+            let blocked = resolvedLineFormat == "blockedOsc8"
+            displayToken = blocked ? resolvedFileName : "OpenNotes"
+            let uri = singleQuotedShellLiteral(blocked ? "data:text/plain,notes" : expectedFileURL.absoluteString)
+            let label = singleQuotedShellLiteral(displayToken)
+            shellCommand = "clear\rfor i in $(seq 1 48); do printf '\\033]8;;%s\\007%s\\033]8;;\\007\\n' '\(uri)' '\(label)'; done\r"
         case "log":
             displayToken = resolvedFileName
             let blockLine = "\(linePrefix)\(resolvedFileName)"
@@ -403,7 +411,9 @@ extension AppDelegate {
 
                 let result = terminalPanel.hostedView.debugSimulateCommandClick(at: hitPoint)
                 payload["lastCommandResult"] = result
-                if let openedPath = result["openedPath"] as? String {
+                if resolvedLineFormat == "osc8" {
+                    payload["lastCommandSucceeded"] = result["releaseConsumed"]
+                } else if let openedPath = result["openedPath"] as? String {
                     payload["lastCommandOpenedPath"] = openedPath
                     payload["lastCommandSucceeded"] = "1"
                 } else if let error = result["error"] as? String {
@@ -478,6 +488,30 @@ extension AppDelegate {
                     setupError: "Timed out waiting for terminal cmd-click setup. text=\(textSnapshot)",
                     additionalPayload: timeoutPayload
                 )
+                resolved = true
+                cleanup()
+                return
+            }
+
+            // After a link click, observe the next request without refocusing the terminal.
+            if (resolvedLineFormat == "osc8" || resolvedLineFormat == "blockedOsc8"), lastHandledCommandID != nil {
+                guard let commandPath, let command = loadCommand(at: commandPath),
+                      command["action"] as? String == "panel_state",
+                      let commandID = command["id"] as? String,
+                      let workspace, let focusedID = workspace.focusedPanelId,
+                      let focusedPane = workspace.paneId(forPanelId: focusedID) else { return }
+                let markdown = workspace.panels.values.compactMap { $0 as? MarkdownPanel }
+                let otherPaneTerminals = workspace.panels.values.compactMap { panel -> String? in
+                    guard panel is TerminalPanel, let pane = workspace.paneId(forPanelId: panel.id),
+                          pane != focusedPane else { return nil }
+                    return panel.id.uuidString
+                }
+                writeTerminalCmdClickUITestData(at: manifestPath, updates: [
+                    "lastCommandId": commandID,
+                    "markdownPaths": markdown.map(\.filePath),
+                    "focusedMarkdownPath": (workspace.panels[focusedID] as? MarkdownPanel)?.filePath ?? "",
+                    "otherPaneTerminalIds": otherPaneTerminals
+                ])
                 resolved = true
                 cleanup()
                 return

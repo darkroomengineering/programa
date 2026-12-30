@@ -1991,6 +1991,39 @@ class GhosttyApp {
         )
     }
 
+    enum TerminalLink {
+        case rejected
+        case resolved(URL, tabId: UUID?, surfaceId: UUID?, allowsPathFallback: Bool)
+
+        var allowsPathFallback: Bool {
+            guard case let .resolved(_, _, _, allowed) = self else { return false }
+            return allowed
+        }
+
+        @MainActor func open() {
+            guard case let .resolved(url, tabId, surfaceId, _) = self else { return }
+            if !PanelFileRouter.open(url, origin: .terminal, workspaceId: tabId, sourcePanelId: surfaceId) {
+                ExternalOpenPolicy.open(url)
+            }
+        }
+    }
+
+    // Ghostty calls OPEN_URL with the renderer locked. Focusing a new panel
+    // takes that same lock, so let the releasing view open the link on return.
+    @MainActor private static var mouseRelease: (surfaceId: UUID, link: TerminalLink?)?
+
+    @MainActor static func captureLinkOnRelease(
+        surfaceId: UUID?,
+        _ release: () -> Bool
+    ) -> (consumed: Bool, link: TerminalLink?) {
+        guard let surfaceId else { return (release(), nil) }
+        let previous = mouseRelease
+        mouseRelease = (surfaceId, nil)
+        defer { mouseRelease = previous }
+        let consumed = release()
+        return (consumed, mouseRelease?.link)
+    }
+
     private func performOnMain<T>(_ work: @MainActor () -> T) -> T {
         if Thread.isMainThread {
             return MainActor.assumeIsolated { work() }
@@ -2738,20 +2771,25 @@ class GhosttyApp {
             #if DEBUG
             dlog("link.openURL raw=\(urlString)")
             #endif
-            guard let target = resolveTerminalOpenURLTarget(urlString) else {
-                #if DEBUG
-                dlog("link.openURL resolve failed, returning false")
-                #endif
-                return false
+            let link: TerminalLink
+            if let target = resolveTerminalOpenURLTarget(urlString) {
+                let plainPath = openUrl.kind != GHOSTTY_ACTION_OPEN_URL_KIND_OSC8 &&
+                    (target.url.isFileURL || URL(string: urlString)?.scheme == nil)
+                link = .resolved(target.url, tabId: callbackTabId, surfaceId: callbackSurfaceId, allowsPathFallback: plainPath)
+            } else {
+                // Claim rejected links too. Their labels are not a second open request.
+                link = .rejected
             }
-            return performOnMain {
-                PanelFileRouter.open(
-                    target.url,
-                    origin: .terminal,
-                    workspaceId: callbackTabId,
-                    sourcePanelId: callbackSurfaceId
-                ) || ExternalOpenPolicy.open(target.url)
+            if Thread.isMainThread, let callbackSurfaceId {
+                let captured = MainActor.assumeIsolated {
+                    guard Self.mouseRelease?.surfaceId == callbackSurfaceId else { return false }
+                    Self.mouseRelease?.link = link
+                    return true
+                }
+                if captured { return true }
             }
+            DispatchQueue.main.async { link.open() }
+            return true
         default:
             return false
         }

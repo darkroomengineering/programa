@@ -104,8 +104,10 @@ extension GhosttyNSView {
         #endif
         guard let surface = surface else { return }
         let point = convert(event.locationInWindow, from: nil)
-        let consumed = ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, modsFromEvent(event))
-        _ = handleCommandClickRelease(at: point, modifierFlags: event.modifierFlags, ghosttyConsumed: consumed)
+        let release = GhosttyApp.captureLinkOnRelease(surfaceId: terminalSurface?.id) {
+            ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, modsFromEvent(event))
+        }
+        handleCommandClickRelease(at: point, modifierFlags: event.modifierFlags, release: release)
     }
 
     private func resolveWordUnderCursorPath(at point: NSPoint? = nil) -> WordPathResolution? {
@@ -420,6 +422,22 @@ extension GhosttyNSView {
     private func handleCommandClickRelease(
         at point: NSPoint,
         modifierFlags: NSEvent.ModifierFlags,
+        release: (consumed: Bool, link: GhosttyApp.TerminalLink?)
+    ) -> WordPathResolution? {
+        // An OSC 8 label can name an unrelated file. Only plain paths need
+        // the snapshot fallback for spaces and editor routing.
+        if let link = release.link, !link.allowsPathFallback {
+            link.open()
+            return nil
+        }
+        let resolved = openCommandClickPath(at: point, modifierFlags: modifierFlags, ghosttyConsumed: release.consumed)
+        if resolved == nil { release.link?.open() }
+        return resolved
+    }
+
+    private func openCommandClickPath(
+        at point: NSPoint,
+        modifierFlags: NSEvent.ModifierFlags,
         ghosttyConsumed: Bool
     ) -> WordPathResolution? {
         guard let surface else { return nil }
@@ -647,17 +665,19 @@ extension GhosttyNSView {
         window?.makeFirstResponder(self)
         ghostty_surface_mouse_pos(surface, clampedPoint.x, bounds.height - clampedPoint.y, mods)
         let pressHandled = ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, mods)
-        let releaseConsumed = ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, mods)
+        let release = GhosttyApp.captureLinkOnRelease(surfaceId: terminalSurface?.id) {
+            ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, mods)
+        }
         let selectionActive = ghostty_surface_has_selection(surface)
         let resolution = handleCommandClickRelease(
             at: clampedPoint,
             modifierFlags: flags,
-            ghosttyConsumed: releaseConsumed
+            release: release
         )
 
         var payload: [String: Any] = [
             "pressHandled": pressHandled ? "1" : "0",
-            "releaseConsumed": releaseConsumed ? "1" : "0",
+            "releaseConsumed": release.consumed ? "1" : "0",
             "selectionActive": selectionActive ? "1" : "0",
         ]
         if let resolution {
