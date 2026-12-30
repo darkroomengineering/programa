@@ -1432,10 +1432,9 @@ extension ProgramaCLI {
         case "file_path":
             return compactClaudeHookStringValue(rawValue, maxLength: 240, keepSuffix: true)
         case "command":
-            // Kept as sent, only capped: an approval's Allow trusts the command text, and
-            // `describePermissionRequest` marks one whose one-line form differs as cut off.
+            // The rest of a long command may reveal that its prefix contains a credential.
             guard let raw = rawValue as? String, !raw.allSatisfy(\.isWhitespace) else { return nil }
-            return truncate(raw, maxLength: 900)
+            return raw.prefix(901).count > 900 ? "<token> …" : raw
         case "pattern", "query":
             return compactClaudeHookStringValue(rawValue, maxLength: 120)
         case "description":

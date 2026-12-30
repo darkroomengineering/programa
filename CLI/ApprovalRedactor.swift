@@ -5,6 +5,10 @@ import Foundation
 /// key: when unsure, it hides. A list of shapes is never complete: a short password no rule names still shows.
 enum ApprovalRedactor {
     static func redact(_ text: String) -> String {
+        // The input may come from any upstream command, a continuation or a here-document.
+        if text.contains("\\\n") || text.contains("\\\r\n") || readsSecretElsewhere(text) {
+            return "<token>"
+        }
         let named = patterns.reduce(text) {
             $0.replacingOccurrences(of: $1.pattern, with: $1.replacement, options: .regularExpression)
         }
@@ -23,12 +27,28 @@ enum ApprovalRedactor {
     /// What can close a name before its `=` or `:`, as in `env["TOKEN"] =`.
     private static let nameEnd = #"[\\"'\])]*\s*"#
 
-    /// `sudo` told to read the password from its input.
-    private static let sudoStdin = #"\bsudo\s+(?:-[A-Za-z-]+(?:(?:=|\s+)[^\s-]\S*)?\s+)*?(?:-[A-Za-z]*S|--stdin)(?![\w-])"#
+    /// `sudo` told to read the password from its input. An option's value, such as a prompt, may be quoted.
+    private static let sudoStdin =
+        #"\bsudo\s+(?:-[A-Za-z-]+(?:(?:=|\s+)(?!-)\#(shellWord)|(?=["'])\#(shellWord))?\s+)*?(?:-[A-RT-Za-z]*S[A-Za-z]*|--stdin)(?![\w-])"#
+
+    /// A command that reads a secret from its input: `sudo`, a `--password-stdin` style flag, `gh auth login
+    /// --with-token`, `passwd --stdin` or `chpasswd`.
+    private static let secretReader =
+        #"(?:\#(sudoStdin)|--(?:(?:password|passwd|token|secret)-stdin|with-token)(?![\w-])"#
+        + #"|\bpasswd\s[^|;&\n]*?--stdin(?![\w-])|(?<![\w.-])chpasswd(?![\w./-]))"#
+
+    /// The arguments before a flag of the same command. A `|`, `;` or `&` inside quotes does not end the command.
+    private static let sameCommand = #"(?:"(?:[^"\\]|\\[\s\S])*+(?:"|\z)|'[^']*+(?:'|\z)|\\[\s\S]|[^|;&"'\\\s]++|\h)*?"#
+
+    /// Tools whose short flag takes a secret, up to where the secret starts.
+    private static let shortFlag =
+        #"\b(?:(?:mysql\w*|mariadb\w*|mongo\w*|sqlcmd|cqlsh|ldap\w+|sshpass|redis-cli|7z\w*|altool|security"#
+        + #"|(?:docker|podman|az|helm\h+registry)\h+login)\h(?:\#(sameCommand)\h)?-[pPabw][=\h]*"#
+        + #"|(?:zip|unzip)\h(?:\#(sameCommand)\h)?-[A-Za-z]*P\h*|lftp\h(?:\#(sameCommand)\h)?-u\h*)"#
 
     /// Whether `text` hands a tool a secret from a place no pattern can point at, such as `cat file | sudo -S`.
     static func readsSecretElsewhere(_ text: String) -> Bool {
-        text.range(of: sudoStdin, options: .regularExpression) != nil
+        text.range(of: secretReader, options: .regularExpression) != nil
     }
 
     private static let patterns: [(pattern: String, replacement: String)] = [
@@ -40,11 +60,9 @@ enum ApprovalRedactor {
         // A header's whole value, up to the quote that ends it.
         (#"(?i)\b((?:authorization|cookie)"# + nameEnd + #"[:=,]\s*[\\"']*)[^\s"'](?:[^"'\r\n]|["'](?=["'$\w]))*"#, "$1<token>"),
         (#"(?i)\b(bearer[\s:=]+["']*)[^\s"']+"#, "$1<token>"),
-        // echo value | sudo -S, and sudo -S <<< value.
-        (#"((?:echo|printf)\s+)[^|]+(\|\s*"# + sudoStdin + ")", "$1<token> $2"),
-        ("(" + sudoStdin + #"[^|;&]*?<<<\s*)"# + shellWord, "$1<token>"),
         // Commands that store secrets: the rest goes, since the names say nothing.
-        (#"(?i)(\bsecrets?\s+set\s+|--from-literal[=\s]+)(?:"# + shellWord + #"|\s)+"#, "$1<token>"),
+        (#"(?i)(\bsecrets?\s+set\s+|--from-literal[=\s]+|\bheroku\s(?:\#(sameCommand)\s)?config[: ](?:set|add)\s+)(?:\#(shellWord)|\s)+"#,
+         "$1<token>"),
         // --password value, --api-key value, -token value.
         (#"(?i)(?<![\w-])(--?[\w-]*"# + secretName + #"[\w-]*+\s+)(?!--)"# + shellWord, "$1<token>"),
         // TOKEN=value and ?key=value, also percent-encoded; inside quotes the value may hold spaces.
@@ -53,17 +71,18 @@ enum ApprovalRedactor {
         // "password": "value", X-Api-Key: value and ["--password", "value"].
         (#"(?i)(?<![\w.-])([\w.-]*"# + secretName + #"[\w.-]*+"# + nameEnd + #"(?::(?!:)|%(?:25)*3A|(?<=["']),(?=\s*\\?["']))\s*)(?:(?=["'\\])"#
             + shellWord + #"|[^\s"'][^"'\r\n]*)"#, "$1<token>"),
-        // SQL: PASSWORD 'value' and IDENTIFIED BY 'value'.
-        (#"(?i)(\b(?:password|passwd|identified\s+by)\s+["'\\]+)[^"']*"#, "$1<token>"),
+        // SQL dialects disagree on escaped and doubled quotes. Hide the remainder.
+        (#"(?i)(\b(?:password|passwd|identified\s+(?:with\s+[\\"'`]*[\w-]+[\\"'`]*\s+)?(?:by|as))\s+)["'\\][\s\S]*"#,
+         "$1<token>"),
         // aws configure set aws_secret_access_key value.
         (#"(?i)(\bset\s+(?:-\w+\s+)*[\w./:@-]*"# + secretName + #"[\w.-]*+\s+)(?!-)"# + shellWord, "$1<token>"),
         // curl -u user:secret, also joined to other flags. A numeric pair is a user and group id.
         (#"(?i)(?<!\S)((?:-[a-z]*u|--user|--proxy-user)(?:\s+|=)?)(?!\d+:\d+(?!\S)|[a-z][a-z0-9+.-]*://)"#
             + #"(?:"[^":]*:[^"]*"?|'[^':]*:[^']*'?|[^\s"':]+:\S+)"#, "$1<token>"),
+        // HTTPie's -a user:password, also joined to other flags.
+        (#"((?<![\w.-])(?:https?|xhs?)\h(?:\#(sameCommand)\h)?-[A-Za-z]*?a(?:\h+|=)?)(?!\h)\#(shellWord)"#, "$1<token>"),
         // Tools that take a secret in a short flag: the rest of the command goes, since a flag can repeat.
-        (#"\b((?:mysql\w*|mariadb\w*|mongo\w*|sqlcmd|cqlsh|ldap\w+|sshpass|redis-cli|7z\w*|altool|(?:docker|podman)\s+login|security)"#
-            + #"\s(?:[^|;&]*?\s)?-[pPabw][=\s]*|\b(?:zip|unzip)\s(?:[^|;&]*?\s)?-[A-Za-z]*P\s*|\blftp\s(?:[^|;&]*?\s)?-u\s*)(?![\s-])(?:"#
-            + shellWord + #"|\s)+"#, "$1<token>"),
+        (#"(\#(shortFlag))(?!\s)(?:\#(shellWord)|\h)+"#, "$1<token>"),
         // Bytes or groups of hex: a1:b2:c3:…. A MAC address is six bytes, so it stays.
         (#"(?i)(?<!\w)(?:(?:[0-9a-f]{2}[: ]){7,}[0-9a-f]{2}|(?:[0-9a-f]{4,8}[: ]){3,}[0-9a-f]{4,8})(?!\w)"#, "<token>"),
         // Prefixes providers put on their keys. A JWT starts with `eyJ`, which is `{"` in base64.
