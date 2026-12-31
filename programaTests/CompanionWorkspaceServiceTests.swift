@@ -278,6 +278,37 @@ final class CompanionWorkspaceServiceTests: XCTestCase {
         XCTAssertTrue(fullSnapshot.capabilities.canManagePorts)
     }
 
+    @MainActor
+    func testOpenWorkspaceRootsFollowRelinkedCheckoutsAndManagedDirectories() throws {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .resolvingSymlinksInPath().standardizedFileURL
+        let first = home.appendingPathComponent("first", isDirectory: true)
+        let second = home.appendingPathComponent("second", isDirectory: true)
+        let a = first.appendingPathComponent("src", isDirectory: true)
+        let b = second.appendingPathComponent("src", isDirectory: true)
+        try fm.createDirectory(at: a, withIntermediateDirectories: true)
+        addTeardownBlock { try? fm.removeItem(at: home) }
+        try fm.createDirectory(at: b, withIntermediateDirectories: true)
+        let checkout = home.appendingPathComponent("current")
+        let repo = MobileChatRepositoryConfiguration(id: UUID(), name: "current", checkout: checkout)
+        let workspaces = [a, b, a].map { Workspace(workingDirectory: $0.path, createInitialTerminal: false) }
+        let managed = home.appendingPathComponent("managed")
+        func roots() -> [String] {
+            CompanionWorkspaceService.openWorkspacePaths(
+                for: workspaces, repositories: [repo], homeDirectory: home, worktreesDirectory: managed
+            ).map(\.path)
+        }
+
+        try fm.createSymbolicLink(at: checkout, withDestinationURL: first)
+        XCTAssertEqual(roots(), [first.path, b.path, first.path])
+        try fm.removeItem(at: checkout)
+        try fm.createSymbolicLink(at: checkout, withDestinationURL: second)
+        XCTAssertEqual(roots(), [a.path, second.path, a.path])
+        try fm.createSymbolicLink(at: managed, withDestinationURL: second)
+        XCTAssertEqual(roots(), [a.path, a.path])
+    }
+
     func testScopeValidationBlocksHiddenAndOutsideHomePaths() throws {
         let fm = FileManager.default
         let fakeHome = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("home-\(UUID().uuidString)", isDirectory: true)
