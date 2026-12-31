@@ -41,6 +41,23 @@ final class UnifiedCmdVPasteTests: XCTestCase {
         )
     }
 
+    func testNormalizeLineEndingsPreservesBlankLinesAndControlBytes() {
+        let input = String(repeating: "\r\r\n\n\0\t\u{1B}[m\r", count: 2048)
+        let expected = String(repeating: "\n\n\n\0\t\u{1B}[m\n", count: 2048)
+        XCTAssertTrue(GhosttyPasteboardHelper.normalizeLineEndings(input).utf8.elementsEqual(expected.utf8))
+    }
+
+    func testNormalizeLineEndingsPreservesUnicodeSequences() {
+        let input = "a\u{0301}\r\n👩🏽‍💻\r\r\n🇦🇷\u{2028}⛳️\u{2029}"
+        let expected = "a\u{0301}\n👩🏽‍💻\n\n🇦🇷\n⛳️\n"
+        XCTAssertTrue(GhosttyPasteboardHelper.normalizeLineEndings(input).utf8.elementsEqual(expected.utf8))
+        let variation = "start\r\u{FE0F}end"
+        XCTAssertEqual(
+            GhosttyPasteboardHelper.normalizeLineEndings(variation),
+            variation.replacingOccurrences(of: "\r", with: "\n")
+        )
+    }
+
     // MARK: - Plain-Text Fast Path & Image-Only Detection
 
     func testPlainTextFastPathNormalizesAndPrefersPlainTextOverHTML() {
