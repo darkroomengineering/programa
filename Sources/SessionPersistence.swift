@@ -41,7 +41,7 @@ enum SessionPersistencePolicy {
 
     static func truncatedScrollback(_ text: String?) -> String? {
         guard let text, !text.isEmpty else { return nil }
-        if text.count <= maxScrollbackCharactersPerTerminal {
+        if text.utf8.count <= maxScrollbackCharactersPerTerminal || text.count <= maxScrollbackCharactersPerTerminal {
             return text
         }
         let initialStart = text.index(text.endIndex, offsetBy: -maxScrollbackCharactersPerTerminal)
@@ -1453,6 +1453,7 @@ enum SessionFreshSpawnScrollbackSeed {
         // must be repaired before anything else.
         let headRepaired = strippedOrphanedSequenceHead(scrollback)
         guard let truncated = SessionPersistencePolicy.truncatedScrollback(headRepaired) else { return nil }
+        guard needsPositioningSanitizer(truncated) else { return ensuringTrailingNewline(truncated) }
         let sanitized = positioningSanitizedText(truncated)
         // Captured on the PRE-sanitization text, not the sanitized result:
         // `positioningSanitizedText` strips every DEC private mode sequence
@@ -1462,6 +1463,19 @@ enum SessionFreshSpawnScrollbackSeed {
         // doc comment for why the mode reset must fire independently of
         // what survives sanitization.
         return ansiSafeReplayText(sanitized, forceModeReset: truncated.contains(ansiEscape))
+    }
+
+    // Plain transcripts need no per-line strings or replay cells. Swift treats
+    // CRLF as one character, so only a standalone CR moves the cursor.
+    private static func needsPositioningSanitizer(_ text: String) -> Bool {
+        text.utf8.withContiguousStorageIfAvailable { bytes in
+            var afterCR = false
+            for byte in bytes {
+                if byte == 0x1B || byte == 0x08 || (afterCR && byte != 0x0A) { return true }
+                afterCR = byte == 0x0D
+            }
+            return afterCR
+        } ?? true
     }
 
     /// Drops an orphaned CSI parameter tail from the very start of replay
@@ -1542,9 +1556,8 @@ enum SessionFreshSpawnScrollbackSeed {
     /// must fire independent of whatever the sanitizer left behind. See
     /// `forceModeReset` in `preparedText(for:)`. The clean-quit snapshot path
     /// (`TerminalController.readTerminalTextForSnapshot`) only ever produces
-    /// already-rendered rows carrying SGR, so this is a no-op there -- it is
-    /// applied unconditionally rather than gated behind a "which path did
-    /// this come from" flag.
+    /// already-rendered rows carrying SGR. The replay checks the text itself
+    /// regardless of which path supplied the transcript.
     private static func positioningSanitizedText(_ text: String) -> String {
         // `split(omittingEmptySubsequences: false)` + `joined` round-trips a
         // trailing newline (and any blank lines) exactly, so no separate
