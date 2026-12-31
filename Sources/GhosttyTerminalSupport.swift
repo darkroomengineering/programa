@@ -158,6 +158,23 @@ enum GhosttyPasteboardHelper {
         guard text.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\u{2028}" || $0 == "\u{2029}" }) else {
             return text
         }
+        // Keep Foundation's matching rules for Unicode, including variation selectors after CR.
+        if text.utf8.allSatisfy({ $0 < 0x80 }) {
+            let cr = UInt8(ascii: "\r")
+            let lf = UInt8(ascii: "\n")
+            var bytes = Array(text.utf8)
+            var write = 0
+            var previousWasCR = false
+            for read in bytes.indices {
+                let byte = bytes[read]
+                if !(previousWasCR && byte == lf) {
+                    bytes[write] = byte == cr ? lf : byte
+                    write += 1
+                }
+                previousWasCR = byte == cr
+            }
+            return String(decoding: bytes[..<write], as: UTF8.self)
+        }
         return text
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
