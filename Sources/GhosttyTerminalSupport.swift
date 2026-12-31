@@ -100,15 +100,37 @@ struct ClipboardWritePreview: Equatable {
 
     init(_ contents: String) {
         var lines: [Substring] = []
-        contents.enumerateSubstrings(in: contents.startIndex..., options: .byLines) { line, _, _, _ in
-            if let line { lines.append(Substring(line)) }
+        var count = 0
+        contents.enumerateSubstrings(
+            in: contents.startIndex..., options: [.byLines, .substringNotRequired]
+        ) { _, range, enclosing, stop in
+            count += 1
+            if count <= Self.maxLines { lines.append(contents[range]) }
+            if count == Self.maxLines, let remaining = Self.asciiLineCount(contents[enclosing.upperBound...]) {
+                count += remaining
+                stop = true
+            }
         }
         byteCount = contents.utf8.count
-        lineCount = lines.count
-        let shownLines = lines.prefix(Self.maxLines).joined(separator: "\n")
+        lineCount = count
+        let shownLines = lines.joined(separator: "\n")
         let shown = String(shownLines.prefix(Self.maxCharacters))
         text = shown
-        isTruncated = lines.count > Self.maxLines || shown.count < shownLines.count
+        isTruncated = count > Self.maxLines || shown.count < shownLines.count
+    }
+
+    // Foundation handles Unicode boundaries. In an ASCII tail only CR, LF and CRLF end lines.
+    private static func asciiLineCount(_ tail: Substring) -> Int? {
+        let lf = UInt8(ascii: "\n")
+        let cr = UInt8(ascii: "\r")
+        var previous = lf
+        var count = 0
+        for byte in tail.utf8 {
+            guard byte < 0x80 else { return nil }
+            if byte == cr || (byte == lf && previous != cr) { count += 1 }
+            previous = byte
+        }
+        return count + (previous == cr || previous == lf ? 0 : 1)
     }
 }
 
