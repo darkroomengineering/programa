@@ -247,6 +247,28 @@ final class CommandPaletteSearchEngineTests: XCTestCase {
         }
     }
 
+    func testRepeatedKeywordsKeepScoresAndHighlightsAcrossEditsAndScripts() {
+        let titles = ["Finder", "Find", "Find in Editor", "Résumé", "資料検索", "👩‍💻 Logs", "a\r\nbc"]
+        let entries = titles.enumerated().map { index, title in
+            FixtureEntry(
+                id: "item.\(index)",
+                rank: index,
+                title: title,
+                searchableTexts: [title, "open", "folder", title, "/projects/demo"]
+            )
+        }
+        for query in [
+            "f", "fid", "findr", "findder", "fander", "fidner", "finer", "fxnd",
+            "fie", "fied", "open find", "find open", "xyz", "résumé", "資料", "👩‍💻", "a\r\nbc",
+        ] {
+            XCTAssertEqual(
+                optimizedResults(entries: entries, query: query),
+                referenceResults(entries: entries, query: query),
+                "Search mismatch for \(query)"
+            )
+        }
+    }
+
     func testSearchCancellationReturnsNoResults() {
         let entries = makeCommandEntries(count: 512)
         let corpus = entries.map { entry in
