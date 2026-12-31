@@ -142,6 +142,29 @@ impl Shared {
         true
     }
 
+    /// Counts a connection among those served. A pairing retry replaces the same phone's stalled
+    /// attempt, which closes as an ordinary lost connection: the phone did not lose its access.
+    fn admit(&self, id: u64, connection: &Connection) {
+        let pairing = self
+            .policy
+            .lock()
+            .is_ok_and(|policy| policy.peer.is_none() && policy.invitation);
+        let Ok(mut connections) = self.connections.lock() else {
+            return;
+        };
+        if pairing {
+            let phone = connection.remote_id();
+            connections.retain(|_, previous| {
+                let stalled = previous.remote_id() == phone;
+                if stalled {
+                    previous.close(VarInt::from_u32(0), b"");
+                }
+                !stalled
+            });
+        }
+        connections.insert(id, connection.clone());
+    }
+
     /// Closes a connection. A phone that isn't the paired one hears that it has no access.
     fn end(&self, connection: &Connection) {
         let peer = connection.remote_id().to_string();
@@ -302,9 +325,7 @@ async fn serve(incoming: Incoming, shared: &Arc<Shared>) {
         return;
     };
     let id = shared.next.fetch_add(1, Ordering::SeqCst);
-    if let Ok(mut connections) = shared.connections.lock() {
-        connections.insert(id, connection.clone());
-    }
+    shared.admit(id, &connection);
     // Connection failures can contain dial strings and peer identifiers, so none are kept.
     let _ = streams(&connection, shared, deadline).await;
     if let Ok(mut connections) = shared.connections.lock() {
