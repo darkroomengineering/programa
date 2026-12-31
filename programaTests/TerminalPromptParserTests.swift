@@ -197,6 +197,22 @@ final class TerminalPromptParserTests: XCTestCase {
         XCTAssertEqual(formatted, ["Build succeeded", "", "    let x = 1"])
     }
 
+    func testTerminalPreviewKeepsAlignedColumnsAndTrimsOnlyWhitespaceScalars() {
+        let aligned = "  build" + String(repeating: " ", count: 120) + "done"
+        let raw = aligned + " \t\n  cafe\u{0301}\u{00A0}\u{2003}\n│ text      │ \n\nx\u{0600} \n \t\n"
+        let expected = aligned + "\n  cafe\u{0301}\n│ text      │\n\nx\u{0600}"
+        XCTAssertTrue(GlobalChatTerminal.recent(raw).utf8.elementsEqual(expected.utf8))
+        XCTAssertEqual(TerminalReaderFormatter.formatLines(from: raw), [aligned, "  cafe\u{0301}", "text", "", "x\u{0600}"])
+    }
+
+    func testTerminalPreviewDropsBlankTailBeforeTakingTheLastRows() {
+        let rows = (0...120).map { "row \($0)" }
+        let raw = rows.joined(separator: "\t\n") + "\n \t\n\u{3000}\n"
+        XCTAssertEqual(GlobalChatTerminal.recent(raw), rows.dropFirst().joined(separator: "\n"))
+        XCTAssertEqual(GlobalChatTerminal.recent("a \r\n  b \t"), "a \r\n  b")
+        XCTAssertEqual(GlobalChatTerminal.recent(" \n\t\u{2028}"), "")
+    }
+
     func testGhosttyRenderGridConversionPreservesColorsCursorAndCaps() throws {
         let json = """
         {
