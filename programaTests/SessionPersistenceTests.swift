@@ -601,6 +601,23 @@ final class SessionPersistenceTests: XCTestCase {
         XCTAssertNil(SessionPersistenceStore.decodeSnapshot(from: Data(json.utf8)))
     }
 
+    func testJSONNestingIgnoresQuotedBracketsAtTheExactDepthLimit() throws {
+        let snapshot = makeSnapshot(version: SessionSnapshotSchema.currentVersion)
+        let json = String(decoding: try JSONEncoder().encode(snapshot), as: UTF8.self)
+        let limit = SessionPersistencePolicy.maxJSONNestingDepth
+        // An escaped quote follows a backslash. Two more backslashes precede the closing quote.
+        let text = "\\\"" + String(repeating: "[{", count: limit) + "\\\\"
+        let quoted = String(decoding: try JSONEncoder().encode(text), as: UTF8.self)
+        func nested(_ count: Int) -> Data {
+            let value = String(repeating: "[", count: count) + quoted + String(repeating: "]", count: count)
+            return Data("\(json.dropLast()),\"extra\":\(value)}".utf8)
+        }
+
+        // The root object contributes one level.
+        XCTAssertNotNil(SessionPersistenceStore.decodeSnapshot(from: nested(limit - 1)))
+        XCTAssertNil(SessionPersistenceStore.decodeSnapshot(from: nested(limit)))
+    }
+
     func testDecodeSnapshotRejectsWindowCountBeyondReconstructionPolicy() throws {
         let base = makeSnapshot(version: SessionSnapshotSchema.currentVersion)
         let window = try XCTUnwrap(base.windows.first)
