@@ -840,6 +840,43 @@ mod tests {
     }
 
     #[test]
+    fn a_pairing_retry_replaces_the_phones_stalled_attempt() {
+        let (handle, target) = echo_host(6);
+        unsafe { programa_companion_set_policy(handle, std::ptr::null(), 0, true) };
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let ask = |connection: Connection| async move {
+                let (mut send, mut recv) = connection.open_bi().await.unwrap();
+                send.write_all(b"{}").await.unwrap();
+                send.finish().unwrap();
+                recv.read_to_end(MAXIMUM_RESPONSE_BYTES).await.unwrap()
+            };
+            let phone = phone_endpoint(&SecretKey::from_bytes(&[13; 32])).await;
+            let other = phone_endpoint(&SecretKey::from_bytes(&[14; 32])).await;
+            // Streams open only once the host admitted the connection.
+            let others = other.connect(target.clone(), ALPN).await.unwrap();
+            let _others_pending = others.open_bi().await.unwrap();
+            let stalled = phone.connect(target.clone(), ALPN).await.unwrap();
+            let _pending = stalled.open_bi().await.unwrap();
+            let retry = phone.connect(target.clone(), ALPN).await.unwrap();
+            // The phone reads it as a lost connection, not as losing its access.
+            assert_eq!(closed_with(&stalled).await, (0, Vec::new()));
+            assert_eq!(ask(retry.clone()).await, b"{}");
+            // Another phone keeps its own attempt.
+            assert!(others.close_reason().is_none());
+
+            // Once paired, the phone may hold several connections.
+            let peer = phone.id().to_string();
+            unsafe { programa_companion_set_policy(handle, peer.as_ptr(), peer.len(), false) };
+            let second = phone.connect(target.clone(), ALPN).await.unwrap();
+            assert_eq!(ask(second).await, b"{}");
+            assert_eq!(ask(retry).await, b"{}");
+            phone.close().await;
+            other.close().await;
+        });
+        unsafe { programa_companion_close(handle) };
+    }
+
+    #[test]
     fn a_paired_phone_gets_its_answer_and_others_are_refused() {
         let (handle, target) = echo_host(3);
         let runtime = tokio::runtime::Runtime::new().unwrap();
