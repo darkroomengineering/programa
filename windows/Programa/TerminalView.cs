@@ -420,17 +420,27 @@ public sealed partial class TerminalView : UserControl, IDisposable
     /// <summary>The person is typing at the prompt that came up at <paramref name="shownAt"/>, so the phone's answer waits.</summary>
     internal bool DraftHoldsAnswer(DateTimeOffset shownAt) => _draft.HoldsAnswer(shownAt, DateTimeOffset.Now);
 
+    /// <summary>The person answered or declined, here, the prompt that came up at <paramref name="shownAt"/>.</summary>
+    internal bool PromptClosedHere(DateTimeOffset shownAt) => _draft.ClosedPrompt(shownAt);
+
+    /// <summary>The person is typing at the prompt from <paramref name="shownAt"/>, so a repeated report is that prompt.</summary>
+    internal bool DraftKeepsPrompt(DateTimeOffset shownAt) => _draft.KeepsPrompt(shownAt, DateTimeOffset.Now);
+
     private void NoteKeyBytes(byte[] bytes)
     {
         // Return, Ctrl+C and Ctrl+U end a draft; anything else (text, Backspace, arrows) keeps one going.
-        if (bytes is [13] or [3] or [21]) _draft.Ended();
+        if (bytes is [13] or [3]) _draft.Sent(DateTimeOffset.Now);
+        else if (bytes is [21]) _draft.Ended();
+        else if (bytes is [27] or [27, (byte)'[', (byte)'2', (byte)'7', (byte)'u']) _draft.Dismissed(DateTimeOffset.Now);
         else if (bytes is [127] or [8] or [] or [27, ..]) _draft.Moved(DateTimeOffset.Now);
         else _draft.Typed(DateTimeOffset.Now);
     }
 
     private void NoteWin32Key(VirtualKey key, bool ctrl, bool alt, uint unicodeChar)
     {
-        if (key == VirtualKey.Enter || (ctrl && !alt && key is VirtualKey.C or VirtualKey.U)) _draft.Ended();
+        if (key == VirtualKey.Enter || (ctrl && !alt && key is VirtualKey.C)) _draft.Sent(DateTimeOffset.Now);
+        else if (ctrl && !alt && key is VirtualKey.U) _draft.Ended();
+        else if (key == VirtualKey.Escape && !ctrl && !alt) _draft.Dismissed(DateTimeOffset.Now);
         else if (key != VirtualKey.Back && !ctrl && !alt && unicodeChar >= 0x20) _draft.Typed(DateTimeOffset.Now);
         else _draft.Moved(DateTimeOffset.Now);
     }
