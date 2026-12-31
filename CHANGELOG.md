@@ -9,6 +9,7 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 ### Fixed
 - **Ultra pauses at password prompts on the Mac.** When a terminal asks for a password or reports a sign-in, Ultra's terminal tools stop reading and typing there. Finish the prompt on your Mac, then ask Ultra to continue.
 - **Long phone chats keep working on Windows.** When the conversation with your PC reaches the storage limit, Programa drops the oldest messages instead of refusing every new one. A reply that could not be saved stays in the chat and is saved as soon as the disk allows it.
+- **Pairing a phone again works after a stalled attempt (Windows).** Trying again from the same phone replaces the attempt that got stuck, and the phone no longer has to wait for it to time out.
 
 ## [0.18.0] - 2026-12-29
 

@@ -142,6 +142,29 @@ impl Shared {
         true
     }
 
+    /// Counts a connection among those served. A pairing retry replaces the same phone's stalled
+    /// attempt, which closes as an ordinary lost connection: the phone did not lose its access.
+    fn admit(&self, id: u64, connection: &Connection) {
+        let pairing = self
+            .policy
+            .lock()
+            .is_ok_and(|policy| policy.peer.is_none() && policy.invitation);
+        let Ok(mut connections) = self.connections.lock() else {
+            return;
+        };
+        if pairing {
+            let phone = connection.remote_id();
+            connections.retain(|_, previous| {
+                let stalled = previous.remote_id() == phone;
+                if stalled {
+                    previous.close(VarInt::from_u32(0), b"");
+                }
+                !stalled
+            });
+        }
+        connections.insert(id, connection.clone());
+    }
+
     /// Closes a connection. A phone that isn't the paired one hears that it has no access.
     fn end(&self, connection: &Connection) {
         let peer = connection.remote_id().to_string();
@@ -302,9 +325,7 @@ async fn serve(incoming: Incoming, shared: &Arc<Shared>) {
         return;
     };
     let id = shared.next.fetch_add(1, Ordering::SeqCst);
-    if let Ok(mut connections) = shared.connections.lock() {
-        connections.insert(id, connection.clone());
-    }
+    shared.admit(id, &connection);
     // Connection failures can contain dial strings and peer identifiers, so none are kept.
     let _ = streams(&connection, shared, deadline).await;
     if let Ok(mut connections) = shared.connections.lock() {
@@ -837,6 +858,43 @@ mod tests {
             assert_eq!(closed_with(&connection).await, (0, Vec::new()));
             client.close().await;
         });
+    }
+
+    #[test]
+    fn a_pairing_retry_replaces_the_phones_stalled_attempt() {
+        let (handle, target) = echo_host(6);
+        unsafe { programa_companion_set_policy(handle, std::ptr::null(), 0, true) };
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let ask = |connection: Connection| async move {
+                let (mut send, mut recv) = connection.open_bi().await.unwrap();
+                send.write_all(b"{}").await.unwrap();
+                send.finish().unwrap();
+                recv.read_to_end(MAXIMUM_RESPONSE_BYTES).await.unwrap()
+            };
+            let phone = phone_endpoint(&SecretKey::from_bytes(&[13; 32])).await;
+            let other = phone_endpoint(&SecretKey::from_bytes(&[14; 32])).await;
+            // Streams open only once the host admitted the connection.
+            let others = other.connect(target.clone(), ALPN).await.unwrap();
+            let _others_pending = others.open_bi().await.unwrap();
+            let stalled = phone.connect(target.clone(), ALPN).await.unwrap();
+            let _pending = stalled.open_bi().await.unwrap();
+            let retry = phone.connect(target.clone(), ALPN).await.unwrap();
+            // The phone reads it as a lost connection, not as losing its access.
+            assert_eq!(closed_with(&stalled).await, (0, Vec::new()));
+            assert_eq!(ask(retry.clone()).await, b"{}");
+            // Another phone keeps its own attempt.
+            assert!(others.close_reason().is_none());
+
+            // Once paired, the phone may hold several connections.
+            let peer = phone.id().to_string();
+            unsafe { programa_companion_set_policy(handle, peer.as_ptr(), peer.len(), false) };
+            let second = phone.connect(target.clone(), ALPN).await.unwrap();
+            assert_eq!(ask(second).await, b"{}");
+            assert_eq!(ask(retry).await, b"{}");
+            phone.close().await;
+            other.close().await;
+        });
+        unsafe { programa_companion_close(handle) };
     }
 
     #[test]
