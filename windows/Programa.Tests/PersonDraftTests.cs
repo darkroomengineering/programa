@@ -38,6 +38,47 @@ public sealed class PersonDraftTests
     }
 
     [TestMethod]
+    public void AnAgentReportingTheSamePromptAgainKeepsTheHold()
+    {
+        var draft = new PersonDraft();
+        draft.Typed(At(1));
+        Assert.IsTrue(draft.KeepsPrompt(Shown, At(2)), "the first key is still in the menu");
+        Assert.IsTrue(draft.HoldsAnswer(Shown, At(2)));
+        // Cleared with Ctrl+U: the prompt takes an answer again, and a repeat is a new report.
+        draft.Ended();
+        Assert.IsFalse(draft.HoldsAnswer(Shown, At(3)));
+        Assert.IsFalse(draft.ClosedPrompt(Shown));
+        Assert.IsFalse(draft.KeepsPrompt(Shown, At(3)));
+        // Text behind the menu does not tie a repeat to the first report.
+        var before = new PersonDraft();
+        before.Typed(At(-1));
+        Assert.IsFalse(before.KeepsPrompt(Shown, At(1)));
+    }
+
+    [TestMethod]
+    public void ReturnAndEscapeCloseThePromptTheyWerePressedAt()
+    {
+        var sent = new PersonDraft();
+        sent.Sent(At(-1));
+        Assert.IsFalse(sent.ClosedPrompt(Shown), "the Return that started the turn came before the prompt");
+        sent.Typed(At(1));
+        sent.Sent(At(2));
+        Assert.IsFalse(sent.IsOpen(At(3)));
+        Assert.IsTrue(sent.ClosedPrompt(Shown));
+        Assert.IsFalse(sent.KeepsPrompt(Shown, At(3)));
+        Assert.IsFalse(sent.ClosedPrompt(At(4)), "the next prompt is open");
+
+        var dismissed = new PersonDraft();
+        dismissed.Typed(At(1));
+        dismissed.Dismissed(At(2));
+        Assert.IsTrue(dismissed.ClosedPrompt(Shown));
+        Assert.IsFalse(dismissed.KeepsPrompt(Shown, At(3)));
+        // Escape clears no text, so other typing in this terminal still waits for it.
+        Assert.IsTrue(dismissed.IsOpen(At(3)));
+        Assert.IsFalse(dismissed.HoldsAnswer(At(4), At(5)));
+    }
+
+    [TestMethod]
     public void AnAbandonedDraftLapsesAfterAMinute()
     {
         var draft = new PersonDraft();

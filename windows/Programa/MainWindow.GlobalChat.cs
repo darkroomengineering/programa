@@ -67,7 +67,7 @@ public sealed partial class MainWindow
 
         private const int MaximumEvents = 64;
         private readonly record struct Target(Guid WorkspaceId, Guid SurfaceId);
-        private sealed record Prompt(GlobalChatPrompt Value, ProgramStatusRecord Record, DateTimeOffset ShownAt);
+        private sealed record Prompt(GlobalChatPrompt Value, ProgramStatusRecord Record, string? Session, DateTimeOffset ShownAt);
         private sealed record RunnableAgent(string Provider, string Session, uint Pid, string Fingerprint);
         private sealed record Lease(GlobalChatAction Action, RunnableAgent Agent, DateTimeOffset Expiry);
 
@@ -351,7 +351,11 @@ public sealed partial class MainWindow
             if ((text is null && key is null) || (text is not null && !AcceptsReply(text)) || (key is not null && !InputKeys.Contains(key))) return false;
             if (Resolve(target) is not (_, _, var terminal) || !terminal.StoppedForInput || HookSession(terminal) is null
                 || terminal.EffectiveStatus?.Kind == "auth" || terminal.HasDraft) return false;
-            if (promptId is { } id && (!_prompts.TryGetValue(target, out var prompt) || prompt.Value.Id != id || ActivePrompt(target, terminal) is null)) return false;
+            if (promptId is { } id)
+            {
+                if (!_prompts.TryGetValue(target, out var prompt) || prompt.Value.Id != id || ActivePrompt(target, terminal) is null) return false;
+                if (EnterPicksTheHighlight(prompt.Value.Kind, prompt.Record.App) && (text is not null || key is not ("escape" or "ctrl-c"))) return false;
+            }
             try
             {
                 if (text is not null) terminal.SendText(text);
@@ -359,6 +363,15 @@ public sealed partial class MainWindow
             }
             catch (ControlException) { return false; }
         }
+
+        /// <summary>Codex's approval menu: Enter accepts the highlighted option, which may be more than allow once.</summary>
+        private static bool EnterPicksTheHighlight(GlobalChatPromptKind kind, string? app) =>
+            kind == GlobalChatPromptKind.Permission && GlobalChatNames.ProviderFor(app) == GlobalChatProvider.Codex;
+
+        /// <summary>Whether live view input may answer a prompt, as macOS's GlobalChatAnswerGate.accepts: at a Codex approval only
+        /// Escape and Ctrl+C, because the keyboard's Enter and Allow (Enter) are the same key. The card's Allow types `y`.</summary>
+        internal static bool AnswersPrompt(LiveTerminalInput input, GlobalChatPromptKind kind, string? app) => !EnterPicksTheHighlight(kind, app)
+            || input is LiveTerminalInput.Key { Value: LiveTerminalKey.Escape or LiveTerminalKey.CtrlC } or LiveTerminalInput.Control { Letter: "c" };
 
         private readonly List<Guid> _deliveredInputs = [];
 
@@ -395,14 +408,15 @@ public sealed partial class MainWindow
         /// sign-in is up.</summary>
         public bool DeliverInput(Guid workspaceId, Guid surfaceId, LiveTerminalInput input, Guid id) => DeliverInput(workspaceId, surfaceId, input, id, null);
 
-        /// <summary>The same for input that answers <paramref name="promptId"/>: refused once that prompt is gone and while
-        /// the person types at it (<see cref="PersonDraft.HoldsAnswer"/>).</summary>
+        /// <summary>The same for input that answers <paramref name="promptId"/>: refused once that prompt is gone, while
+        /// the person types at it (<see cref="PersonDraft.HoldsAnswer"/>), and when it cannot answer it (<see cref="AnswersPrompt"/>).</summary>
         internal bool DeliverInput(Guid workspaceId, Guid surfaceId, LiveTerminalInput input, Guid id, Guid? promptId)
         {
             if (_deliveredInputs.Contains(id)) return true;
             var target = new Target(workspaceId, surfaceId);
             if (!input.IsAcceptable || Resolve(target) is not (_, _, var terminal) || terminal.EffectiveStatus?.Kind == "auth") return false;
-            if (promptId is { } expected && (ActivePrompt(target, terminal)?.Id != expected || terminal.DraftHoldsAnswer(_prompts[target].ShownAt))) return false;
+            if (promptId is { } expected && (ActivePrompt(target, terminal) is not { } shown || shown.Id != expected
+                || !AnswersPrompt(input, shown.Kind, _prompts[target].Record.App) || terminal.DraftHoldsAnswer(_prompts[target].ShownAt))) return false;
             try
             {
                 switch (input)
@@ -446,8 +460,17 @@ public sealed partial class MainWindow
             var target = new Target(GlobalIds.For(workspace.Id), GlobalIds.For(terminal.SurfaceId));
             // Hidden characters show as markers and a cut ends in "…", so a card never reads as another command.
             var normalized = GlobalChatDiffs.Revealed(text);
-            if (_prompts.TryGetValue(target, out var current) && current.Value.Kind == valueKind && current.Value.Text == normalized && ReferenceEquals(current.Record, record)) return;
-            _prompts[target] = new Prompt(new GlobalChatPrompt(Guid.NewGuid(), valueKind.Value, normalized), record, DateTimeOffset.Now);
+            if (_prompts.TryGetValue(target, out var current) && current.Value.Kind == valueKind && current.Value.Text == normalized)
+            {
+                if (ReferenceEquals(current.Record, record)) return;
+                // Reported again while the person types at it: still the same prompt, so the phone's answer keeps waiting.
+                if (current.Record.App == record.App && current.Session == terminal.RouteWriter && terminal.DraftKeepsPrompt(current.ShownAt))
+                {
+                    _prompts[target] = current with { Record = record };
+                    return;
+                }
+            }
+            _prompts[target] = new Prompt(new GlobalChatPrompt(Guid.NewGuid(), valueKind.Value, normalized), record, terminal.RouteWriter, DateTimeOffset.Now);
             _journal.RemoveAll(item => item.Kind == GlobalChatEventKind.NeedsInput && item.WorkspaceId == target.WorkspaceId && item.SurfaceId == target.SurfaceId);
             Append(GlobalChatEventKind.NeedsInput, window, workspace, terminal);
         }
@@ -487,7 +510,8 @@ public sealed partial class MainWindow
         }
 
         private GlobalChatPrompt? ActivePrompt(Target target, TerminalView terminal) =>
-            _prompts.TryGetValue(target, out var prompt) && ReferenceEquals(terminal.HookStatus, prompt.Record) && terminal.StoppedForInput ? prompt.Value : null;
+            _prompts.TryGetValue(target, out var prompt) && ReferenceEquals(terminal.HookStatus, prompt.Record) && terminal.StoppedForInput
+                && !terminal.PromptClosedHere(prompt.ShownAt) ? prompt.Value : null;
 
         /// <summary>An agent a follow-up can go to: a Claude Code or Codex session the hooks named, idle
         /// and not stopped for input, running under the terminal's shell, with nothing typed there.</summary>

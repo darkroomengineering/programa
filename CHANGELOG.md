@@ -7,6 +7,7 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 ## [Unreleased]
 
 ### Fixed
+- **Editing an agent's approval on your PC keeps the phone out of it (Windows).** When the agent reports the same approval again while you are typing at it, the phone still waits for you. Once you answer with Return or Escape, the phone stops offering it. At a Codex approval, use Allow on the phone's card; Enter no longer accepts whichever option is highlighted.
 - **Ultra pauses at password prompts on the Mac.** When a terminal asks for a password or reports a sign-in, Ultra's terminal tools stop reading and typing there. Finish the prompt on your Mac, then ask Ultra to continue.
 - **Long phone chats keep working on Windows.** When the conversation with your PC reaches the storage limit, Programa drops the oldest messages instead of refusing every new one. A reply that could not be saved stays in the chat and is saved as soon as the disk allows it.
 
