@@ -822,16 +822,16 @@ struct TabItemView: View, Equatable {
     )
     private static let worktreeBadgeTooltip = String(localized: "sidebar.worktreeBadge.tooltip", defaultValue: "Git worktree workspace")
     private static let moreActionsLabel = String(localized: "sidebar.workspace.moreActions", defaultValue: "More Actions")
+    private static let worktreeBadgeAccessibilityLabel = String(localized: "sidebar.worktreeBadge.accessibilityLabel", defaultValue: "Git worktree workspace")
+    private static let accessibilityHintText = String(localized: "sidebar.workspace.accessibilityHint", defaultValue: "Activate to focus this workspace. Drag to reorder, or use Move Up and Move Down actions.")
+    private static let moveUpActionText = String(localized: "sidebar.workspace.moveUpAction", defaultValue: "Move Up")
+    private static let moveDownActionText = String(localized: "sidebar.workspace.moveDownAction", defaultValue: "Move Down")
 
     var body: some View {
         let _ = workspaceObservationGeneration
         let closeButtonTooltip = tab.isPinned
             ? Self.protectedWorkspaceTooltip
             : KeyboardShortcutSettings.Action.closeWorkspace.tooltip(Self.closeWorkspaceTooltip)
-        let worktreeBadgeAccessibilityLabel = String(localized: "sidebar.worktreeBadge.accessibilityLabel", defaultValue: "Git worktree workspace")
-        let accessibilityHintText = String(localized: "sidebar.workspace.accessibilityHint", defaultValue: "Activate to focus this workspace. Drag to reorder, or use Move Up and Move Down actions.")
-        let moveUpActionText = String(localized: "sidebar.workspace.moveUpAction", defaultValue: "Move Up")
-        let moveDownActionText = String(localized: "sidebar.workspace.moveDownAction", defaultValue: "Move Down")
         // Read from cache — updated only by the debounced publisher and onAppear.
         // Title-keystroke re-renders skip this tree walk.
         let branchDirectoryLines: [VerticalBranchDirectoryLine] = cachedBranchDirectoryLines.compactMap {
@@ -862,7 +862,7 @@ struct TabItemView: View, Equatable {
                                 .font(.system(size: ChromeScale.secondaryFontSize, weight: .medium))
                                 .foregroundColor(activeSecondaryColor(0.7))
                                 .safeHelp(Self.worktreeBadgeTooltip)
-                                .accessibilityLabel(Text(worktreeBadgeAccessibilityLabel))
+                                .accessibilityLabel(Text(Self.worktreeBadgeAccessibilityLabel))
                                 .layoutPriority(1)
                         }
 
@@ -1133,11 +1133,11 @@ struct TabItemView: View, Equatable {
         .accessibilityLabel(Text(accessibilityTitle))
         .accessibilityAddTraits(isActive || isMultiSelected ? .isSelected : [])
         .accessibilityIdentifier("sidebarWorkspace.\(tab.id.uuidString)")
-        .accessibilityHint(Text(accessibilityHintText))
-        .accessibilityAction(named: Text(moveUpActionText)) {
+        .accessibilityHint(Text(Self.accessibilityHintText))
+        .accessibilityAction(named: Text(Self.moveUpActionText)) {
             moveBy(-1)
         }
-        .accessibilityAction(named: Text(moveDownActionText)) {
+        .accessibilityAction(named: Text(Self.moveDownActionText)) {
             moveBy(1)
         }
         .onAppear {
