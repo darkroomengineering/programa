@@ -320,6 +320,7 @@ final class CompanionWorkspaceService {
         )
         // Resolve each checkout once for this snapshot. A later request may see a relinked checkout.
         let configuredRepos = adapter.configuredRepositories().map(ConfiguredRepository.init)
+        lazy var worktreesDirectory = Self.worktreesDirectoryURL()
 
         let liveWorkspaces = Self.orderedVisibleWorkspaces(excludingPrivate: workspaces)
         var remoteWorkspaces: [RemoteWorkspace] = []
@@ -352,7 +353,10 @@ final class CompanionWorkspaceService {
             let displayDirectory = rawDirectory.isEmpty ? nil : (rawDirectory as NSString).abbreviatingWithTildeInPath
             let repoRootPath = Self.fastRepoRoot(for: workspace, configured: configuredRepos)
             if let repoRootPath,
-               let validRoot = Self.validateBaseCandidate(URL(fileURLWithPath: repoRootPath, isDirectory: true)) {
+               let validRoot = Self.validateBaseCandidate(
+                   URL(fileURLWithPath: repoRootPath, isDirectory: true),
+                   worktreesDirectory: worktreesDirectory
+               ) {
                 openRepoPaths.append(validRoot)
             }
 
@@ -1046,12 +1050,19 @@ final class CompanionWorkspaceService {
         return url.path.hasPrefix(prefix)
     }
 
-    nonisolated static func validateBaseCandidate(_ url: URL) -> URL? {
-        let home = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().standardizedFileURL
+    private nonisolated static func worktreesDirectoryURL() -> URL {
+        let path = (StorageSettings.read().directory as NSString).expandingTildeInPath
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    private nonisolated static func validateBaseCandidate(
+        _ url: URL,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        worktreesDirectory: URL
+    ) -> URL? {
+        let home = homeDirectory.resolvingSymlinksInPath().standardizedFileURL
         let resolved = url.resolvingSymlinksInPath().standardizedFileURL
-        let wtPath = (StorageSettings.read().directory as NSString).expandingTildeInPath
-        let wtURL = URL(fileURLWithPath: wtPath, isDirectory: true)
-        return isSafeHomeSubpath(resolved, home: home, worktreesDirectory: wtURL) ? resolved : nil
+        return isSafeHomeSubpath(resolved, home: home, worktreesDirectory: worktreesDirectory) ? resolved : nil
     }
 
     nonisolated static func validatedTitle(_ rawTitle: String) -> String? {
@@ -1236,11 +1247,37 @@ final class CompanionWorkspaceService {
     }
 
     private static func liveOpenWorkspacePaths() -> [URL] {
-        let configured = MobileChatCompanionModel.shared.taskRepositories.lazy.map(ConfiguredRepository.init)
-        return orderedVisibleWorkspaces(excludingPrivate: GlobalWorkspaceAccess.shared).compactMap { workspace in
+        let workspaces = orderedVisibleWorkspaces(excludingPrivate: GlobalWorkspaceAccess.shared)
+        guard !workspaces.isEmpty else { return [] }
+        return openWorkspacePaths(
+            for: workspaces,
+            repositories: MobileChatCompanionModel.shared.taskRepositories,
+            homeDirectory: FileManager.default.homeDirectoryForCurrentUser,
+            worktreesDirectory: worktreesDirectoryURL()
+        )
+    }
+
+    static func openWorkspacePaths(
+        for workspaces: [Workspace],
+        repositories: [MobileChatRepositoryConfiguration],
+        homeDirectory: URL,
+        worktreesDirectory: URL
+    ) -> [URL] {
+        // Resolve each checkout only when reached, once for this request. Keep validation live.
+        var resolved = [ConfiguredRepository?](repeating: nil, count: repositories.count)
+        let configured = repositories.indices.lazy.map { index -> ConfiguredRepository in
+            if let repo = resolved[index] { return repo }
+            let repo = ConfiguredRepository(repositories[index])
+            resolved[index] = repo
+            return repo
+        }
+        return workspaces.compactMap { workspace in
             guard let path = fastRepoRoot(for: workspace, configured: configured)
                 ?? (workspace.currentDirectory.hasPrefix("/") ? workspace.currentDirectory : nil) else { return nil }
-            return validateBaseCandidate(URL(fileURLWithPath: path, isDirectory: true))
+            return validateBaseCandidate(
+                URL(fileURLWithPath: path, isDirectory: true),
+                homeDirectory: homeDirectory, worktreesDirectory: worktreesDirectory
+            )
         }
     }
 
