@@ -155,6 +155,23 @@ final class GhosttyPasteboardHelperTests: XCTestCase {
         XCTAssertEqual(byCharacters.lineCount, 1)
     }
 
+    func testClipboardWritePreviewCountsHiddenLinesWithoutShowingThem() {
+        let visible = Array(repeating: "a\u{0301}\t👩🏽‍💻", count: ClipboardWritePreview.maxLines)
+        let prefix = visible.joined(separator: "\r\n") + "\r\n"
+        for (tail, extraLines) in [
+            ("", 0), ("\n", 1), ("\r", 1), ("\r\n", 1), ("\r\r\n\n", 3),
+            ("hidden\ttext\r\nlast", 2), ("hidden\u{2028}⛳️\u{2029}last", 3),
+            (String(repeating: "hidden\r\n", count: 4096), 4096),
+        ] {
+            let input = prefix + tail
+            let preview = ClipboardWritePreview(input)
+            XCTAssertTrue(preview.text.utf8.elementsEqual(visible.joined(separator: "\n").utf8))
+            XCTAssertEqual(preview.byteCount, input.utf8.count)
+            XCTAssertEqual(preview.lineCount, visible.count + extraLines)
+            XCTAssertEqual(preview.isTruncated, extraLines > 0)
+        }
+    }
+
     func testClipboardWriteAllowIsRememberedPerTerminalAndEndsWithIt() {
         _ = NSApplication.shared
         func makeTerminal() -> TerminalSurface {
