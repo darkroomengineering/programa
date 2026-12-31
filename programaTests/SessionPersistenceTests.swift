@@ -1316,6 +1316,21 @@ final class SessionPersistenceTests: XCTestCase {
         XCTAssertEqual(prepared, "line one\nline two\n")
     }
 
+    func testFreshSpawnScrollbackSeedKeepsCRLFPairsAndUnicodeBytes() throws {
+        let text = "Re\u{301}sume\u{301}\r\n\r\nログ 👩‍💻\r\n"
+        let prepared = try XCTUnwrap(SessionFreshSpawnScrollbackSeed.preparedText(for: text))
+        XCTAssertTrue(prepared.utf8.elementsEqual((text + "\n").utf8))
+    }
+
+    func testTruncatedScrollbackCountsGraphemesAtTheLimit() throws {
+        let limit = SessionPersistencePolicy.maxScrollbackCharactersPerTerminal
+        let text = "👩‍💻" + String(repeating: "x", count: limit - 1)
+        for source in [text, "a" + text] {
+            let clipped = try XCTUnwrap(SessionPersistencePolicy.truncatedScrollback(source))
+            XCTAssertTrue(clipped.utf8.elementsEqual(text.utf8))
+        }
+    }
+
     func testFreshSpawnScrollbackSeedSkipsWhitespaceOnlyContent() {
         XCTAssertNil(SessionFreshSpawnScrollbackSeed.preparedText(for: " \n\t  "))
         XCTAssertNil(SessionFreshSpawnScrollbackSeed.preparedText(for: nil))
