@@ -372,8 +372,12 @@ nonisolated struct GlobalChatTerminal: Codable, Sendable {
     static func recent(_ text: String) -> String {
         var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
         while let last = lines.last, last.allSatisfy(\.isWhitespace) { lines.removeLast() }
-        return lines.suffix(visibleLines).map { $0.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression) }
-            .joined(separator: "\n")
+        return lines.suffix(visibleLines).map { line in
+            // A padded column can be hundreds of spaces. Only the trailing scalars matter.
+            let scalars = line.unicodeScalars
+            guard let last = scalars.lastIndex(where: { !$0.properties.isWhitespace }) else { return "" }
+            return String(scalars[...last])
+        }.joined(separator: "\n")
     }
 }
 
