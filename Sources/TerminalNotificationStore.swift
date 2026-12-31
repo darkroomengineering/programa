@@ -170,12 +170,17 @@ nonisolated enum ApprovalBannerText {
     // In prose the apostrophe in "Bob's" is not an opening quote.
     private static let proseWord = #"(?:"(?:[^"\\]|\\[\s\S])*(?:"|\z)|(?<!\p{L})'[^']*(?:'|\z)|(?<=\p{L})'|\\[\s\S]|[^\s"'\\])+"#
 
+    // Include dotfiles and extensions, while leaving decimal version numbers alone.
+    private static let filePattern = try? NSRegularExpression(pattern: #"\.[\p{L}_]|(?<!\p{N})\.\p{N}"#)
+
     private static func namesFile(_ word: Substring) -> Bool {
         if word.contains("/") || word.contains("\\") || word.drop(while: { "\"'(<>".contains($0) }).hasPrefix("~") {
             return true
         }
-        // Include dotfiles and extensions, while leaving decimal version numbers alone.
-        return word.range(of: #"\.[\p{L}_]|(?<!\p{N})\.\p{N}"#, options: .regularExpression) != nil
+        guard let filePattern else { return true }
+        let value = String(word)
+        let range = NSRange(location: 0, length: value.utf16.count)
+        return filePattern.rangeOfFirstMatch(in: value, range: range).location != NSNotFound
     }
 
     private static func hidingPaths(in text: String, word: String) -> String {
