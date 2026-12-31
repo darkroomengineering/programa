@@ -815,17 +815,19 @@ struct TabItemView: View, Equatable {
         }
     }
 
+    private static let closeWorkspaceTooltip = String(localized: "sidebar.closeWorkspace.tooltip", defaultValue: "Close Workspace")
+    private static let protectedWorkspaceTooltip = String(
+        localized: "sidebar.pinnedWorkspaceProtected.tooltip",
+        defaultValue: "Pinned workspace. Closing requires confirmation."
+    )
+    private static let worktreeBadgeTooltip = String(localized: "sidebar.worktreeBadge.tooltip", defaultValue: "Git worktree workspace")
+    private static let moreActionsLabel = String(localized: "sidebar.workspace.moreActions", defaultValue: "More Actions")
+
     var body: some View {
         let _ = workspaceObservationGeneration
-        let closeWorkspaceTooltip = String(localized: "sidebar.closeWorkspace.tooltip", defaultValue: "Close Workspace")
-        let protectedWorkspaceTooltip = String(
-            localized: "sidebar.pinnedWorkspaceProtected.tooltip",
-            defaultValue: "Pinned workspace. Closing requires confirmation."
-        )
         let closeButtonTooltip = tab.isPinned
-            ? protectedWorkspaceTooltip
-            : KeyboardShortcutSettings.Action.closeWorkspace.tooltip(closeWorkspaceTooltip)
-        let worktreeBadgeTooltip = String(localized: "sidebar.worktreeBadge.tooltip", defaultValue: "Git worktree workspace")
+            ? Self.protectedWorkspaceTooltip
+            : KeyboardShortcutSettings.Action.closeWorkspace.tooltip(Self.closeWorkspaceTooltip)
         let worktreeBadgeAccessibilityLabel = String(localized: "sidebar.worktreeBadge.accessibilityLabel", defaultValue: "Git worktree workspace")
         let accessibilityHintText = String(localized: "sidebar.workspace.accessibilityHint", defaultValue: "Activate to focus this workspace. Drag to reorder, or use Move Up and Move Down actions.")
         let moveUpActionText = String(localized: "sidebar.workspace.moveUpAction", defaultValue: "Move Up")
@@ -839,7 +841,6 @@ struct TabItemView: View, Equatable {
 
         let indicator = agentIndicator
         let status = rowStatus(indicator: indicator)
-        let moreActionsLabel = String(localized: "sidebar.workspace.moreActions", defaultValue: "More Actions")
 
         HStack(alignment: .top, spacing: SidebarRowMetrics.leadingIconGap) {
             leadingIcon(indicator: indicator)
@@ -860,7 +861,7 @@ struct TabItemView: View, Equatable {
                             Image(systemName: "arrow.triangle.branch")
                                 .font(.system(size: ChromeScale.secondaryFontSize, weight: .medium))
                                 .foregroundColor(activeSecondaryColor(0.7))
-                                .safeHelp(worktreeBadgeTooltip)
+                                .safeHelp(Self.worktreeBadgeTooltip)
                                 .accessibilityLabel(Text(worktreeBadgeAccessibilityLabel))
                                 .layoutPriority(1)
                         }
@@ -869,7 +870,7 @@ struct TabItemView: View, Equatable {
                             Image(systemName: "pin.fill")
                                 .font(.system(size: ChromeScale.secondaryFontSize, weight: .medium))
                                 .foregroundColor(activeSecondaryColor(0.8))
-                                .safeHelp(protectedWorkspaceTooltip)
+                                .safeHelp(Self.protectedWorkspaceTooltip)
                                 .layoutPriority(1)
                         }
 
@@ -890,9 +891,9 @@ struct TabItemView: View, Equatable {
                         // On hover the `•••` menu replaces it; both swap instantly.
                         trailingControls(
                             since: status?.date,
-                            moreActionsLabel: moreActionsLabel,
+                            moreActionsLabel: Self.moreActionsLabel,
                             closeButtonTooltip: closeButtonTooltip,
-                            closeWorkspaceTooltip: closeWorkspaceTooltip
+                            closeWorkspaceTooltip: Self.closeWorkspaceTooltip
                         )
                     }
                     .frame(minHeight: Self.titleLineHeight)
