@@ -228,7 +228,56 @@ enum CommandPaletteFuzzyMatcher {
         )
     }
 
-    static func score(preparedQuery: PreparedQuery, normalizedCandidates: [String]) -> Int? {
+    // The first token runs against every entry. Keep its hits and misses local to
+    // one search and cap their count even for a corpus of entirely distinct paths.
+    struct CorpusScorer {
+        private let query: PreparedQuery
+        private let firstToken: [UInt8]
+        private var scores: [String: Int?] = [:]
+
+        init(_ query: PreparedQuery) {
+            self.query = query
+            let bytes = (query.tokens.first ?? "").utf8
+            firstToken = bytes.allSatisfy { (32...126).contains($0) } ? Array(bytes) : []
+        }
+
+        mutating func score(_ candidates: [String]) -> Int? {
+            CommandPaletteFuzzyMatcher.score(preparedQuery: query, normalizedCandidates: candidates) { token, candidate in
+                guard token == query.tokens.first, !firstToken.isEmpty else {
+                    return scoreToken(token, in: candidate)
+                }
+                if let cached = scores[candidate] { return cached }
+                let result = couldMatch(candidate) ? scoreToken(token, in: candidate) : nil
+                if scores.count < 4096 { scores[candidate] = .some(result) }
+                return result
+            }
+        }
+
+        // Every match consumes an ordered subsequence. A single edit can
+        // discard one query character, including either side of a transposition.
+        // Leave Unicode and control sequences to the full matcher.
+        private func couldMatch(_ candidate: String) -> Bool {
+            let allowance = firstToken.count >= 4 ? 1 : 0
+            var exact = 0
+            var edited = allowance
+            for byte in candidate.utf8 {
+                guard (32...126).contains(byte) else { return true }
+                if byte == firstToken[edited] { edited += 1 }
+                if byte == firstToken[exact] {
+                    exact += 1
+                    edited = max(edited, exact + allowance)
+                }
+                if edited == firstToken.count { return true }
+            }
+            return false
+        }
+    }
+
+    static func score(
+        preparedQuery: PreparedQuery,
+        normalizedCandidates: [String],
+        scoreCandidate: (String, String) -> Int? = scoreToken
+    ) -> Int? {
         guard !preparedQuery.isEmpty else { return 0 }
         guard !normalizedCandidates.isEmpty else { return nil }
 
@@ -236,7 +285,7 @@ enum CommandPaletteFuzzyMatcher {
         for token in preparedQuery.tokens {
             var bestTokenScore: Int?
             for candidate in normalizedCandidates {
-                guard let candidateScore = scoreToken(token, in: candidate) else { continue }
+                guard let candidateScore = scoreCandidate(token, candidate) else { continue }
                 bestTokenScore = max(bestTokenScore ?? candidateScore, candidateScore)
             }
             guard let bestTokenScore else { return nil }
@@ -956,10 +1005,11 @@ enum CommandPaletteSearchEngine {
                 )
             }
         } else {
+            var scorer = CommandPaletteFuzzyMatcher.CorpusScorer(preparedQuery)
             for (index, entry) in entries.enumerated() {
                 if shouldCancelSearch(at: index) { return [] }
                 guard let fuzzyScore = weightedScore(
-                    preparedQuery: preparedQuery,
+                    scorer: &scorer,
                     entry: entry
                 ) else {
                     continue
@@ -989,20 +1039,14 @@ enum CommandPaletteSearchEngine {
     }
 
     private static func weightedScore<Payload: Sendable>(
-        preparedQuery: CommandPaletteFuzzyMatcher.PreparedQuery,
+        scorer: inout CommandPaletteFuzzyMatcher.CorpusScorer,
         entry: CommandPaletteSearchCorpusEntry<Payload>
     ) -> Int? {
-        guard let fuzzyScore = CommandPaletteFuzzyMatcher.score(
-                    preparedQuery: preparedQuery,
-                    normalizedCandidates: entry.normalizedSearchableTexts
-                ) else {
+        guard let fuzzyScore = scorer.score(entry.normalizedSearchableTexts) else {
             return nil
         }
         guard !entry.normalizedTitle.isEmpty,
-              let titleScore = CommandPaletteFuzzyMatcher.score(
-                preparedQuery: preparedQuery,
-                normalizedCandidates: [entry.normalizedTitle]
-              ) else {
+              let titleScore = scorer.score([entry.normalizedTitle]) else {
             return fuzzyScore
         }
         return max(fuzzyScore, titleScore + titleMatchBonus)
