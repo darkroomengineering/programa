@@ -26,6 +26,18 @@ final class GlobalChatPromptGuardTests: XCTestCase {
         XCTAssertEqual(GlobalWorkspaceAccess.revealed(whole), whole)
     }
 
+    func testMixedTerminalTextPreservesBytesAndStillRevealsHiddenCharacters() {
+        let visible = "│ build\tcafe\u{0301}\n→ 完了"
+        let exact = GlobalWorkspaceAccess.revealed(visible, limit: visible.utf8.count)
+        XCTAssertTrue(exact.utf8.elementsEqual(visible.utf8))
+        XCTAssertEqual(GlobalWorkspaceAccess.revealed(visible, limit: visible.utf8.count - 1), "│ build\tcafe\u{0301}\n→ 完…")
+
+        let marked = visible + "\u{1B}\u{7F}\u{200B}\u{202E}\u{FE0F}"
+        XCTAssertEqual(GlobalWorkspaceAccess.revealed(marked), visible + "⟨U+001B⟩⟨U+007F⟩⟨U+200B⟩⟨U+202E⟩⟨U+FE0F⟩")
+        let oneMarker = visible + "⟨U+001B⟩"
+        XCTAssertEqual(GlobalWorkspaceAccess.revealed(marked, limit: oneMarker.utf8.count), oneMarker + "…")
+    }
+
     func testAPromptFromAnOlderMacDecodesWithoutLabels() throws {
         let id = UUID()
         let old = #"{"id":"\#(id)","kind":"question","text":"Which?","optionCount":3}"#
