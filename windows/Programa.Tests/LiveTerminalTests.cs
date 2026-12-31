@@ -64,6 +64,20 @@ public sealed class LiveTerminalTests
     }
 
     [TestMethod]
+    public void EnterDoesNotAnswerACodexApproval()
+    {
+        static bool Accepts(LiveTerminalInput input, GlobalChatPromptKind kind, string app) => MainWindow.GlobalAccess.AnswersPrompt(input, kind, app);
+        var enter = new LiveTerminalInput.Key(LiveTerminalKey.Enter);
+        // Enter takes whichever option is highlighted, so only the card's Allow can approve.
+        foreach (var input in new LiveTerminalInput[] { enter, new LiveTerminalInput.Text("y"), new LiveTerminalInput.Paste("1"), new LiveTerminalInput.Control("m") })
+            Assert.IsFalse(Accepts(input, GlobalChatPromptKind.Permission, "codex"), input.ToString());
+        foreach (var input in new LiveTerminalInput[] { new LiveTerminalInput.Key(LiveTerminalKey.Escape), new LiveTerminalInput.Key(LiveTerminalKey.CtrlC), new LiveTerminalInput.Control("c") })
+            Assert.IsTrue(Accepts(input, GlobalChatPromptKind.Permission, "codex"), input.ToString());
+        Assert.IsTrue(Accepts(enter, GlobalChatPromptKind.Question, "codex"));
+        Assert.IsTrue(Accepts(enter, GlobalChatPromptKind.Permission, "claude-code"));
+    }
+
+    [TestMethod]
     public void EncodesLiveTerminalFramesAsSwiftDoes()
     {
         var screen = Parse(CompanionWire.Encode(CompanionWire.Frame(new LiveTerminalFrame.Screen(new LiveTerminalScreen(Surface, "pwsh", "PS> _", 80, 24)))));
