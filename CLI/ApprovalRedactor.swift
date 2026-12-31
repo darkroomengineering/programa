@@ -24,8 +24,10 @@ nonisolated enum ApprovalRedactor {
         if text.range(of: #"[\\`^]\r?\n"#, options: .regularExpression) != nil || readsSecretElsewhere(text) {
             return "<token>"
         }
-        let named = patterns.reduce(text) {
-            $0.replacingOccurrences(of: $1.pattern, with: $1.replacement, options: .regularExpression)
+        guard let compiledPatterns else { return "<token>" }
+        let named = compiledPatterns.reduce(text) { value, rule in
+            let range = NSRange(location: 0, length: value.utf16.count)
+            return rule.expression.stringByReplacingMatches(in: value, range: range, withTemplate: rule.replacement)
         }
         return hidingKeyLikeRuns(named)
     }
@@ -61,9 +63,18 @@ nonisolated enum ApprovalRedactor {
         + #"|(?:(?:docker|podman|az)(?:\.exe)?|helm(?:\.exe)?\h+registry)\h+login)\h(?:\#(sameCommand)\h)?-[pPabw][=\h]*"#
         + #"|(?i:(?:zip|unzip)(?:\.exe)?)\h(?:\#(sameCommand)\h)?-[A-Za-z]*P\h*|(?i:lftp(?:\.exe)?)\h(?:\#(sameCommand)\h)?-u\h*)"#
 
+    private static let reader = try? NSRegularExpression(pattern: secretReader)
+
     /// Whether `text` hands a tool a secret from a place no pattern can point at, such as `cat file | sudo -S`.
     static func readsSecretElsewhere(_ text: String) -> Bool {
-        text.range(of: secretReader, options: .regularExpression) != nil
+        guard let reader else { return true }
+        let range = NSRange(location: 0, length: text.utf16.count)
+        return reader.rangeOfFirstMatch(in: text, range: range).location != NSNotFound
+    }
+
+    // Keep every rule in order. If even one fails to compile, hide the entire input.
+    private static let compiledPatterns = try? patterns.map {
+        (expression: try NSRegularExpression(pattern: $0.pattern), replacement: $0.replacement)
     }
 
     private static let patterns: [(pattern: String, replacement: String)] = [
