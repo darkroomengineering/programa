@@ -995,9 +995,17 @@ final class GlobalWorkspaceAccess {
     }
 
     nonisolated static func revealed(_ text: String, limit: Int = 4096) -> String {
-        // Printable ASCII, tabs and newlines fit unchanged. Check the byte cap before scanning.
+        func plainASCII(_ value: UInt32) -> Bool {
+            (0x20...0x7E).contains(value) || value == 0x09 || value == 0x0A
+        }
+
+        // One border or localized word should not force a whole screen to be rebuilt.
         let unchanged = text.utf8.withContiguousStorageIfAvailable { bytes in
-            bytes.count <= limit && bytes.allSatisfy { (0x20...0x7E).contains($0) || $0 == 0x09 || $0 == 0x0A }
+            guard bytes.count <= limit else { return false }
+            if bytes.allSatisfy({ plainASCII(UInt32($0)) }) { return true }
+            return text.unicodeScalars.allSatisfy { scalar in
+                scalar.isASCII ? plainASCII(scalar.value) : !GlobalChatController.hidesText(scalar)
+            }
         }
         if unchanged == true { return text }
 
