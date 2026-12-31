@@ -177,6 +177,35 @@ extension UltronSeatScopeTests {
         XCTAssertEqual(store.recentEnvelopes().count, 1)
     }
 
+    func testTaskPagesPreserveTiesAndReachOlderMatchesAcrossSeats() {
+        let url = makeTempDatabaseURL("pages")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = UltronTaskQueueStore(databaseURL: url)
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+
+        // A two-task page probes 64 rows. Tie the two newest completed tasks.
+        let dense = """
+            WITH RECURSIVE tasks(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM tasks WHERE n < 65)
+            INSERT INTO ultron_tasks (id, title, seat_name, state, created_at, updated_at)
+            SELECT n, 'Review', CASE WHEN n % 2 = 0 THEN 'even' ELSE 'odd' END, 'done', n, min(n, 64)
+            FROM tasks;
+            """
+        XCTAssertEqual(sqlite3_exec(db, dense, nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(store.listTasks(state: .done, limit: 2).map(\.id), ["64", "65"])
+
+        // Leave just one match among the newer tasks. The second result is beyond the probe.
+        let sparse = """
+            INSERT INTO ultron_tasks (id, title, state, created_at, updated_at)
+            SELECT 'new-' || id, title, 'working', created_at + 100, updated_at + 100 FROM ultron_tasks;
+            UPDATE ultron_tasks SET updated_at = 200 WHERE id = '65';
+            """
+        XCTAssertEqual(sqlite3_exec(db, sparse, nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(store.listTasks(state: .done, limit: 2).map(\.id), ["65", "64"])
+        XCTAssertEqual(store.listTasks(state: .done, seatName: "even", limit: 2).map(\.id), ["64", "62"])
+    }
+
     func testAutomaticReapingOnDone() {
         let lock = NSLock()
         var disposedUpsert = false
