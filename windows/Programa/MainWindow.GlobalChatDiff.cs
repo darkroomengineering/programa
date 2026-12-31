@@ -37,14 +37,14 @@ public sealed partial class MainWindow
             GlobalChatRequest.ReviewRemoveComment remove => window.UncommentFromPhone(terminal, root, remove.CommentId),
             GlobalChatRequest.ReviewSend => window.SendFromPhone(terminal, root, null, allowsTyping),
             GlobalChatRequest.AskToFix fix => GlobalChatDiffs.IsValidPath(fix.FilePath) ? window.SendFromPhone(terminal, root, fix.FilePath, allowsTyping) : GlobalChatIssue.Invalid,
-            GlobalChatRequest.RevertFile revert => await window.RevertFromPhoneAsync(terminal, directory, root, revert.FilePath, revert.Revision),
+            GlobalChatRequest.RevertFile revert => await window.RevertFromPhoneAsync(terminal, root, revert.FilePath, revert.Revision),
             _ => GlobalChatIssue.Invalid,
         };
         if (failure is { } issue) return new GlobalChatResponse.Failure(issue);
         if (root is not null) terminal.UnopenedReviews.DropEmpty(root);
         ReviewSnapshot? snapshot = null;
         var notRepository = false;
-        try { snapshot = await Task.Run(() => ReviewDiff.Snapshot(directory, "uncommitted", null)); }
+        try { snapshot = await Task.Run(() => ReviewDiff.Snapshot(root ?? directory, "uncommitted", null)); }
         catch (ReviewDiff.ReviewException error) { notRepository = error.NotRepository; }
         var diff = await Task.Run(() => GlobalChatDiffs.Build(workspaceId, surfaceId, snapshot, notRepository));
         // Sharing or the terminal itself may have changed while git ran.
@@ -127,10 +127,12 @@ public sealed partial class MainWindow
         return null;
     }
 
-    private async Task<GlobalChatIssue?> RevertFromPhoneAsync(TerminalView terminal, string directory, string? root, string path, string revision)
+    private async Task<GlobalChatIssue?> RevertFromPhoneAsync(TerminalView terminal, string? root, string path, string revision)
     {
         if (!GlobalChatDiffs.IsValidPath(path) || revision.Length > 64) return GlobalChatIssue.Invalid;
-        var result = await Task.Run(() => RevertFile(directory, path, revision));
+        if (root is null) return GlobalChatIssue.Stale;
+        // In the worktree just checked, even if the terminal's folder leads to another one by the time git runs.
+        var result = await Task.Run(() => RevertFile(root, path, revision));
         if (result != RevertResult.Reverted) return result == RevertResult.Changed ? GlobalChatIssue.Stale : GlobalChatIssue.Unavailable;
         if (PhoneReview(terminal, root) is { } panel) _ = panel.RefreshAsync();
         return null;

@@ -117,12 +117,14 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Pastes the pending comments into the reviewed terminal as one block and submits them.
-    /// Refused, keeping every comment, while its agent waits on a prompt.</summary>
+    /// Refused, keeping every comment, while its agent waits on a prompt or the terminal is in another worktree.</summary>
     private object SendReview(ReviewPanel panel, string? preamble)
     {
         if (panel.Comments.Count == 0) return new { sent_count = 0, target_surface_id = panel.SourceSurfaceId };
         if (!_terminals.TryGetValue(panel.SourceSurfaceId, out var terminal) || terminal.HasExited)
             throw new ControlException("unavailable", Localizer.Get("ReviewSourceUnavailable"));
+        if (!ReviewWorktree.CanSend(panel.WorktreeRoot, SourceDirectory(panel.SourceSurfaceId)))
+            throw new ControlException("unavailable", Localizer.Get("ReviewSendWorktreeChanged"));
         if (terminal.EffectiveStatus?.State == "blocked" && AppSettings.Load().ProtectApprovalPrompts)
             throw new ControlException("agent_awaiting_approval", Localizer.Get("ReviewAwaitingApproval"));
         var count = panel.Comments.Count;

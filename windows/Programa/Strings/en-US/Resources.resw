@@ -551,6 +551,8 @@
   <data name="ReviewHistoryIntro" xml:space="preserve"><value>Choose who wrote these changes to read this repository’s local Engine history.</value></data>
   <data name="ReviewHistoryNone" xml:space="preserve"><value>No findings recorded for this project.</value></data>
   <data name="ReviewHistoryUnavailable" xml:space="preserve"><value>History unavailable. Check that Engine is installed and the repository allows local review history.</value></data>
+  <data name="ReviewWorktreeChanged" xml:space="preserve"><value>The review folder points to another worktree. Return to the original worktree and refresh.</value></data>
+  <data name="ReviewSendWorktreeChanged" xml:space="preserve"><value>Return the terminal to the reviewed worktree before sending. Your comments are saved here.</value></data>
   <data name="ReviewHistoryStale" xml:space="preserve"><value>This review changed or the evidence is unavailable. Reload the history.</value></data>
   <data name="ReviewHistoryHistorical" xml:space="preserve"><value>Earlier revision</value></data>
   <data name="ReviewHistoryBlocker" xml:space="preserve"><value>Blocks review</value></data>

@@ -8,6 +8,7 @@ Programa is a fork of [cmux](https://github.com/manaflow-ai/cmux); for history p
 
 ### Fixed
 - **Ultra pauses at password prompts on the Mac.** When a terminal asks for a password or reports a sign-in, Ultra's terminal tools stop reading and typing there. Finish the prompt on your Mac, then ask Ultra to continue.
+- **Review comments stay with the checkout they were made in (Windows).** If the terminal moves to another repository or worktree, Send to agent keeps your comments and tells you to go back first. A comment you are still typing is no longer carried over to the other checkout's diff.
 - **Long phone chats keep working on Windows.** When the conversation with your PC reaches the storage limit, Programa drops the oldest messages instead of refusing every new one. A reply that could not be saved stays in the chat and is saved as soon as the disk allows it.
 
 ## [0.18.0] - 2026-12-29

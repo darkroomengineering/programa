@@ -68,7 +68,7 @@ public sealed partial class ReviewPanel : Grid, IPanel
     internal string? Error { get; private set; }
     internal DateTimeOffset GeneratedAt { get; private set; }
     internal IReadOnlyList<ReviewComment> Comments => _comments.Items;
-    /// <summary>The worktree the uncommitted changes and their comments belong to; null until it is known.</summary>
+    /// <summary>The worktree the changes and their comments belong to; null until it is known.</summary>
     internal string? WorktreeRoot { get; private set; }
     /// <summary>The panel's Send to agent button was clicked.</summary>
     internal event Action<ReviewPanel>? SendRequested;
@@ -238,6 +238,8 @@ public sealed partial class ReviewPanel : Grid, IPanel
                 return (ReviewDiff.Snapshot(folder, Mode, BaseBranch), GlobalChatDiffs.WorktreeRoot(folder));
             });
             if (_disposed || directory != _directory() || workspace != _workspaceId()) return;
+            if (ReviewWorktree.Stays(Mode, WorktreeRoot, root, Comments.Count, _selection is null ? string.Empty : _draftText))
+                throw new ReviewDiff.ReviewException("unavailable", Localizer.Get("ReviewWorktreeChanged"));
             _reviewOwner = (workspace, directory);
             Snapshot = refreshed;
             ShowWorktree(root);
@@ -259,7 +261,13 @@ public sealed partial class ReviewPanel : Grid, IPanel
     /// one's wait on the terminal, and those made in the new one are shown.</summary>
     private void ShowWorktree(string? root)
     {
-        if (Mode != "uncommitted" || root is null || string.Equals(root, WorktreeRoot, StringComparison.OrdinalIgnoreCase)) return;
+        if (root is null || ReviewWorktree.Same(root, WorktreeRoot)) return;
+        _selection = null;
+        if (Mode != "uncommitted")
+        {
+            WorktreeRoot = root;
+            return;
+        }
         if (WorktreeRoot is { } left && _unopened() is { } unopened)
         {
             unopened.Keep(left, Comments);
