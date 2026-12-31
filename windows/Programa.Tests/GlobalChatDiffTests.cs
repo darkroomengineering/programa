@@ -159,6 +159,45 @@ public sealed class GlobalChatDiffTests
     }
 
     [TestMethod]
+    public void AReviewIsSentOnlyInTheWorktreeItShows()
+    {
+        var folder = Directory.CreateTempSubdirectory("programa-review-root-").FullName;
+        try
+        {
+            var repo = Directory.CreateDirectory(Path.Combine(folder, "repo", "src")).Parent!.FullName;
+            Git(repo, "init -q -b main");
+            Git(repo, "-c user.email=t@t -c user.name=t commit -q --allow-empty -m init");
+            Git(repo, "worktree add -q ../feature");
+            var shown = GlobalChatDiffs.WorktreeRoot(repo);
+            Assert.IsNotNull(shown);
+            Assert.IsTrue(ReviewWorktree.CanSend(shown, repo));
+            Assert.IsTrue(ReviewWorktree.CanSend(shown, Path.Combine(repo, "src")), "a folder inside the worktree");
+            Assert.IsFalse(ReviewWorktree.CanSend(shown, Path.Combine(folder, "feature")), "a linked worktree");
+            Assert.IsFalse(ReviewWorktree.CanSend(shown, null));
+            Assert.IsFalse(ReviewWorktree.CanSend(null, repo), "the review never found its worktree");
+        }
+        finally
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void UnsentReviewTextKeepsThePanelInItsWorktree()
+    {
+        const string repo = @"C:\repo", feature = @"C:\repo-feature";
+        // A branch review's comments have nowhere else to wait.
+        Assert.IsTrue(ReviewWorktree.Stays("branch", repo, feature, comments: 1, draft: ""));
+        Assert.IsFalse(ReviewWorktree.Stays("branch", repo, feature, comments: 0, draft: ""));
+        // Uncommitted comments wait on the terminal, but a half-typed one belongs to the line on screen.
+        Assert.IsFalse(ReviewWorktree.Stays("uncommitted", repo, feature, comments: 1, draft: " "));
+        Assert.IsTrue(ReviewWorktree.Stays("uncommitted", repo, feature, comments: 0, draft: "why?"));
+        Assert.IsFalse(ReviewWorktree.Stays("branch", repo, @"c:\Repo", comments: 1, draft: "why?"), "the same worktree");
+        Assert.IsFalse(ReviewWorktree.Stays("branch", null, repo, comments: 1, draft: ""), "its worktree is not known yet");
+    }
+
+    [TestMethod]
     public void RevertRestoresOnlyTheFileThePhoneSawUnchanged()
     {
         var repo = Directory.CreateTempSubdirectory("programa-phone-diff-").FullName;
