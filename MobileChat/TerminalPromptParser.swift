@@ -614,12 +614,7 @@ nonisolated enum TerminalReaderFormatter {
         var consecutiveBlanks = 0
 
         for line in rawLines {
-            let trimmedRight = line.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
-            let stripped = stripTUIFrame(trimmedRight)
-            if stripped == nil {
-                continue
-            }
-            let value = stripped!
+            guard let value = stripTUIFrame(line) else { continue }
             if value.trimmingCharacters(in: .whitespaces).isEmpty {
                 consecutiveBlanks += 1
                 if consecutiveBlanks <= 1 && !output.isEmpty {
