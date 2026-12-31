@@ -287,6 +287,18 @@ final class TerminalStreamSenderTests: XCTestCase {
         XCTAssertTrue(back.1)
     }
 
+    func testAlternateScreenExitOffsetCountsOnlyBytesInTheCurrentSlice() {
+        var scanner = TerminalStreamAlternateScreen()
+        XCTAssertNil(scanner.read(Data("output\u{1b}".utf8)))
+        XCTAssertNil(scanner.read(Data()))
+
+        let throughExit = "[?1049h" + String(repeating: "x", count: 4096) + "完了\u{1b}[?1049l"
+        let storage = Data(("skip" + throughExit + "\u{1b}[?47h\u{1b}c").utf8)
+        let slice = storage.dropFirst(4).dropLast(2)
+        XCTAssertEqual(scanner.read(slice), throughExit.utf8.count)
+        XCTAssertTrue(scanner.isActive, "The last switch reopens the alternate screen. The reset is outside the slice.")
+    }
+
     func testHeartbeatsOnlyFillSilence() {
         var sender = live()
         let quiet = TerminalStreamJournal.ReadResult.caughtUp(end: 100)
