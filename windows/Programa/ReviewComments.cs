@@ -33,6 +33,22 @@ internal sealed class ReviewComments
     }
 }
 
+/// <summary>Which worktree a Review panel acts on: the one its diff shows, wherever its terminal went since.</summary>
+internal static class ReviewWorktree
+{
+    /// <summary>Whether comments on the diff of <paramref name="shown"/> may be pasted into a terminal in <paramref name="directory"/>.</summary>
+    internal static bool CanSend(string? shown, string? directory) =>
+        shown is not null && directory is not null && Same(shown, GlobalChatDiffs.WorktreeRoot(directory));
+
+    /// <summary>Whether the panel must not follow its terminal from <paramref name="shown"/> to <paramref name="next"/>: a
+    /// comment being typed belongs to the diff on screen, and a branch review's comments do not wait on the terminal
+    /// as those on uncommitted changes do (<see cref="UnopenedReviews"/>).</summary>
+    internal static bool Stays(string mode, string? shown, string? next, int comments, string draft) =>
+        shown is not null && !Same(shown, next) && (!string.IsNullOrWhiteSpace(draft) || (mode == "branch" && comments > 0));
+
+    internal static bool Same(string? first, string? second) => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
+}
+
 /// <summary>A terminal's comments that no Review panel shows, by the worktree they were made in (macOS
 /// unopenedReviews). A panel takes them when it shows that worktree.</summary>
 internal sealed class UnopenedReviews

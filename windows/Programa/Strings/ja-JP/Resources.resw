@@ -551,6 +551,8 @@
   <data name="ReviewHistoryIntro" xml:space="preserve"><value>変更の作成者を選び、このリポジトリのローカルの Engine 履歴を表示します。</value></data>
   <data name="ReviewHistoryNone" xml:space="preserve"><value>このプロジェクトの指摘はありません。</value></data>
   <data name="ReviewHistoryUnavailable" xml:space="preserve"><value>履歴を表示できません。Engine のインストールとリポジトリのローカルレビュー履歴の許可を確認してください。</value></data>
+  <data name="ReviewWorktreeChanged" xml:space="preserve"><value>レビューのフォルダが別のワークツリーを指しています。元のワークツリーに戻って更新してください。</value></data>
+  <data name="ReviewSendWorktreeChanged" xml:space="preserve"><value>送信する前に、ターミナルでレビュー対象のワークツリーに戻ってください。コメントはここに保存されています。</value></data>
   <data name="ReviewHistoryStale" xml:space="preserve"><value>レビューが変更されたか、証拠を表示できません。履歴を再読み込みしてください。</value></data>
   <data name="ReviewHistoryHistorical" xml:space="preserve"><value>以前のリビジョン</value></data>
   <data name="ReviewHistoryBlocker" xml:space="preserve"><value>レビューをブロック</value></data>
