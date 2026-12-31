@@ -83,6 +83,23 @@ final class ApprovalBannerTextTests: XCTestCase {
         XCTAssertEqual(banner("echo hunter2 | … (Yes, No)", kind: .question), "…")
     }
 
+    func testSuccessiveBannersKeepRuleOrderAndUnicodeBoundaries() {
+        let cases = [
+            ("🔑 cafe\u{301} TOKEN=abc", "🔑 cafe\u{301} TOKEN=<token>"),
+            ("🔔 a@b.test and d@e.test", "🔔 <email> and <email>"),
+            ("a@b.test-suffix", "<email>"),
+            ("token='unfinished", "token=<token>"),
+            ("echo 'probe' | sudo -p 'a b' -S cat", "<token>"),
+            ("echo \u{202e} --with-token", "<token>"),
+            ("📂 .env 3.14 a.表 file.7z", "📂 <path> 3.14 <path> <path>"),
+            ("open \"秘密 Docs.pdf", "open <path>"),
+            ("echo normal", "echo normal"),
+        ]
+        for (input, expected) in cases {
+            XCTAssertEqual(Array(banner(input).utf8), Array(expected.utf8), input)
+        }
+    }
+
     func testTerminalOutputKeepsAttributionAndInAppContext() {
         let notification = TerminalNotification(
             id: UUID(), tabId: UUID(), surfaceId: UUID(), title: "Payroll.pdf",
